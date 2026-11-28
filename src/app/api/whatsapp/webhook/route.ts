@@ -5,10 +5,15 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const challenge = request.nextUrl.searchParams.get("hub.challenge");
+  const verifyToken = request.nextUrl.searchParams.get("hub.verify_token");
   if (challenge) {
+    const cfg = KapsoWhatsappService.getRawConfig();
+    if (cfg.webhook_secret && verifyToken && verifyToken !== cfg.webhook_secret) {
+      return NextResponse.json({ error: "Invalid verify token" }, { status: 403 });
+    }
     return new NextResponse(challenge, { status: 200 });
   }
-  return NextResponse.json({ ok: true, service: "DreamDesk Kapso WhatsApp Webhook" });
+  return NextResponse.json({ ok: true, service: "DreamDesk WhatsApp Webhook" });
 }
 
 export async function POST(request: NextRequest) {

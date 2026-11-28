@@ -12,7 +12,8 @@ export async function GET(request: NextRequest) {
 
   const onlyApproved = request.nextUrl.searchParams.get("approved") === "1";
   const templates = KapsoWhatsappService.listTemplates(onlyApproved);
-  return NextResponse.json({ templates });
+  const provider = KapsoWhatsappService.getRawConfig().provider;
+  return NextResponse.json({ templates, provider });
 }
 
 export async function POST(request: NextRequest) {

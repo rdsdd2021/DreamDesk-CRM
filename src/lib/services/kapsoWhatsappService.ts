@@ -1,6 +1,9 @@
+import fs from "fs";
+import path from "path";
 import { getDatabase } from "@/lib/db/database";
 import { PushNotificationService } from "@/lib/services/pushNotificationService";
 import { SyncService } from "@/lib/services/syncService";
+import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
 import { maskPhoneNumber } from "@/lib/utils/phoneMasker";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { WhatsappCheckerService } from "@/lib/services/whatsappCheckerService";
@@ -8,6 +11,7 @@ import {
   User,
   WhatsAppConversation,
   WhatsAppMessage,
+  WhatsAppProvider,
   WhatsAppSettings,
   WhatsAppTemplate,
   WhatsAppTemplateButton,
@@ -15,6 +19,24 @@ import {
 } from "@/types/crm";
 
 const KAPSO_API_BASE = "https://api.kapso.ai";
+const META_GRAPH_BASE = "https://graph.facebook.com/v24.0";
+
+function getGraphEndpoint(cfg: {
+  provider: WhatsAppProvider;
+  kapso_api_key: string;
+  meta_access_token: string;
+}) {
+  if (cfg.provider === "meta_direct") {
+    return {
+      baseUrl: META_GRAPH_BASE,
+      headers: { Authorization: `Bearer ${cfg.meta_access_token}` } as Record<string, string>,
+    };
+  }
+  return {
+    baseUrl: `${KAPSO_API_BASE}/meta/whatsapp/v24.0`,
+    headers: { "X-API-Key": cfg.kapso_api_key } as Record<string, string>,
+  };
+}
 
 function stripKapsoMediaMetadata(text?: string | null): string {
   if (!text) return "";
@@ -77,30 +99,53 @@ function maskKey(val?: string | null): string {
 
 export class KapsoWhatsappService {
   static getRawConfig(): {
+    provider: WhatsAppProvider;
     kapso_api_key: string;
     phone_number_id: string;
     business_account_id: string;
     webhook_secret: string;
     display_phone_number: string;
+    evolution_api_url: string;
+    evolution_api_key: string;
+    evolution_instance: string;
+    meta_access_token: string;
     is_connected: boolean;
     updated_at?: string;
   } {
     const db = getDatabase();
     const row = db.prepare(`SELECT * FROM whatsapp_settings WHERE id = 1`).get() as any;
 
+    const rawProvider = String(row?.provider || process.env.WHATSAPP_PROVIDER || "kapso");
+    const provider: WhatsAppProvider =
+      rawProvider === "evolution" || rawProvider === "meta_direct" ? rawProvider : "kapso";
     const apiKey = row?.kapso_api_key || process.env.KAPSO_API_KEY || "";
     const phoneId = row?.phone_number_id || process.env.KAPSO_PHONE_NUMBER_ID || "";
     const wabaId = row?.business_account_id || process.env.KAPSO_WABA_ID || "";
     const secret = row?.webhook_secret || process.env.KAPSO_WEBHOOK_SECRET || "";
     const displayPhone = row?.display_phone_number || "";
-    const isConnected = Boolean(row?.is_connected) || Boolean(apiKey && phoneId);
+    const evoUrl = row?.evolution_api_url || process.env.EVOLUTION_API_URL || "http://evolution-api:8080";
+    const evoKey = row?.evolution_api_key || process.env.EVOLUTION_API_KEY || "";
+    const evoInstance = row?.evolution_instance || process.env.EVOLUTION_INSTANCE || "dreamdesk";
+    const metaToken = row?.meta_access_token || process.env.META_WHATSAPP_TOKEN || "";
+
+    const isConnected =
+      provider === "evolution"
+        ? Boolean(row?.is_connected) && Boolean(evoUrl && evoKey && evoInstance)
+        : provider === "meta_direct"
+        ? Boolean(metaToken && phoneId)
+        : Boolean(row?.is_connected) || Boolean(apiKey && phoneId);
 
     return {
+      provider,
       kapso_api_key: apiKey,
       phone_number_id: phoneId,
       business_account_id: wabaId,
       webhook_secret: secret,
       display_phone_number: displayPhone,
+      evolution_api_url: evoUrl,
+      evolution_api_key: evoKey,
+      evolution_instance: evoInstance,
+      meta_access_token: metaToken,
       is_connected: isConnected,
       updated_at: row?.updated_at,
     };
@@ -109,12 +154,19 @@ export class KapsoWhatsappService {
   static getPublicConfig(): WhatsAppSettings {
     const raw = this.getRawConfig();
     return {
+      provider: raw.provider,
       kapso_api_key: maskKey(raw.kapso_api_key),
       has_api_key: Boolean(raw.kapso_api_key),
       phone_number_id: raw.phone_number_id,
       business_account_id: raw.business_account_id,
       webhook_secret: maskKey(raw.webhook_secret),
       display_phone_number: raw.display_phone_number,
+      evolution_api_url: raw.evolution_api_url,
+      evolution_api_key: maskKey(raw.evolution_api_key),
+      has_evolution_key: Boolean(raw.evolution_api_key),
+      evolution_instance: raw.evolution_instance,
+      meta_access_token: maskKey(raw.meta_access_token),
+      has_meta_token: Boolean(raw.meta_access_token),
       is_connected: raw.is_connected,
       updated_at: raw.updated_at,
     };
@@ -124,6 +176,10 @@ export class KapsoWhatsappService {
     const db = getDatabase();
     const existing = this.getRawConfig();
 
+    const provider: WhatsAppProvider =
+      input.provider === "evolution" || input.provider === "meta_direct" || input.provider === "kapso"
+        ? input.provider
+        : existing.provider;
     const apiKey =
       input.kapso_api_key && !input.kapso_api_key.includes("••••")
         ? input.kapso_api_key.trim()
@@ -144,58 +200,142 @@ export class KapsoWhatsappService {
       input.display_phone_number !== undefined
         ? String(input.display_phone_number).trim()
         : existing.display_phone_number;
+    const evoUrl =
+      input.evolution_api_url !== undefined
+        ? String(input.evolution_api_url).trim()
+        : existing.evolution_api_url;
+    const evoKey =
+      input.evolution_api_key && !input.evolution_api_key.includes("••••")
+        ? input.evolution_api_key.trim()
+        : existing.evolution_api_key;
+    const evoInstance =
+      input.evolution_instance !== undefined
+        ? String(input.evolution_instance).trim()
+        : existing.evolution_instance;
+    const metaToken =
+      input.meta_access_token && !input.meta_access_token.includes("••••")
+        ? input.meta_access_token.trim()
+        : existing.meta_access_token;
 
     const now = new Date().toISOString();
-    const isConnected = Boolean(apiKey && phoneId) ? 1 : 0;
+    const isConnected =
+      provider === "evolution"
+        ? existing.is_connected
+          ? 1
+          : 0
+        : provider === "meta_direct"
+        ? Boolean(metaToken && phoneId)
+          ? 1
+          : 0
+        : Boolean(apiKey && phoneId)
+        ? 1
+        : 0;
 
     db.prepare(
       `
       INSERT INTO whatsapp_settings (
-        id, kapso_api_key, phone_number_id, business_account_id, webhook_secret,
-        display_phone_number, is_connected, updated_at
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+        id, provider, kapso_api_key, phone_number_id, business_account_id, webhook_secret,
+        display_phone_number, evolution_api_url, evolution_api_key, evolution_instance,
+        meta_access_token, is_connected, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
+        provider = excluded.provider,
         kapso_api_key = excluded.kapso_api_key,
         phone_number_id = excluded.phone_number_id,
         business_account_id = excluded.business_account_id,
         webhook_secret = excluded.webhook_secret,
         display_phone_number = excluded.display_phone_number,
+        evolution_api_url = excluded.evolution_api_url,
+        evolution_api_key = excluded.evolution_api_key,
+        evolution_instance = excluded.evolution_instance,
+        meta_access_token = excluded.meta_access_token,
         is_connected = excluded.is_connected,
         updated_at = excluded.updated_at
     `
-    ).run(apiKey, phoneId, wabaId, secret, displayPhone, isConnected, now);
+    ).run(
+      provider,
+      apiKey,
+      phoneId,
+      wabaId,
+      secret,
+      displayPhone,
+      evoUrl,
+      evoKey,
+      evoInstance,
+      metaToken,
+      isConnected,
+      now
+    );
 
     return this.getPublicConfig();
   }
 
   static async testConnection(): Promise<{ ok: boolean; message: string; details?: any }> {
     const cfg = this.getRawConfig();
-    if (!cfg.kapso_api_key || !cfg.phone_number_id) {
+    if (cfg.provider === "evolution") {
+      if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
+        return { ok: false, message: "Evolution API URL, API Key, and Instance Name are required." };
+      }
+      try {
+        const st = await EvolutionWhatsappAdapter.getConnectionState({
+          apiUrl: cfg.evolution_api_url,
+          apiKey: cfg.evolution_api_key,
+          instance: cfg.evolution_instance,
+        });
+        const ok = st.state === "open";
+        const db = getDatabase();
+        db.prepare(`UPDATE whatsapp_settings SET is_connected = ?, updated_at = ? WHERE id = 1`).run(
+          ok ? 1 : 0,
+          new Date().toISOString()
+        );
+        return {
+          ok,
+          message: ok
+            ? `Connected to Evolution API (${cfg.evolution_instance})!`
+            : `Evolution instance state: ${st.state}. Scan the QR code to connect.`,
+          details: st,
+        };
+      } catch (err: any) {
+        return { ok: false, message: err?.message || "Cannot reach Evolution API" };
+      }
+    }
+
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.phone_number_id) {
+        return { ok: false, message: "Meta Access Token and Phone Number ID are required." };
+      }
+    } else if (!cfg.kapso_api_key || !cfg.phone_number_id) {
       return { ok: false, message: "Kapso API Key and Phone Number ID are required." };
     }
 
     try {
+      const { baseUrl, headers } = getGraphEndpoint(cfg);
       const url = cfg.business_account_id
-        ? `${KAPSO_API_BASE}/meta/whatsapp/v24.0/${cfg.business_account_id}/message_templates?limit=1`
-        : `${KAPSO_API_BASE}/meta/whatsapp/v24.0/${cfg.phone_number_id}`;
+        ? `${baseUrl}/${cfg.business_account_id}/message_templates?limit=1`
+        : `${baseUrl}/${cfg.phone_number_id}`;
 
-      const res = await fetch(url, {
-        headers: { "X-API-Key": cfg.kapso_api_key },
-      });
+      const res = await fetch(url, { headers });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
         return {
           ok: false,
-          message: json?.error?.message || json?.message || `Kapso returned HTTP ${res.status}`,
+          message: json?.error?.message || json?.message || `API returned HTTP ${res.status}`,
         };
       }
       const db = getDatabase();
       db.prepare(`UPDATE whatsapp_settings SET is_connected = 1, updated_at = ? WHERE id = 1`).run(
         new Date().toISOString()
       );
-      return { ok: true, message: "Connected to Kapso WhatsApp API successfully.", details: json };
+      return {
+        ok: true,
+        message:
+          cfg.provider === "meta_direct"
+            ? "Connected directly to Meta WhatsApp Cloud API!"
+            : "Connected to Kapso WhatsApp API successfully.",
+        details: json,
+      };
     } catch (err: any) {
-      return { ok: false, message: err?.message || "Network error reaching Kapso API" };
+      return { ok: false, message: err?.message || "Network error reaching WhatsApp API" };
     }
   }
 
@@ -205,10 +345,6 @@ export class KapsoWhatsappService {
     mimeType: string
   ): Promise<{ id: string; url?: string }> {
     const cfg = this.getRawConfig();
-    if (!cfg.kapso_api_key || !cfg.phone_number_id) {
-      throw new Error("Kapso API Key and Phone Number ID are required to upload media.");
-    }
-
     const ext = String(fileName || "").split(".").pop()?.toLowerCase() || "";
     const extMimeMap: Record<string, string> = {
       jpg: "image/jpeg",
@@ -233,6 +369,26 @@ export class KapsoWhatsappService {
         ? mimeType.split(";")[0].trim()
         : extMimeMap[ext] || "application/octet-stream";
 
+    if (cfg.provider === "evolution") {
+      const mediaDir = path.join(process.env.DATABASE_DIR || path.join(process.cwd(), "data"), "wa-media");
+      if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
+      const safeName = (fileName || "upload.bin").replace(/[^\w.\-]/g, "_");
+      const storedName = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}_${safeName}`;
+      fs.writeFileSync(path.join(mediaDir, storedName), fileBuffer);
+      return {
+        id: `local:${storedName}`,
+        url: `/api/whatsapp/media?local=${encodeURIComponent(storedName)}`,
+      };
+    }
+
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.phone_number_id) {
+        throw new Error("Meta Access Token and Phone Number ID are required to upload media.");
+      }
+    } else if (!cfg.kapso_api_key || !cfg.phone_number_id) {
+      throw new Error("Kapso API Key and Phone Number ID are required to upload media.");
+    }
+
     if (resolvedMime.startsWith("image/") && fileBuffer.length > 5 * 1024 * 1024) {
       throw new Error(
         `Image is ${(fileBuffer.length / (1024 * 1024)).toFixed(2)} MB, exceeding Meta's 5 MB limit.`
@@ -254,17 +410,15 @@ export class KapsoWhatsappService {
         : new Blob([new Uint8Array(fileBuffer)], { type: resolvedMime });
     formData.append("file", fileObj, safeName);
 
-    const res = await fetch(
-      `${KAPSO_API_BASE}/meta/whatsapp/v24.0/${cfg.phone_number_id}/media`,
-      {
-        method: "POST",
-        headers: { "X-API-Key": cfg.kapso_api_key },
-        body: formData,
-      }
-    );
+    const { baseUrl, headers } = getGraphEndpoint(cfg);
+    const res = await fetch(`${baseUrl}/${cfg.phone_number_id}/media`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
     const json = await res.json().catch(() => ({}));
     if (!res.ok || !json?.id) {
-      const detail = json?.error?.message || json?.message || `Kapso Media Upload HTTP ${res.status}`;
+      const detail = json?.error?.message || json?.message || `Media Upload HTTP ${res.status}`;
       throw new Error(`${detail} [${resolvedMime}, ${fileBuffer.length}B]`);
     }
     return { id: String(json.id), url: json.url };
@@ -579,17 +733,25 @@ export class KapsoWhatsappService {
 
   static async syncTemplatesFromKapso(): Promise<{ synced: number; templates: WhatsAppTemplate[] }> {
     const cfg = this.getRawConfig();
-    if (!cfg.kapso_api_key || !cfg.business_account_id) {
+    if (cfg.provider === "evolution") {
+      return { synced: 0, templates: this.listTemplates(false) };
+    }
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.business_account_id) {
+        throw new Error("Meta Access Token and Business Account ID (WABA) are required to sync templates.");
+      }
+    } else if (!cfg.kapso_api_key || !cfg.business_account_id) {
       throw new Error("Kapso API Key and Business Account ID (WABA) are required to sync templates.");
     }
 
+    const { baseUrl, headers } = getGraphEndpoint(cfg);
     const res = await fetch(
-      `${KAPSO_API_BASE}/meta/whatsapp/v24.0/${cfg.business_account_id}/message_templates?limit=100`,
-      { headers: { "X-API-Key": cfg.kapso_api_key } }
+      `${baseUrl}/${cfg.business_account_id}/message_templates?limit=100`,
+      { headers }
     );
     const json = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(json?.error?.message || json?.message || `Kapso HTTP ${res.status}`);
+      throw new Error(json?.error?.message || json?.message || `Template Sync HTTP ${res.status}`);
     }
 
     const list: any[] = Array.isArray(json?.data) ? json.data : [];
@@ -680,11 +842,139 @@ export class KapsoWhatsappService {
 
   static async syncHistoryFromKapso(): Promise<{ conversationsSynced: number; messagesSynced: number }> {
     const cfg = this.getRawConfig();
+    const db = getDatabase();
+
+    if (cfg.provider === "evolution") {
+      if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
+        throw new Error("Evolution API URL, API Key, and Instance Name are required.");
+      }
+      const evoCfg = {
+        apiUrl: cfg.evolution_api_url,
+        apiKey: cfg.evolution_api_key,
+        instance: cfg.evolution_instance,
+      };
+      const chats = await EvolutionWhatsappAdapter.fetchChatsAndMessages(evoCfg);
+      let conversationsSynced = 0;
+      let messagesSynced = 0;
+      const now = new Date().toISOString();
+
+      for (const chat of chats) {
+        const jid = String(chat?.id || chat?.remoteJid || "");
+        if (!jid || jid.endsWith("@g.us") || jid.includes("status@broadcast")) continue;
+        const rawPhone = jid.split("@")[0];
+        const phoneDigits = normalizePhoneDigits(rawPhone);
+        if (!phoneDigits || phoneDigits.length < 7) continue;
+
+        const last10 = phoneDigits.slice(-10);
+        const matchedLead = db
+          .prepare(
+            `SELECT id, name, assigned_to FROM leads
+             WHERE phone_digits = ? OR phone_digits LIKE ? OR alternate_contacts LIKE ?
+             LIMIT 1`
+          )
+          .get(phoneDigits, `%${last10}`, `%${last10}%`) as any;
+
+        let localConv = db
+          .prepare(`SELECT * FROM whatsapp_conversations WHERE phone_digits = ?`)
+          .get(phoneDigits) as any;
+
+        const contactName = chat?.pushName || chat?.name || matchedLead?.name || null;
+        if (!localConv) {
+          const ins = db
+            .prepare(
+              `INSERT INTO whatsapp_conversations (
+                kapso_conversation_id, lead_id, phone_number, phone_digits, contact_name,
+                assigned_to, status, last_message_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)`
+            )
+            .run(jid, matchedLead?.id || null, rawPhone, phoneDigits, contactName, matchedLead?.assigned_to || null, now, now);
+          localConv = db.prepare(`SELECT * FROM whatsapp_conversations WHERE id = ?`).get(Number(ins.lastInsertRowid));
+          conversationsSynced++;
+        }
+
+        const msgs = await EvolutionWhatsappAdapter.fetchMessagesForJid(evoCfg, jid, 25);
+        let latestIn: string | null = null;
+        let latestAt: string | null = null;
+        let latestPrev: string | null = null;
+        let latestDir: string | null = null;
+
+        for (const m of msgs) {
+          const msgId = m?.key?.id ? String(m.key.id) : null;
+          if (msgId) {
+            const exists = db.prepare(`SELECT id FROM whatsapp_messages WHERE kapso_message_id = ?`).get(msgId);
+            if (exists) continue;
+          }
+          const direction = m?.key?.fromMe ? "outbound" : "inbound";
+          const content = m?.message || {};
+          const textBody =
+            content?.conversation ||
+            content?.extendedTextMessage?.text ||
+            content?.imageMessage?.caption ||
+            content?.videoMessage?.caption ||
+            content?.documentMessage?.caption ||
+            content?.documentMessage?.fileName ||
+            "";
+          const msgType = content?.imageMessage
+            ? "image"
+            : content?.videoMessage
+            ? "video"
+            : content?.audioMessage
+            ? "audio"
+            : content?.documentMessage
+            ? "document"
+            : "text";
+          const mediaUrl =
+            msgType !== "text" && msgId
+              ? `/api/whatsapp/media?evo_id=${encodeURIComponent(msgId)}&jid=${encodeURIComponent(jid)}`
+              : null;
+          const createdAt = normalizeKapsoTimestamp(m?.messageTimestamp, now);
+          if (direction === "inbound" && (!latestIn || createdAt > latestIn)) latestIn = createdAt;
+          if (!latestAt || createdAt > latestAt) {
+            latestAt = createdAt;
+            latestPrev = String(textBody || `[${msgType}]`).slice(0, 120);
+            latestDir = direction;
+          }
+          db.prepare(
+            `INSERT INTO whatsapp_messages (
+              conversation_id, kapso_message_id, lead_id, direction, message_type,
+              body, media_url, status, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            localConv.id,
+            msgId,
+            matchedLead?.id || localConv.lead_id || null,
+            direction,
+            msgType,
+            textBody || (msgType === "text" ? "[WhatsApp Message]" : ""),
+            mediaUrl,
+            direction === "inbound" ? "delivered" : "sent",
+            createdAt
+          );
+          messagesSynced++;
+        }
+
+        if (latestAt || latestIn) {
+          db.prepare(
+            `UPDATE whatsapp_conversations
+             SET last_inbound_at = COALESCE(?, last_inbound_at),
+                 last_message_at = COALESCE(?, last_message_at),
+                 last_message_preview = COALESCE(?, last_message_preview),
+                 last_message_direction = COALESCE(?, last_message_direction)
+             WHERE id = ?`
+          ).run(latestIn, latestAt, latestPrev, latestDir, localConv.id);
+        }
+      }
+      return { conversationsSynced, messagesSynced };
+    }
+
+    if (cfg.provider === "meta_direct") {
+      throw new Error("Direct Meta Cloud API does not provide a history pull endpoint — incoming & outgoing messages sync live via webhook.");
+    }
+
     if (!cfg.kapso_api_key || !cfg.phone_number_id) {
       throw new Error("Kapso API Key and Phone Number ID are required to sync chat history.");
     }
 
-    const db = getDatabase();
     const convRes = await fetch(
       `${KAPSO_API_BASE}/meta/whatsapp/v24.0/${cfg.phone_number_id}/conversations?limit=50`,
       { headers: { "X-API-Key": cfg.kapso_api_key } }
@@ -1097,9 +1387,17 @@ export class KapsoWhatsappService {
   }): Promise<{ message: WhatsAppMessage; conversation: WhatsAppConversation }> {
     const db = getDatabase();
     const cfg = this.getRawConfig();
-    if (!cfg.kapso_api_key || !cfg.phone_number_id) {
+    if (cfg.provider === "evolution") {
+      if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
+        throw new Error("Evolution API is not configured yet. Open WhatsApp → Setup.");
+      }
+    } else if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.phone_number_id) {
+        throw new Error("Meta Access Token and Phone Number ID are required. Open WhatsApp → Setup.");
+      }
+    } else if (!cfg.kapso_api_key || !cfg.phone_number_id) {
       throw new Error(
-        "Kapso WhatsApp is not configured yet. Ask an Admin to add the API Key & Phone Number ID in WhatsApp → Kapso Setup."
+        "Kapso WhatsApp is not configured yet. Ask an Admin to add the API Key & Phone Number ID in WhatsApp → Setup."
       );
     }
 
@@ -1203,29 +1501,82 @@ export class KapsoWhatsappService {
       };
     }
 
-    const apiRes = await fetch(
-      `${KAPSO_API_BASE}/meta/whatsapp/v24.0/${cfg.phone_number_id}/messages`,
-      {
+    let kapsoMsgId: string | null = null;
+    let status: "sent" | "failed" = "sent";
+    let errorMsg: string | null = null;
+    const now = new Date().toISOString();
+
+    if (cfg.provider === "evolution") {
+      const evoCfg = {
+        apiUrl: cfg.evolution_api_url,
+        apiKey: cfg.evolution_api_key,
+        instance: cfg.evolution_instance,
+      };
+      try {
+        if (["image", "document", "video", "audio"].includes(msgType) && (params.mediaId || params.mediaUrl)) {
+          let mediaPayload = params.mediaUrl || "";
+          let mime = "application/octet-stream";
+          let fileName = "attachment";
+          if (params.mediaId && params.mediaId.startsWith("local:")) {
+            const localName = params.mediaId.slice(6).replace(/[^\w.\-]/g, "_");
+            const filePath = path.join(
+              process.env.DATABASE_DIR || path.join(process.cwd(), "data"),
+              "wa-media",
+              localName
+            );
+            if (fs.existsSync(filePath)) {
+              const buf = fs.readFileSync(filePath);
+              mediaPayload = buf.toString("base64");
+              fileName = localName;
+              const ext = localName.split(".").pop()?.toLowerCase() || "";
+              if (ext === "mp4") mime = "video/mp4";
+              else if (ext === "mp3") mime = "audio/mpeg";
+              else if (ext === "ogg") mime = "audio/ogg";
+              else if (ext === "pdf") mime = "application/pdf";
+              else if (ext === "png") mime = "image/png";
+              else if (ext === "jpg" || ext === "jpeg") mime = "image/jpeg";
+            }
+          }
+          const evoRes = await EvolutionWhatsappAdapter.sendMedia(evoCfg, toDigits, {
+            mediatype: msgType as "image" | "video" | "document" | "audio",
+            mediaBase64OrUrl: mediaPayload,
+            mimetype: mime,
+            caption: textBody,
+            fileName,
+          });
+          kapsoMsgId = evoRes.id ? String(evoRes.id) : null;
+        } else {
+          const finalBody = textBody || (params.templateName ? `[Template: ${params.templateName}]` : "");
+          if (!finalBody) throw new Error("Message body is required");
+          const evoRes = await EvolutionWhatsappAdapter.sendText(evoCfg, toDigits, finalBody);
+          kapsoMsgId = evoRes.id ? String(evoRes.id) : null;
+        }
+      } catch (err: any) {
+        status = "failed";
+        errorMsg = err?.message || "Evolution API send failed";
+      }
+    } else {
+      const { baseUrl, headers } = getGraphEndpoint(cfg);
+      const apiRes = await fetch(`${baseUrl}/${cfg.phone_number_id}/messages`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-API-Key": cfg.kapso_api_key,
+          ...headers,
         },
         body: JSON.stringify(kapsoPayload),
+      });
+
+      const apiJson = await apiRes.json().catch(() => ({}));
+      kapsoMsgId = apiJson?.messages?.[0]?.id || apiJson?.id || null;
+      status = apiRes.ok ? "sent" : "failed";
+      const errorCode = apiJson?.error?.code ? String(apiJson.error.code) : "";
+      errorMsg = apiRes.ok
+        ? null
+        : apiJson?.error?.message || apiJson?.message || `WhatsApp HTTP ${apiRes.status}`;
+
+      if (!apiRes.ok && (errorCode === "131026" || /131026|not on whatsapp|undeliverable/i.test(String(errorMsg)))) {
+        WhatsappCheckerService.markStatus(toDigits, "invalid", "131026", "webhook");
       }
-    );
-
-    const apiJson = await apiRes.json().catch(() => ({}));
-    const now = new Date().toISOString();
-    const kapsoMsgId = apiJson?.messages?.[0]?.id || apiJson?.id || null;
-    const status = apiRes.ok ? "sent" : "failed";
-    const errorCode = apiJson?.error?.code ? String(apiJson.error.code) : "";
-    const errorMsg = apiRes.ok
-      ? null
-      : apiJson?.error?.message || apiJson?.message || `Kapso HTTP ${apiRes.status}`;
-
-    if (!apiRes.ok && (errorCode === "131026" || /131026|not on whatsapp|undeliverable/i.test(String(errorMsg)))) {
-      WhatsappCheckerService.markStatus(toDigits, "invalid", "131026", "webhook");
     }
 
     const displayBody =
@@ -1270,27 +1621,27 @@ export class KapsoWhatsappService {
     `
     ).run(displayBody.slice(0, 120), now, now, conv.id);
 
-    if (conv.lead_id && apiRes.ok) {
+    if (conv.lead_id && status === "sent") {
       db.prepare(
         `
         INSERT INTO lead_activities (
           lead_id, activity_type, title, description, new_value, performed_by_id, performed_by_name
-        ) VALUES (?, 'whatsapp', 'WhatsApp Sent (Kapso)', ?, ?, ?, ?)
+        ) VALUES (?, 'whatsapp', 'WhatsApp Sent', ?, ?, ?, ?)
       `
       ).run(
         conv.lead_id,
         displayBody.slice(0, 240),
-        params.templateName || "Kapso Integrated Chat",
+        params.templateName || `WhatsApp (${cfg.provider})`,
         params.user.id,
         params.user.name
       );
     }
 
-    if (!apiRes.ok) {
-      throw new Error(errorMsg || "Failed to send WhatsApp message via Kapso");
+    if (status !== "sent") {
+      throw new Error(errorMsg || "Failed to send WhatsApp message");
     }
 
-    SyncService.publish("system", `wa_msg:${conv.id}`);
+    SyncService.publish("whatsapp_updated", `wa_msg:${conv.id}`, { entityId: conv.id });
     const savedMessage = db
       .prepare(`SELECT * FROM whatsapp_messages WHERE id = ?`)
       .get(Number(insertRes.lastInsertRowid)) as WhatsAppMessage;
@@ -1316,6 +1667,8 @@ export class KapsoWhatsappService {
           }
           for (const m of val?.messages || []) {
             const cMatch = contacts.find((c: any) => c.wa_id === m.from) || contacts[0];
+            const mType = ["image", "video", "audio", "document"].includes(m?.type) ? m.type : "text";
+            const mediaId = mType !== "text" ? m?.[mType]?.id : null;
             events.push({
               event: "whatsapp.message.received",
               conversation: {
@@ -1325,7 +1678,13 @@ export class KapsoWhatsappService {
               },
               message: {
                 ...m,
-                kapso: { direction: "inbound", status: "received", content: m?.text?.body || "" },
+                kapso: {
+                  direction: "inbound",
+                  status: "received",
+                  has_media: Boolean(mediaId),
+                  media_url: mediaId ? `/api/whatsapp/media?id=${encodeURIComponent(mediaId)}` : null,
+                  content: m?.text?.body || m?.[mType]?.caption || m?.[mType]?.filename || "",
+                },
               },
             });
           }
@@ -1337,6 +1696,177 @@ export class KapsoWhatsappService {
 
     const db = getDatabase();
     let processed = 0;
+
+    // 0. Evolution API v2 Webhook Payloads (messages.upsert, messages.update, connection.update)
+    const evoEvent = String(payload?.event || "").toLowerCase();
+    if (evoEvent === "connection.update" || evoEvent === "connection_update") {
+      const state = String(payload?.data?.state || "").toLowerCase();
+      if (state === "open" || state === "close") {
+        db.prepare(`UPDATE whatsapp_settings SET is_connected = ?, updated_at = ? WHERE id = 1`).run(
+          state === "open" ? 1 : 0,
+          new Date().toISOString()
+        );
+      }
+      return { processed: 1 };
+    }
+
+    if (evoEvent === "messages.update" || evoEvent === "messages_update") {
+      const updates = Array.isArray(payload?.data) ? payload.data : [payload?.data].filter(Boolean);
+      for (const u of updates) {
+        const msgId = u?.key?.id || u?.keyId;
+        const stRaw = u?.update?.status ?? u?.status;
+        const mapped =
+          stRaw === 4 || stRaw === "READ" || stRaw === "read"
+            ? "read"
+            : stRaw === 3 || stRaw === "DELIVERY_ACK" || stRaw === "delivered"
+            ? "delivered"
+            : stRaw === 2 || stRaw === "SERVER_ACK" || stRaw === "sent"
+            ? "sent"
+            : null;
+        if (msgId && mapped) {
+          db.prepare(`UPDATE whatsapp_messages SET status = ? WHERE kapso_message_id = ?`).run(mapped, String(msgId));
+          processed++;
+        }
+      }
+      if (processed > 0) SyncService.publish("whatsapp_updated", "evolution_status");
+      return { processed };
+    }
+
+    if (evoEvent === "messages.upsert" || evoEvent === "messages_upsert") {
+      const m = payload?.data;
+      const jid = String(m?.key?.remoteJid || "");
+      if (!jid || jid.endsWith("@g.us") || jid.includes("status@broadcast")) return { processed: 0 };
+      const rawPhone = jid.split("@")[0];
+      const phoneDigits = normalizePhoneDigits(rawPhone);
+      if (!phoneDigits) return { processed: 0 };
+
+      const msgId = m?.key?.id ? String(m.key.id) : null;
+      if (msgId && db.prepare(`SELECT id FROM whatsapp_messages WHERE kapso_message_id = ?`).get(msgId)) {
+        return { processed: 0 };
+      }
+
+      const direction = m?.key?.fromMe ? "outbound" : "inbound";
+      const content = m?.message || {};
+      const msgType = content?.imageMessage
+        ? "image"
+        : content?.videoMessage
+        ? "video"
+        : content?.audioMessage
+        ? "audio"
+        : content?.documentMessage
+        ? "document"
+        : "text";
+      const bodyText =
+        content?.conversation ||
+        content?.extendedTextMessage?.text ||
+        content?.imageMessage?.caption ||
+        content?.videoMessage?.caption ||
+        content?.documentMessage?.caption ||
+        content?.documentMessage?.fileName ||
+        "";
+      const mediaUrl =
+        msgType !== "text" && msgId
+          ? `/api/whatsapp/media?evo_id=${encodeURIComponent(msgId)}&jid=${encodeURIComponent(jid)}`
+          : null;
+      const now = normalizeKapsoTimestamp(m?.messageTimestamp);
+      const contactName = !m?.key?.fromMe ? m?.pushName || null : null;
+
+      const last10 = phoneDigits.slice(-10);
+      const matchedLead = db
+        .prepare(
+          `SELECT id, name, assigned_to FROM leads
+           WHERE phone_digits = ? OR phone_digits LIKE ? OR alternate_contacts LIKE ?
+           LIMIT 1`
+        )
+        .get(phoneDigits, `%${last10}`, `%${last10}%`) as any;
+
+      let conv = db.prepare(`SELECT * FROM whatsapp_conversations WHERE phone_digits = ?`).get(phoneDigits) as any;
+      if (!conv) {
+        const ins = db
+          .prepare(
+            `INSERT INTO whatsapp_conversations (
+              kapso_conversation_id, lead_id, phone_number, phone_digits, contact_name,
+              assigned_to, status, unread_count, last_message_preview, last_message_direction,
+              last_message_at, last_inbound_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            jid,
+            matchedLead?.id || null,
+            rawPhone,
+            phoneDigits,
+            contactName || matchedLead?.name || null,
+            matchedLead?.assigned_to || null,
+            direction === "inbound" ? 1 : 0,
+            String(bodyText || `[${msgType}]`).slice(0, 120),
+            direction,
+            now,
+            direction === "inbound" ? now : null,
+            now
+          );
+        conv = db.prepare(`SELECT * FROM whatsapp_conversations WHERE id = ?`).get(Number(ins.lastInsertRowid));
+      } else {
+        db.prepare(
+          `UPDATE whatsapp_conversations
+           SET lead_id = COALESCE(lead_id, ?),
+               contact_name = COALESCE(contact_name, ?),
+               unread_count = unread_count + ?,
+               last_message_preview = ?,
+               last_message_direction = ?,
+               last_message_at = ?,
+               last_inbound_at = COALESCE(?, last_inbound_at),
+               updated_at = ?,
+               status = 'open'
+           WHERE id = ?`
+        ).run(
+          matchedLead?.id || null,
+          contactName,
+          direction === "inbound" ? 1 : 0,
+          String(bodyText || `[${msgType}]`).slice(0, 120),
+          direction,
+          now,
+          direction === "inbound" ? now : null,
+          now,
+          conv.id
+        );
+      }
+
+      db.prepare(
+        `INSERT INTO whatsapp_messages (
+          conversation_id, kapso_message_id, lead_id, direction, message_type,
+          body, media_url, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        conv.id,
+        msgId,
+        matchedLead?.id || conv.lead_id || null,
+        direction,
+        msgType,
+        bodyText || (msgType === "text" ? "[WhatsApp Message]" : ""),
+        mediaUrl,
+        direction === "inbound" ? "delivered" : "sent",
+        now
+      );
+
+      if (direction === "inbound") {
+        const targetUser = matchedLead?.assigned_to || conv.assigned_to;
+        if (targetUser) {
+          const senderLabel = contactName || matchedLead?.name || rawPhone;
+          db.prepare(
+            `INSERT INTO user_notifications (user_id, title, message, type, priority, metadata)
+             VALUES (?, ?, ?, 'system', 'high', ?)`
+          ).run(
+            targetUser,
+            `New WhatsApp from ${senderLabel}`,
+            String(bodyText || `[${msgType}]`).slice(0, 180),
+            JSON.stringify({ lead_id: matchedLead?.id || conv.lead_id, conversation_id: conv.id })
+          );
+          SyncService.publish("notification", "whatsapp_inbound", { userId: targetUser, entityId: conv.id });
+        }
+      }
+      SyncService.publish("whatsapp_updated", "evolution_upsert", { entityId: conv.id });
+      return { processed: 1 };
+    }
 
     for (const ev of events) {
       const eventType = String(ev?.event || ev?.type || eventHeader || "");

@@ -16,6 +16,23 @@ services:
     volumes:
       - crm-data:/app/data
 
+  evolution-api:
+    image: atendai/evolution-api:v2.2.3
+    container_name: dreamdesk-evolution-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - SERVER_PORT=8080
+      - AUTHENTICATION_API_KEY=${EVOLUTION_API_KEY:-dreamdesk_evo_secret_key}
+      - DEL_INSTANCE=false
+      - CONFIG_SESSION_PHONE_CLIENT=DreamDesk CRM
+      - CONFIG_SESSION_PHONE_NAME=Chrome
+    volumes:
+      - evolution_instances:/evolution/instances
+
 volumes:
   crm-data:
+    driver: local
+  evolution_instances:
     driver: local

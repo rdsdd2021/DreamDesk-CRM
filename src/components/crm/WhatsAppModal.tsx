@@ -63,12 +63,16 @@ export function WhatsAppModal({
   const [selectedPhone, setSelectedPhone] = useState<string>("");
   const [mediaOverrideUrl, setMediaOverrideUrl] = useState<string>("");
   const [focusedVarName, setFocusedVarName] = useState<string | null>(null);
+  const [provider, setProvider] = useState<string>("kapso");
   const [aiAssist, setAiAssist] = useState<WhatsAppAiAssistResult | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [showAiPanel, setShowAiPanel] = useState(false);
 
   const windowStatus = useMemo(() => {
+    if (provider === "evolution") {
+      return { isOpen: true, label: "Evolution Connected · No 24h Limit" };
+    }
     const latestInboundFromMsgs = history
       .filter((m) => m.direction === "inbound")
       .sort((a, b) => parseWaTimestamp(b.created_at).getTime() - parseWaTimestamp(a.created_at).getTime())[0]?.created_at;
@@ -85,7 +89,7 @@ export function WhatsAppModal({
     const hrs = Math.floor(remMs / (60 * 60 * 1000));
     const mins = Math.floor((remMs % (60 * 60 * 1000)) / (60 * 1000));
     return { isOpen: true, label: `24h Window Open · ${hrs}h ${mins}m left` };
-  }, [conversation?.last_inbound_at, history]);
+  }, [conversation?.last_inbound_at, history, provider]);
 
   useEffect(() => {
     if (!isOpen || !lead?.id) return;
@@ -106,6 +110,8 @@ export function WhatsAppModal({
     ])
       .then(([tData, cData]) => {
         const tpls: WhatsAppTemplate[] = tData?.templates || [];
+        const activeProv: string = tData?.provider || "kapso";
+        setProvider(activeProv);
         const msgs: WhatsAppMessage[] = cData?.messages || [];
         const conv: WhatsAppConversation | null = cData?.conversation || null;
         setTemplates(tpls);
@@ -115,9 +121,11 @@ export function WhatsAppModal({
         const lastIn =
           conv?.last_inbound_at ||
           msgs.filter((m) => m.direction === "inbound").slice(-1)[0]?.created_at;
-        const open24h = Boolean(
-          lastIn && Date.now() - parseWaTimestamp(lastIn).getTime() < 24 * 60 * 60 * 1000
-        );
+        const open24h =
+          activeProv === "evolution" ||
+          Boolean(
+            lastIn && Date.now() - parseWaTimestamp(lastIn).getTime() < 24 * 60 * 60 * 1000
+          );
         if (!open24h) {
           setMode("template");
           if (tpls.length > 0) {

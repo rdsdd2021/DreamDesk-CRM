@@ -847,6 +847,21 @@ function initializeSchema(db: Database.Database) {
     if (!waSettingsCols.some((c) => c.name === "wa_checker_token")) {
       db.exec("ALTER TABLE whatsapp_settings ADD COLUMN wa_checker_token TEXT;");
     }
+    if (!waSettingsCols.some((c) => c.name === "provider")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN provider TEXT DEFAULT 'kapso';");
+    }
+    if (!waSettingsCols.some((c) => c.name === "evolution_api_url")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN evolution_api_url TEXT;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "evolution_api_key")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN evolution_api_key TEXT;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "evolution_instance")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN evolution_instance TEXT;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "meta_access_token")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN meta_access_token TEXT;");
+    }
 
     // One-time fix for Unix-second timestamps stored as strings (e.g. "1795846696") -> ISO-8601
     const badMsgs = db
