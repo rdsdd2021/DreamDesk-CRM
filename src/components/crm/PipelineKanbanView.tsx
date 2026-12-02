@@ -66,7 +66,7 @@ export function PipelineKanbanView({
     e.stopPropagation();
     const targetLead = leads.find((l) => l.id === leadId);
     window.dispatchEvent(
-      new CustomEvent("open-kapso-whatsapp", { detail: { leadId, lead: targetLead } })
+      new CustomEvent("open-whatsapp", { detail: { leadId, lead: targetLead } })
     );
   };
 

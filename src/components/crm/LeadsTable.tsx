@@ -195,7 +195,7 @@ export function LeadsTable({
     e?.stopPropagation();
     const targetLead = leads.find((l) => l.id === leadId);
     window.dispatchEvent(
-      new CustomEvent("open-kapso-whatsapp", { detail: { leadId, lead: targetLead } })
+      new CustomEvent("open-whatsapp", { detail: { leadId, lead: targetLead } })
     );
   };
 
@@ -952,7 +952,7 @@ export function LeadsTable({
                                 <button
                                   onClick={(e) => handleTriggerWhatsApp(lead.id, e)}
                                   className="p-1 hover:bg-emerald-500/15 text-emerald-600 rounded-md transition-colors inline-flex items-center cursor-pointer"
-                                  title="Open WhatsApp via Kapso"
+                                  title="Open WhatsApp"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
                                 </button>

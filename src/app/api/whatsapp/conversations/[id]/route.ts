@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export async function GET(
     return NextResponse.json({ error: "Invalid conversation ID" }, { status: 400 });
   }
 
-  const detail = KapsoWhatsappService.getConversationMessages(convId, {
+  const detail = WhatsappService.getConversationMessages(convId, {
     userId: session.user.id,
     role: session.user.role,
     canViewAllLeads: session.permissions.canViewAllLeads,
@@ -50,14 +50,14 @@ export async function PATCH(
   const body = await request.json().catch(() => ({}));
   if (body?.action === "create_lead") {
     try {
-      const created = KapsoWhatsappService.createLeadFromConversation(convId, session.user);
+      const created = WhatsappService.createLeadFromConversation(convId, session.user);
       return NextResponse.json({ success: true, ...created });
     } catch (err: any) {
       return NextResponse.json({ error: err?.message || "Failed to create lead" }, { status: 400 });
     }
   }
 
-  KapsoWhatsappService.updateConversation(convId, {
+  WhatsappService.updateConversation(convId, {
     status: body?.status,
     assigned_to: body?.assigned_to,
     unread_count: body?.unread_count,

@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const cfg = KapsoWhatsappService.getRawConfig();
+    const cfg = WhatsappService.getRawConfig();
     let buffer: Buffer;
     let contentType = "application/octet-stream";
 
@@ -116,22 +116,7 @@ export async function GET(request: NextRequest) {
     let downloadUrl = "";
     let metaMime: string | undefined;
 
-    if (mediaId) {
-      const isMetaDirect = cfg.provider === "meta_direct";
-      const graphUrl = isMetaDirect
-        ? `https://graph.facebook.com/v24.0/${encodeURIComponent(mediaId)}`
-        : `https://api.kapso.ai/meta/whatsapp/v24.0/${encodeURIComponent(mediaId)}`;
-      const graphHeaders: Record<string, string> = isMetaDirect
-        ? { Authorization: `Bearer ${cfg.meta_access_token}` }
-        : { "X-API-Key": cfg.kapso_api_key };
-      const metaRes = await fetch(graphUrl, { headers: graphHeaders });
-      const metaJson = await metaRes.json().catch(() => ({}));
-      downloadUrl = metaJson?.url || "";
-      metaMime = metaJson?.mime_type;
-      if (!metaRes.ok || !downloadUrl) {
-        return NextResponse.json({ error: "Media URL not found" }, { status: 404 });
-      }
-    } else if (rawUrl) {
+    if (rawUrl) {
       let parsed: URL;
       try {
         parsed = new URL(rawUrl);
@@ -144,15 +129,11 @@ export async function GET(request: NextRequest) {
       downloadUrl = parsed.toString();
     }
 
-    const isKapsoHost = /^https?:\/\/([^/]+\.)?kapso\.ai(\/|$)/i.test(downloadUrl);
-    const isFbHost = /^https?:\/\/([^/]+\.)?(facebook\.com|fbcdn\.net)(\/|$)/i.test(downloadUrl);
-    const binRes = await fetch(downloadUrl, {
-      headers: isKapsoHost
-        ? { "X-API-Key": cfg.kapso_api_key }
-        : isFbHost && cfg.meta_access_token
-        ? { Authorization: `Bearer ${cfg.meta_access_token}` }
-        : {},
-    });
+    if (!downloadUrl) {
+      return NextResponse.json({ error: "Media URL not found" }, { status: 404 });
+    }
+
+    const binRes = await fetch(downloadUrl);
     if (!binRes.ok) {
       return NextResponse.json({ error: `Failed to fetch media binary (${binRes.status})` }, { status: 502 });
     }
@@ -162,7 +143,6 @@ export async function GET(request: NextRequest) {
     const isGenericCt = !rawCt || rawCt === "application/octet-stream" || rawCt === "binary/octet-stream";
     contentType =
       (!isGenericCt ? rawCt : null) ||
-      metaMime ||
       inferMimeFromUrl(downloadUrl) ||
       "application/octet-stream";
 
@@ -187,7 +167,7 @@ export async function POST(request: NextRequest) {
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
-    const result = await KapsoWhatsappService.uploadMedia(
+    const result = await WhatsappService.uploadMedia(
       buffer,
       file.name || "upload.bin",
       file.type || "application/octet-stream"
@@ -196,7 +176,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, ...result });
   } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || "Failed to upload media to Kapso" },
+      { error: err?.message || "Failed to upload media" },
       { status: 400 }
     );
   }

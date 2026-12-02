@@ -10,13 +10,13 @@ import {
   WhatsAppSettings,
   WhatsAppTemplate,
 } from "@/types/crm";
-import { MetaKapsoTemplateStudio } from "@/components/crm/MetaKapsoTemplateStudio";
+import { WhatsAppTemplateStudio } from "@/components/crm/WhatsAppTemplateStudio";
 import { WhatsAppAiCopilotPanel } from "@/components/crm/WhatsAppAiCopilotPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { WhatsAppTemplateBubblePreview } from "@/components/crm/WhatsAppTemplateBubblePreview";
-import { prepareMediaForKapso } from "@/lib/utils/imageCompress";
+import { prepareMediaForWhatsapp } from "@/lib/utils/imageCompress";
 import {
   Check,
   CheckCheck,
@@ -55,9 +55,6 @@ function parseWaTimestamp(val?: string | number | null): Date {
 
 function resolveMediaSrc(url?: string | null): string | undefined {
   if (!url) return undefined;
-  if (/^https?:\/\/([^/]+\.)?kapso\.ai\//i.test(url)) {
-    return `/api/whatsapp/media?url=${encodeURIComponent(url)}`;
-  }
   return url;
 }
 
@@ -112,21 +109,16 @@ export function WhatsAppInboxWorkspace({
   } | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
-  // Kapso Settings state
+  // Evolution WhatsApp Settings state
   const [settings, setSettings] = useState<WhatsAppSettings>({
-    provider: "kapso",
-    kapso_api_key: "",
-    phone_number_id: "",
-    business_account_id: "",
+    provider: "evolution",
     webhook_secret: "",
     display_phone_number: "",
     evolution_api_url: "http://evolution-api:8080",
     evolution_api_key: "",
     evolution_instance: "dreamdesk",
-    meta_access_token: "",
     is_connected: false,
   });
-  const [activeProvider, setActiveProvider] = useState<"evolution" | "meta_direct" | "kapso">("kapso");
   const [evoQrBase64, setEvoQrBase64] = useState<string | null>(null);
   const [evoState, setEvoState] = useState<string>("");
   const [loadingQr, setLoadingQr] = useState(false);
@@ -235,13 +227,11 @@ export function WhatsAppInboxWorkspace({
       if (tplRes.ok) {
         const tData = await tplRes.json();
         setTemplates(tData.templates || []);
-        if (tData.provider) setActiveProvider(tData.provider);
       }
       if (setRes && setRes.ok) {
         const sData = await setRes.json();
         if (sData?.settings) {
           setSettings(sData.settings);
-          if (sData.settings.provider) setActiveProvider(sData.settings.provider);
         }
       }
       if (aiRes && aiRes.ok) {
@@ -314,7 +304,7 @@ export function WhatsAppInboxWorkspace({
       await loadConversations();
       if (selectedConvId) await loadThread(selectedConvId, true);
     } catch (err: any) {
-      onShowToast?.(err?.message || "Failed to sync Kapso chat history", "error");
+      onShowToast?.(err?.message || "Failed to sync WhatsApp chat history", "error");
     } finally {
       setSyncingHistory(false);
     }
@@ -323,7 +313,7 @@ export function WhatsAppInboxWorkspace({
   const handleUploadMedia = async (rawFile: File) => {
     setUploadingMedia(true);
     try {
-      const { file, compressed } = await prepareMediaForKapso(rawFile);
+      const { file, compressed } = await prepareMediaForWhatsapp(rawFile);
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/whatsapp/media", { method: "POST", body: fd });
@@ -501,10 +491,9 @@ export function WhatsAppInboxWorkspace({
         body: JSON.stringify(settings),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save Kapso settings");
+      if (!res.ok) throw new Error(data.error || "Failed to save WhatsApp settings");
       if (data.settings) {
         setSettings(data.settings);
-        if (data.settings.provider) setActiveProvider(data.settings.provider);
       }
       onShowToast?.("WhatsApp provider settings saved", "success");
     } catch (err: any) {
@@ -626,7 +615,7 @@ export function WhatsAppInboxWorkspace({
       const res = await fetch("/api/whatsapp/settings", { method: "PUT" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Connection test failed");
-      onShowToast?.(data.message || "Connected to Kapso!", "success");
+      onShowToast?.(data.message || "Connected to Evolution API!", "success");
       loadSettingsAndTemplates();
     } catch (err: any) {
       onShowToast?.(err?.message || "Connection test failed", "error");
@@ -661,7 +650,7 @@ export function WhatsAppInboxWorkspace({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base sm:text-lg font-bold text-foreground">
-                Integrated WhatsApp (Kapso)
+                WhatsApp Inbox (Evolution API)
               </h2>
               <Badge
                 variant="outline"
@@ -671,12 +660,12 @@ export function WhatsAppInboxWorkspace({
                     : "bg-amber-500/10 text-amber-600 border-amber-500/30"
                 }`}
               >
-                {settings.is_connected ? "● Kapso Connected" : "Setup Required"}
+                {settings.is_connected ? "● Evolution Connected" : "Setup Required"}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
               {canManageTemplates
-                ? "Two-way WhatsApp Business inbox, Meta template submissions, and full WABA sync."
+                ? "Two-way WhatsApp inbox via self-hosted Evolution API with custom templates & QR pairing."
                 : "View full WhatsApp chat history and reply directly to your assigned leads."}
             </p>
           </div>
@@ -693,7 +682,7 @@ export function WhatsAppInboxWorkspace({
               className="h-8 text-xs gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingHistory ? "animate-spin" : ""}`} />
-              <span>{syncingHistory ? "Syncing..." : "Sync Kapso History"}</span>
+              <span>{syncingHistory ? "Syncing..." : "Sync WhatsApp History"}</span>
             </Button>
           )}
           {isAdmin && (
@@ -702,14 +691,14 @@ export function WhatsAppInboxWorkspace({
               size="sm"
               variant="outline"
               onClick={async () => {
-                if (!confirm("Clear all cached WhatsApp chats & messages from local CRM cache? You can re-sync from Kapso right after.")) return;
+                if (!confirm("Clear all cached WhatsApp chats & messages from local CRM cache? You can re-sync from Evolution API right after.")) return;
                 const res = await fetch("/api/whatsapp/conversations", { method: "DELETE" });
                 if (res.ok) {
                   setConversations([]);
                   setSelectedConvId(null);
                   setActiveConv(null);
                   setMessages([]);
-                  onShowToast?.("Cleared stale WhatsApp cache. Click Sync Kapso History to pull fresh chats.", "success");
+                  onShowToast?.("Cleared stale WhatsApp cache. Click Sync WhatsApp History to pull fresh chats.", "success");
                 }
               }}
               className="h-8 text-xs text-rose-600 border-rose-500/30 hover:bg-rose-500/10 cursor-pointer"
@@ -750,7 +739,7 @@ export function WhatsAppInboxWorkspace({
                 }`}
               >
                 <Settings2 className="w-3.5 h-3.5" />
-                <span>Kapso Setup</span>
+                <span>Evolution Setup</span>
               </button>
             )}
           </div>
@@ -805,7 +794,7 @@ export function WhatsAppInboxWorkspace({
                   <p className="font-semibold text-foreground">No conversations yet</p>
                   <p>
                     {canManageTemplates
-                      ? "Send a WhatsApp message from any lead or click Sync Kapso History."
+                      ? "Send a WhatsApp message from any lead or click Sync WhatsApp History."
                       : "Conversations for your assigned leads will appear here."}
                   </p>
                 </div>
@@ -893,7 +882,7 @@ export function WhatsAppInboxWorkspace({
                 <MessageSquare className="w-10 h-10 opacity-25" />
                 <p className="text-sm font-semibold text-foreground">Select a WhatsApp Conversation</p>
                 <p className="max-w-sm">
-                  View complete message history, send approved Meta/Kapso templates with dynamic variables, or attach media.
+                  View complete message history, send saved WhatsApp templates with dynamic variables, or attach media.
                 </p>
               </div>
             ) : (
@@ -948,35 +937,13 @@ export function WhatsAppInboxWorkspace({
 
                   <div className="flex items-center gap-2 flex-wrap">
                     {(() => {
-                      if (activeProvider === "evolution") {
-                        return (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] font-semibold gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                          >
-                            <Clock className="w-3 h-3" />
-                            <span>Evolution · Unlimited</span>
-                          </Badge>
-                        );
-                      }
-                      const lastIn =
-                        activeConv.last_inbound_at ||
-                        messages.filter((m) => m.direction === "inbound").slice(-1)[0]?.created_at;
-                      const diffMs = lastIn ? Date.now() - parseWaTimestamp(lastIn).getTime() : Infinity;
-                      const is24hOpen = diffMs < 24 * 60 * 60 * 1000;
-                      const hrsLeft = is24hOpen ? Math.max(0, Math.floor((24 * 3600000 - diffMs) / 3600000)) : 0;
-                      const minsLeft = is24hOpen ? Math.max(0, Math.floor(((24 * 3600000 - diffMs) % 3600000) / 60000)) : 0;
                       return (
                         <Badge
                           variant="outline"
-                          className={`text-[10px] font-semibold gap-1 ${
-                            is24hOpen
-                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                              : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                          }`}
+                          className="text-[10px] font-semibold gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
                         >
-                          {is24hOpen ? <Clock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-                          <span>{is24hOpen ? `24h Open · ${hrsLeft}h ${minsLeft}m` : "Template Only"}</span>
+                          <Clock className="w-3 h-3" />
+                          <span>Evolution · Unlimited</span>
                         </Badge>
                       );
                     })()}
@@ -1329,7 +1296,7 @@ export function WhatsAppInboxWorkspace({
                     </Button>
                     <label
                       className="h-9 w-9 rounded-lg border border-border bg-background hover:bg-muted flex items-center justify-center cursor-pointer shrink-0"
-                      title="Attach Image / Video / PDF via Kapso Media"
+                      title="Attach Image / Video / PDF"
                     >
                       {uploadingMedia ? (
                         <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
@@ -1346,15 +1313,7 @@ export function WhatsAppInboxWorkspace({
                       />
                     </label>
                     {!selectedTemplate && (() => {
-                      const activeConv = conversations.find((c) => c.id === selectedConvId);
-                      const lastIn =
-                        activeConv?.last_inbound_at ||
-                        messages.filter((m) => m.direction === "inbound").slice(-1)[0]?.created_at;
-                      const is24hOpen =
-                        activeProvider === "evolution" ||
-                        Boolean(
-                          lastIn && Date.now() - parseWaTimestamp(lastIn).getTime() < 24 * 60 * 60 * 1000
-                        );
+                      const is24hOpen = true;
                       return is24hOpen ? (
                         <Input
                           value={replyText}
@@ -1362,7 +1321,7 @@ export function WhatsAppInboxWorkspace({
                           placeholder={
                             attachedMedia
                               ? "Optional caption for attached media..."
-                              : "Type a WhatsApp reply via Kapso..."
+                              : "Type a WhatsApp reply..."
                           }
                           className="h-9 text-xs flex-1"
                         />
@@ -1397,9 +1356,9 @@ export function WhatsAppInboxWorkspace({
         </div>
       )}
 
-      {/* TAB 2: META / KAPSO TEMPLATE STUDIO */}
+      {/* TAB 2: WHATSAPP TEMPLATE STUDIO */}
       {activeTab === "templates" && canManageTemplates && (
-        <MetaKapsoTemplateStudio
+        <WhatsAppTemplateStudio
           onShowToast={onShowToast}
           onTemplatesChanged={loadSettingsAndTemplates}
         />
@@ -1415,7 +1374,7 @@ export function WhatsAppInboxWorkspace({
           <div className="flex items-center justify-between border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-emerald-600" />
-              <span className="text-sm font-bold text-foreground">WhatsApp Provider Configuration</span>
+              <span className="text-sm font-bold text-foreground">Evolution API Configuration (100% Self-Hosted)</span>
             </div>
             <Button
               type="button"
@@ -1430,252 +1389,119 @@ export function WhatsAppInboxWorkspace({
             </Button>
           </div>
 
-          {/* Provider Switcher */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-            {[
-              { id: "evolution", title: "Evolution API (QR)", sub: "Self-hosted · No 24h/template limits" },
-              { id: "meta_direct", title: "Direct Meta Cloud", sub: "Official Graph API · Zero middleman" },
-              { id: "kapso", title: "Kapso (Legacy)", sub: "Third-party wrapper" },
-            ].map((p) => {
-              const selected = (settings.provider || "kapso") === p.id;
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setSettings({ ...settings, provider: p.id as any })}
-                  className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
-                    selected
-                      ? "border-emerald-600 bg-emerald-500/10 ring-1 ring-emerald-500/30"
-                      : "border-border bg-background hover:bg-muted/40"
-                  }`}
-                >
-                  <div className="font-bold text-foreground">{p.title}</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{p.sub}</div>
-                </button>
-              );
-            })}
-          </div>
-
-          {(settings.provider || "kapso") === "evolution" ? (
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="font-semibold text-foreground">Evolution API URL *</label>
-                  <Input
-                    value={settings.evolution_api_url || ""}
-                    onChange={(e) => setSettings({ ...settings, evolution_api_url: e.target.value })}
-                    placeholder="http://evolution-api:8080 or https://evo.yourdomain.com"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold text-foreground">Evolution API Key *</label>
-                  <Input
-                    value={settings.evolution_api_key || ""}
-                    onChange={(e) => setSettings({ ...settings, evolution_api_key: e.target.value })}
-                    placeholder="AUTHENTICATION_API_KEY"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold text-foreground">Instance Name *</label>
-                  <Input
-                    value={settings.evolution_instance || ""}
-                    onChange={(e) => setSettings({ ...settings, evolution_instance: e.target.value })}
-                    placeholder="dreamdesk"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
+          <div className="space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1 sm:col-span-2">
+                <label className="font-semibold text-foreground">Evolution API URL *</label>
+                <Input
+                  value={settings.evolution_api_url || ""}
+                  onChange={(e) => setSettings({ ...settings, evolution_api_url: e.target.value })}
+                  placeholder="http://evolution-api:8080 or https://evo.yourdomain.com"
+                  className="h-9 text-xs font-mono"
+                />
               </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Evolution API Key *</label>
+                <Input
+                  value={settings.evolution_api_key || ""}
+                  onChange={(e) => setSettings({ ...settings, evolution_api_key: e.target.value })}
+                  placeholder="AUTHENTICATION_API_KEY"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="font-semibold text-foreground">Instance Name *</label>
+                <Input
+                  value={settings.evolution_instance || ""}
+                  onChange={(e) => setSettings({ ...settings, evolution_instance: e.target.value })}
+                  placeholder="dreamdesk"
+                  className="h-9 text-xs font-mono"
+                />
+              </div>
+            </div>
 
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={loadingQr}
-                  onClick={handleConnectEvolutionQr}
-                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-                >
-                  {loadingQr ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
-                  <span>Connect &amp; Show QR</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={async () => {
-                    try {
-                      const res = await fetch("/api/whatsapp/evolution", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          action: "register_webhook",
-                          webhook_url: webhookUrl,
-                          evolution_api_url: settings.evolution_api_url,
-                          evolution_api_key: settings.evolution_api_key,
-                          evolution_instance: settings.evolution_instance,
-                        }),
-                      });
-                      const data = await res.json();
-                      if (!res.ok) throw new Error(data.error || "Webhook failed");
-                      onShowToast?.(data.message || "Evolution webhook set!", "success");
-                    } catch (err: any) {
-                      onShowToast?.(err?.message || "Failed to set webhook", "error");
-                    }
-                  }}
-                  className="h-8 text-xs cursor-pointer"
-                >
-                  Register Webhook
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={async () => {
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Button
+                type="button"
+                size="sm"
+                disabled={loadingQr}
+                onClick={handleConnectEvolutionQr}
+                className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+              >
+                {loadingQr ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                <span>Connect &amp; Show QR</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  try {
                     const res = await fetch("/api/whatsapp/evolution", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ action: "logout" }),
+                      body: JSON.stringify({
+                        action: "register_webhook",
+                        webhook_url: webhookUrl,
+                        evolution_api_url: settings.evolution_api_url,
+                        evolution_api_key: settings.evolution_api_key,
+                        evolution_instance: settings.evolution_instance,
+                      }),
                     });
-                    const d = await res.json();
-                    setEvoQrBase64(null);
-                    setEvoState("close");
-                    onShowToast?.(d.message || "Disconnected", res.ok ? "success" : "error");
-                  }}
-                  className="h-8 text-xs text-rose-600 cursor-pointer"
-                >
-                  Disconnect Session
-                </Button>
-                {evoState && (
-                  <Badge variant="outline" className="text-[10px] font-mono">
-                    State: {evoState}
-                  </Badge>
-                )}
-              </div>
-
-              {evoQrBase64 && (
-                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col items-center gap-2">
-                  <div className="text-xs font-semibold text-foreground">
-                    Scan with WhatsApp → Settings → Linked Devices
-                  </div>
-                  <img
-                    src={evoQrBase64.startsWith("data:") ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
-                    alt="WhatsApp QR Code"
-                    className="w-52 h-52 rounded-xl bg-white p-2 border border-border"
-                  />
-                </div>
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.error || "Webhook failed");
+                    onShowToast?.(data.message || "Evolution webhook set!", "success");
+                  } catch (err: any) {
+                    onShowToast?.(err?.message || "Failed to set webhook", "error");
+                  }
+                }}
+                className="h-8 text-xs cursor-pointer"
+              >
+                Register Webhook
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={async () => {
+                  const res = await fetch("/api/whatsapp/evolution", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ action: "logout" }),
+                  });
+                  const d = await res.json();
+                  setEvoQrBase64(null);
+                  setEvoState("close");
+                  onShowToast?.(d.message || "Disconnected", res.ok ? "success" : "error");
+                }}
+                className="h-8 text-xs text-rose-600 cursor-pointer"
+              >
+                Disconnect Session
+              </Button>
+              {evoState && (
+                <Badge variant="outline" className="text-[10px] font-mono">
+                  State: {evoState}
+                </Badge>
               )}
             </div>
-          ) : (settings.provider || "kapso") === "meta_direct" ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="space-y-1 sm:col-span-2">
-                <label className="font-semibold text-foreground">Meta Permanent Access Token *</label>
-                <Input
-                  value={settings.meta_access_token || ""}
-                  onChange={(e) => setSettings({ ...settings, meta_access_token: e.target.value })}
-                  placeholder="EAA... (System User Permanent Token from Meta Business Suite)"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Phone Number ID *</label>
-                <Input
-                  value={settings.phone_number_id}
-                  onChange={(e) => setSettings({ ...settings, phone_number_id: e.target.value })}
-                  placeholder="e.g. 914726425066695"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Business Account ID (WABA)</label>
-                <Input
-                  value={settings.business_account_id}
-                  onChange={(e) => setSettings({ ...settings, business_account_id: e.target.value })}
-                  placeholder="e.g. 1935684570732729"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Display Phone Number</label>
-                <Input
-                  value={settings.display_phone_number}
-                  onChange={(e) => setSettings({ ...settings, display_phone_number: e.target.value })}
-                  placeholder="+91 98XXXXXXXX"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Webhook Verify Token</label>
-                <Input
-                  value={settings.webhook_secret}
-                  onChange={(e) => setSettings({ ...settings, webhook_secret: e.target.value })}
-                  placeholder="Paste same token in Meta Webhook Config"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div className="space-y-1 sm:col-span-2">
-                <label className="font-semibold text-foreground">Kapso API Key (X-API-Key) *</label>
-                <Input
-                  value={settings.kapso_api_key}
-                  onChange={(e) => setSettings({ ...settings, kapso_api_key: e.target.value })}
-                  placeholder="Paste your Kapso Project API Key..."
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
 
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Phone Number ID *</label>
-                <Input
-                  value={settings.phone_number_id}
-                  onChange={(e) => setSettings({ ...settings, phone_number_id: e.target.value })}
-                  placeholder="e.g. 123456789012345"
-                  className="h-9 text-xs font-mono"
+            {evoQrBase64 && (
+              <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col items-center gap-2">
+                <div className="text-xs font-semibold text-foreground">
+                  Scan with WhatsApp → Settings → Linked Devices
+                </div>
+                <img
+                  src={evoQrBase64.startsWith("data:") ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
+                  alt="WhatsApp QR Code"
+                  className="w-52 h-52 rounded-xl bg-white p-2 border border-border"
                 />
               </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Business Account ID (WABA)</label>
-                <Input
-                  value={settings.business_account_id}
-                  onChange={(e) => setSettings({ ...settings, business_account_id: e.target.value })}
-                  placeholder="For Meta Template submission & sync"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Display Phone Number</label>
-                <Input
-                  value={settings.display_phone_number}
-                  onChange={(e) => setSettings({ ...settings, display_phone_number: e.target.value })}
-                  placeholder="+91 98XXXXXXXX"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Webhook Secret Key</label>
-                <Input
-                  value={settings.webhook_secret}
-                  onChange={(e) => setSettings({ ...settings, webhook_secret: e.target.value })}
-                  placeholder="Optional X-Webhook-Secret"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-1.5 text-xs">
             <div className="font-semibold text-foreground">
-              Webhook Endpoint URL{" "}
-              {settings.provider === "evolution"
-                ? "(Auto-registered via Register Webhook above)"
-                : settings.provider === "meta_direct"
-                ? "(Paste in Meta Developers → WhatsApp → Configuration)"
-                : "(Paste in Kapso Dashboard)"}
+              Webhook Endpoint URL (Auto-registered via Register Webhook above)
             </div>
             <div className="flex items-center gap-2">
               <code className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 font-mono text-[11px] truncate">
@@ -1695,30 +1521,6 @@ export function WhatsAppInboxWorkspace({
                 {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedWebhook ? "Copied" : "Copy"}</span>
               </Button>
-              {(settings.provider || "kapso") === "kapso" && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="default"
-                  onClick={async () => {
-                    try {
-                      const res = await fetch("/api/whatsapp/settings", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify({ action: "register_webhook", webhook_url: webhookUrl }),
-                      });
-                      const data = await res.json();
-                      if (!res.ok) throw new Error(data.error || "Webhook registration failed");
-                      onShowToast?.(data.message || "Webhook registered with Kapso!", "success");
-                    } catch (err: any) {
-                      onShowToast?.(err?.message || "Failed to register webhook", "error");
-                    }
-                  }}
-                  className="h-8 text-xs gap-1 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shrink-0"
-                >
-                  <span>Register with Kapso</span>
-                </Button>
-              )}
             </div>
           </div>
 

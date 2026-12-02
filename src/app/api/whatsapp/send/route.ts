@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
-    const res = await KapsoWhatsappService.sendMessage({
+    const res = await WhatsappService.sendMessage({
       leadId: body?.lead_id ? Number(body.lead_id) : undefined,
       conversationId: body?.conversation_id ? Number(body.conversation_id) : undefined,
       toPhone: body?.to_phone ? String(body.to_phone) : undefined,

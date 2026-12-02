@@ -325,7 +325,7 @@ export function EnhancedLeadDrawer({
 
   const handleWhatsAppContact = (_contactId?: string) => {
     if (!lead?.id) return;
-    window.dispatchEvent(new CustomEvent("open-kapso-whatsapp", { detail: { lead } }));
+    window.dispatchEvent(new CustomEvent("open-whatsapp", { detail: { lead } }));
   };
 
   const handleSaveContactHandoff = async () => {

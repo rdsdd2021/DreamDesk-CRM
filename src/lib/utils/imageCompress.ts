@@ -1,16 +1,13 @@
 /**
  * Client-side media validation & automatic image compression
- * to satisfy Meta / Kapso WhatsApp Cloud API size limits:
- * - Images: max 5 MB
- * - Video / Audio: max 16 MB
- * - Documents: max 100 MB
+ * for WhatsApp Evolution API attachments.
  */
 
-const MAX_IMAGE_BYTES = 4.5 * 1024 * 1024; // target <= 4.5 MB (Meta hard limit 5 MB)
+const MAX_IMAGE_BYTES = 4.5 * 1024 * 1024;
 const MAX_VIDEO_AUDIO_BYTES = 16 * 1024 * 1024;
 const MAX_DOC_BYTES = 100 * 1024 * 1024;
 
-export async function prepareMediaForKapso(file: File): Promise<{ file: File; compressed: boolean }> {
+export async function prepareMediaForWhatsapp(file: File): Promise<{ file: File; compressed: boolean }> {
   const isImage = file.type.startsWith("image/") || /\.(jpg|jpeg|png|webp)$/i.test(file.name);
   const isVideoOrAudio =
     file.type.startsWith("video/") ||

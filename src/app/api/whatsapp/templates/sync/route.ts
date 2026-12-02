@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 
 export const dynamic = "force-dynamic";
 
@@ -13,13 +13,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  try {
-    const result = await KapsoWhatsappService.syncTemplatesFromKapso();
-    return NextResponse.json({ success: true, ...result });
-  } catch (err: any) {
-    return NextResponse.json(
-      { error: err?.message || "Failed to sync Kapso templates" },
-      { status: 400 }
-    );
-  }
+  const templates = WhatsappService.listTemplates(false);
+  return NextResponse.json({ success: true, synced: templates.length, templates });
 }

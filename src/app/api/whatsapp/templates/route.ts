@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +11,8 @@ export async function GET(request: NextRequest) {
   }
 
   const onlyApproved = request.nextUrl.searchParams.get("approved") === "1";
-  const templates = KapsoWhatsappService.listTemplates(onlyApproved);
-  const provider = KapsoWhatsappService.getRawConfig().provider;
+  const templates = WhatsappService.listTemplates(onlyApproved);
+  const provider = WhatsappService.getRawConfig().provider;
   return NextResponse.json({ templates, provider });
 }
 
@@ -23,14 +23,14 @@ export async function POST(request: NextRequest) {
   }
   if (!["admin", "team_lead"].includes(session.user.role)) {
     return NextResponse.json(
-      { error: "Only Admins and Team Leads can submit Meta/Kapso templates." },
+      { error: "Only Admins and Team Leads can create WhatsApp templates." },
       { status: 403 }
     );
   }
 
   try {
     const body = await request.json();
-    const template = await KapsoWhatsappService.createAndSubmitTemplate({
+    const template = await WhatsappService.createTemplate({
       name: body?.name,
       category: body?.category || "UTILITY",
       language: body?.language || "en_US",
@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, template }, { status: 201 });
   } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || "Failed to submit template to Meta/Kapso" },
+      { error: err?.message || "Failed to create template" },
       { status: 400 }
     );
   }
@@ -67,7 +67,7 @@ export async function DELETE(request: NextRequest) {
   }
 
   try {
-    await KapsoWhatsappService.deleteTemplate(id);
+    await WhatsappService.deleteTemplate(id);
     return NextResponse.json({ success: true });
   } catch (err: any) {
     return NextResponse.json(

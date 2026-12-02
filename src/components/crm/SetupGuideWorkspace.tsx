@@ -39,8 +39,6 @@ interface SetupChecklist {
     isConnected: boolean;
     displayPhoneNumber: string | null;
     hasEvolutionUrl: boolean;
-    hasMetaToken: boolean;
-    hasKapsoKey: boolean;
   };
   ai: {
     isEnabled: boolean;
@@ -98,14 +96,9 @@ export function SetupGuideWorkspace({
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [showWaPanel, setShowWaPanel] = useState(false);
-  const [waProvider, setWaProvider] = useState<"evolution" | "meta">("evolution");
   const [evoUrl, setEvoUrl] = useState("");
   const [evoKey, setEvoKey] = useState("");
   const [evoInstance, setEvoInstance] = useState("dreamdesk");
-  const [metaToken, setMetaToken] = useState("");
-  const [metaPhoneId, setMetaPhoneId] = useState("");
-  const [metaWabaId, setMetaWabaId] = useState("");
-  const [metaWebhookSecret, setMetaWebhookSecret] = useState("");
   const [savingWa, setSavingWa] = useState(false);
 
   const [showAiPanel, setShowAiPanel] = useState(false);
@@ -146,11 +139,8 @@ export function SetupGuideWorkspace({
         const waData = await waRes.json();
         const s = waData?.settings;
         if (s) {
-          setWaProvider(s.provider === "meta" ? "meta" : "evolution");
           setEvoUrl(s.evolution_api_url || "");
           setEvoInstance(s.evolution_instance || "dreamdesk");
-          setMetaPhoneId(s.phone_number_id || "");
-          setMetaWabaId(s.business_account_id || "");
         }
       }
 
@@ -241,17 +231,12 @@ export function SetupGuideWorkspace({
     e.preventDefault();
     setSavingWa(true);
     try {
-      const payload: Record<string, any> = { provider: waProvider };
-      if (waProvider === "evolution") {
-        payload.evolution_api_url = evoUrl.trim();
-        payload.evolution_instance = evoInstance.trim() || "dreamdesk";
-        if (evoKey.trim()) payload.evolution_api_key = evoKey.trim();
-      } else {
-        payload.phone_number_id = metaPhoneId.trim();
-        payload.business_account_id = metaWabaId.trim();
-        if (metaToken.trim()) payload.meta_access_token = metaToken.trim();
-        if (metaWebhookSecret.trim()) payload.webhook_secret = metaWebhookSecret.trim();
-      }
+      const payload: Record<string, any> = {
+        provider: "evolution",
+        evolution_api_url: evoUrl.trim(),
+        evolution_instance: evoInstance.trim() || "dreamdesk",
+      };
+      if (evoKey.trim()) payload.evolution_api_key = evoKey.trim();
       const res = await fetch("/api/whatsapp/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -260,9 +245,7 @@ export function SetupGuideWorkspace({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save WhatsApp settings");
       setEvoKey("");
-      setMetaToken("");
-      setMetaWebhookSecret("");
-      showNotice("success", "WhatsApp settings saved. Open WhatsApp Setup to scan QR or verify webhook.");
+      showNotice("success", "Evolution WhatsApp settings saved. Open WhatsApp Inbox → Setup to scan QR.");
       fetchSetup();
     } catch (err: any) {
       showNotice("error", err?.message || "Failed to save WhatsApp settings");
@@ -330,13 +313,7 @@ export function SetupGuideWorkspace({
     };
   }, [settings, checklist]);
 
-  const providerLabel = useMemo(() => {
-    const p = checklist?.whatsapp?.provider;
-    if (p === "evolution") return "Evolution API (QR)";
-    if (p === "meta") return "Direct Meta Cloud API";
-    if (p === "kapso") return "Kapso";
-    return p || "Evolution API (QR)";
-  }, [checklist]);
+  const providerLabel = "Evolution API (QR)";
 
   return (
     <div className="h-full overflow-y-auto bg-background p-4 sm:p-6">
@@ -664,7 +641,7 @@ export function SetupGuideWorkspace({
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Choose <strong>Evolution API (Free QR, No Limits)</strong> or <strong>Direct Meta Cloud API</strong> and save credentials right here.
+                  Self-hosted <strong>Evolution API (Free QR, No Limits)</strong>. Save your server URL, API key &amp; instance name here, then scan the QR code.
                 </p>
               </div>
             </div>
@@ -693,105 +670,41 @@ export function SetupGuideWorkspace({
 
           {showWaPanel && (
             <form onSubmit={handleSaveWa} className="rounded-lg border border-border/70 bg-muted/20 p-4 space-y-3">
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={waProvider === "evolution" ? "default" : "outline"}
-                  onClick={() => setWaProvider("evolution")}
-                  className="text-xs"
-                >
-                  Evolution API (QR, Free)
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={waProvider === "meta" ? "default" : "outline"}
-                  onClick={() => setWaProvider("meta")}
-                  className="text-xs"
-                >
-                  Direct Meta Cloud API
-                </Button>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Evolution API URL</label>
+                  <Input
+                    value={evoUrl}
+                    onChange={(e) => setEvoUrl(e.target.value)}
+                    placeholder="http://evolution-api:8080"
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Evolution API Key</label>
+                  <Input
+                    type="password"
+                    value={evoKey}
+                    onChange={(e) => setEvoKey(e.target.value)}
+                    placeholder="Leave blank to keep existing"
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Instance Name</label>
+                  <Input
+                    value={evoInstance}
+                    onChange={(e) => setEvoInstance(e.target.value)}
+                    placeholder="dreamdesk"
+                    className="h-8 text-xs"
+                  />
+                </div>
               </div>
-
-              {waProvider === "evolution" ? (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Evolution API URL</label>
-                    <Input
-                      value={evoUrl}
-                      onChange={(e) => setEvoUrl(e.target.value)}
-                      placeholder="http://evolution-api:8080"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Evolution API Key</label>
-                    <Input
-                      type="password"
-                      value={evoKey}
-                      onChange={(e) => setEvoKey(e.target.value)}
-                      placeholder="Leave blank to keep existing"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Instance Name</label>
-                    <Input
-                      value={evoInstance}
-                      onChange={(e) => setEvoInstance(e.target.value)}
-                      placeholder="dreamdesk"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Meta Permanent Access Token</label>
-                    <Input
-                      type="password"
-                      value={metaToken}
-                      onChange={(e) => setMetaToken(e.target.value)}
-                      placeholder="Leave blank to keep existing"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Phone Number ID</label>
-                    <Input
-                      value={metaPhoneId}
-                      onChange={(e) => setMetaPhoneId(e.target.value)}
-                      placeholder="e.g. 123456789012345"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">WhatsApp Business Account ID (WABA)</label>
-                    <Input
-                      value={metaWabaId}
-                      onChange={(e) => setMetaWabaId(e.target.value)}
-                      placeholder="e.g. 987654321098765"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-muted-foreground">Webhook Verify Secret</label>
-                    <Input
-                      type="password"
-                      value={metaWebhookSecret}
-                      onChange={(e) => setMetaWebhookSecret(e.target.value)}
-                      placeholder="Leave blank to keep existing"
-                      className="h-8 text-xs"
-                    />
-                  </div>
-                </div>
-              )}
 
               <div className="flex justify-end">
                 <Button type="submit" size="sm" disabled={savingWa} className="gap-1.5 text-xs">
                   {savingWa ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  Save WhatsApp Config
+                  Save Evolution Config
                 </Button>
               </div>
             </form>

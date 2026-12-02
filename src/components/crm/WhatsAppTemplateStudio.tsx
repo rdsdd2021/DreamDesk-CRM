@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { WhatsAppTemplateBubblePreview } from "@/components/crm/WhatsAppTemplateBubblePreview";
-import { prepareMediaForKapso } from "@/lib/utils/imageCompress";
+import { prepareMediaForWhatsapp } from "@/lib/utils/imageCompress";
 import {
   CheckCircle2,
   Clock,
@@ -27,7 +27,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-interface MetaKapsoTemplateStudioProps {
+interface WhatsAppTemplateStudioProps {
   onShowToast?: (text: string, type: "success" | "error") => void;
   onTemplatesChanged?: () => void;
 }
@@ -39,10 +39,10 @@ const STATUS_BADGE: Record<string, string> = {
   PAUSED: "bg-slate-500/10 text-slate-600 border-slate-400/30",
 };
 
-export function MetaKapsoTemplateStudio({
+export function WhatsAppTemplateStudio({
   onShowToast,
   onTemplatesChanged,
-}: MetaKapsoTemplateStudioProps) {
+}: WhatsAppTemplateStudioProps) {
   const [templates, setTemplates] = useState<WhatsAppTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
@@ -136,7 +136,7 @@ export function MetaKapsoTemplateStudio({
       const res = await fetch("/api/whatsapp/templates/sync", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sync failed");
-      onShowToast?.(`Synced ${data.synced || 0} template(s) from Meta/Kapso`, "success");
+      onShowToast?.(`Synced ${data.synced || 0} template(s) from CRM`, "success");
       await loadTemplates();
       onTemplatesChanged?.();
     } catch (err: any) {
@@ -149,7 +149,7 @@ export function MetaKapsoTemplateStudio({
   const handleUploadSampleMedia = async (rawFile: File) => {
     setUploadingMedia(true);
     try {
-      const { file } = await prepareMediaForKapso(rawFile);
+      const { file } = await prepareMediaForWhatsapp(rawFile);
       const fd = new FormData();
       fd.append("file", file);
       const res = await fetch("/api/whatsapp/media", { method: "POST", body: fd });
@@ -205,7 +205,7 @@ export function MetaKapsoTemplateStudio({
       if (!res.ok) throw new Error(data.error || "Submission failed");
 
       onShowToast?.(
-        `Submitted "${data.template?.name}" to Meta/Kapso (${data.template?.status || "PENDING"})`,
+        `Submitted "${data.template?.name}" to CRM (${data.template?.status || "PENDING"})`,
         "success"
       );
       setName("");
@@ -219,7 +219,7 @@ export function MetaKapsoTemplateStudio({
   };
 
   const handleDelete = async (tpl: WhatsAppTemplate) => {
-    if (!confirm(`Delete template "${tpl.name}" from Meta/Kapso and CRM?`)) return;
+    if (!confirm(`Delete template "${tpl.name}" from CRM?`)) return;
     const res = await fetch(`/api/whatsapp/templates?id=${encodeURIComponent(tpl.id)}`, {
       method: "DELETE",
     });
@@ -254,7 +254,7 @@ export function MetaKapsoTemplateStudio({
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-emerald-600" />
               <span className="text-sm font-bold text-foreground">
-                Create & Submit Meta / Kapso Template
+                Create Reusable WhatsApp Template
               </span>
             </div>
             <Badge variant="outline" className="text-[10px]">
@@ -359,7 +359,7 @@ export function MetaKapsoTemplateStudio({
                   ) : (
                     <Upload className="w-3.5 h-3.5" />
                   )}
-                  <span>{uploadingMedia ? "Uploading..." : "Upload to Kapso Media"}</span>
+                  <span>{uploadingMedia ? "Uploading..." : "Upload Media Attachment"}</span>
                   <input
                     type="file"
                     className="hidden"
@@ -373,7 +373,7 @@ export function MetaKapsoTemplateStudio({
               <Input
                 value={headerHandle}
                 onChange={(e) => setHeaderHandle(e.target.value)}
-                placeholder="Media handle / ID returned by Kapso Media API..."
+                placeholder="Media URL or local attachment ID..."
                 className="h-8 text-xs font-mono"
               />
             </div>
@@ -442,7 +442,7 @@ export function MetaKapsoTemplateStudio({
             </div>
           </div>
 
-          {/* Form-like Variable Mapping & Meta Sample Values (Outside Body) */}
+          {/* Form-like Variable Mapping & Default Sample Values (Outside Body) */}
           {detectedVariables.length > 0 && (
             <div className="p-3.5 rounded-xl bg-muted/25 border border-border/60 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
@@ -617,7 +617,7 @@ export function MetaKapsoTemplateStudio({
             className="h-9 px-5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 cursor-pointer"
           >
             {submitting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>{submitting ? "Submitting to Meta..." : "Submit Template to Meta / Kapso"}</span>
+            <span>{submitting ? "Saving..." : "Submit Template to CRM"}</span>
           </Button>
         </form>
 
@@ -645,7 +645,7 @@ export function MetaKapsoTemplateStudio({
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold text-foreground">
-              Meta / Kapso Templates ({filteredTemplates.length})
+              WhatsApp Templates ({filteredTemplates.length})
             </span>
             <div className="flex items-center gap-1">
               {["ALL", "APPROVED", "PENDING", "REJECTED"].map((st) => (
@@ -674,7 +674,7 @@ export function MetaKapsoTemplateStudio({
             className="h-8 text-xs gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-            <span>{syncing ? "Syncing..." : "Sync Status from Kapso"}</span>
+            <span>{syncing ? "Syncing..." : "Refresh Templates"}</span>
           </Button>
         </div>
 
@@ -682,7 +682,7 @@ export function MetaKapsoTemplateStudio({
           <div className="py-8 text-center text-xs text-muted-foreground">Loading templates...</div>
         ) : filteredTemplates.length === 0 ? (
           <div className="py-8 text-center text-xs text-muted-foreground">
-            No templates found. Submit a new template above or click Sync Status from Kapso.
+            No templates found. Submit a new template above or click Refresh Templates.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">

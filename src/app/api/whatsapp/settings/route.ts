@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  return NextResponse.json({ settings: KapsoWhatsappService.getPublicConfig() });
+  return NextResponse.json({ settings: WhatsappService.getPublicConfig() });
 }
 
 export async function POST(request: NextRequest) {
@@ -22,16 +22,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
   if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Only Admins can update Kapso settings." }, { status: 403 });
+    return NextResponse.json({ error: "Only Admins can update WhatsApp settings." }, { status: 403 });
   }
 
   try {
     const body = await request.json();
-    if (body?.action === "register_webhook") {
-      const res = await KapsoWhatsappService.registerWebhookWithKapso(String(body.webhook_url || ""));
-      return NextResponse.json(res);
-    }
-    const settings = KapsoWhatsappService.saveConfig(body || {});
+    const settings = WhatsappService.saveConfig(body || {});
     return NextResponse.json({ success: true, settings });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Failed to save settings" }, { status: 400 });
@@ -44,9 +40,9 @@ export async function PUT(request: NextRequest) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
   if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Only Admins can test Kapso connection." }, { status: 403 });
+    return NextResponse.json({ error: "Only Admins can test WhatsApp connection." }, { status: 403 });
   }
 
-  const result = await KapsoWhatsappService.testConnection();
+  const result = await WhatsappService.testConnection();
   return NextResponse.json(result, { status: result.ok ? 200 : 400 });
 }

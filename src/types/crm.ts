@@ -623,7 +623,6 @@ export interface WhatsAppTemplateButton {
 
 export interface WhatsAppTemplate {
   id: string;
-  kapso_template_id?: string | null;
   name: string;
   category: string;
   language?: string;
@@ -830,29 +829,23 @@ export interface PolicyValidationResult {
   lock_days?: number;
 }
 
-export type WhatsAppProvider = 'evolution' | 'meta_direct' | 'kapso';
+export type WhatsAppProvider = 'evolution';
 
 export interface WhatsAppSettings {
   provider?: WhatsAppProvider;
-  kapso_api_key: string;
-  has_api_key?: boolean;
-  phone_number_id: string;
-  business_account_id: string;
   webhook_secret: string;
   display_phone_number: string;
   evolution_api_url?: string;
   evolution_api_key?: string;
   has_evolution_key?: boolean;
   evolution_instance?: string;
-  meta_access_token?: string;
-  has_meta_token?: boolean;
   is_connected: boolean;
   updated_at?: string;
 }
 
 export interface WhatsAppConversation {
   id: number;
-  kapso_conversation_id?: string | null;
+  external_conversation_id?: string | null;
   lead_id?: number | null;
   lead_code?: string | null;
   lead_name?: string | null;
@@ -874,7 +867,7 @@ export interface WhatsAppConversation {
 export interface WhatsAppMessage {
   id: number;
   conversation_id: number;
-  kapso_message_id?: string | null;
+  external_message_id?: string | null;
   lead_id?: number | null;
   direction: 'inbound' | 'outbound';
   message_type: 'text' | 'template' | 'image' | 'video' | 'document' | 'audio';

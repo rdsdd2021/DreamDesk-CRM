@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
 import { getDatabase } from "@/lib/db/database";
 
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const cfg = KapsoWhatsappService.getRawConfig();
+    const cfg = WhatsappService.getRawConfig();
     if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
       return NextResponse.json({
         state: "unconfigured",
@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json().catch(() => ({}));
-    const cfg = KapsoWhatsappService.getRawConfig();
+    const cfg = WhatsappService.getRawConfig();
     const evoCfg = {
       apiUrl: body?.evolution_api_url || cfg.evolution_api_url,
       apiKey:

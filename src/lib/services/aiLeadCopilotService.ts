@@ -11,7 +11,7 @@ async function callGeminiJson(systemPrompt: string, userPrompt: string): Promise
   }
   if (!cfg.raw_api_key) {
     throw new Error(
-      "Gemini API Key is not configured yet. Ask an Admin to add it in WhatsApp → Kapso Setup."
+      "Gemini API Key is not configured yet. Ask an Admin to add it in Setup & Guide or WhatsApp → Setup."
     );
   }
 

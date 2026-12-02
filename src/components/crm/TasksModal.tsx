@@ -78,7 +78,7 @@ export function TasksModal({
   };
 
   const handleTaskWhatsApp = (leadId: number) => {
-    window.dispatchEvent(new CustomEvent("open-kapso-whatsapp", { detail: { leadId } }));
+    window.dispatchEvent(new CustomEvent("open-whatsapp", { detail: { leadId } }));
   };
 
   const loadTasks = async () => {

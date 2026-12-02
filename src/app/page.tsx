@@ -1197,7 +1197,7 @@ export default function CRMPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [leads, activeLeadIndex, dispositions, toggleFilterSidebar, selectedLeadForDetail, handleNextLead, handlePrevLead]);
 
-  // Global listener for integrated Kapso WhatsApp modal
+  // Global listener for integrated WhatsApp modal
   useEffect(() => {
     const onOpenWa = async (e: Event) => {
       const detail = (e as CustomEvent).detail || {};
@@ -1222,8 +1222,8 @@ export default function CRMPage() {
         }
       }
     };
-    window.addEventListener("open-kapso-whatsapp", onOpenWa);
-    return () => window.removeEventListener("open-kapso-whatsapp", onOpenWa);
+    window.addEventListener("open-whatsapp", onOpenWa);
+    return () => window.removeEventListener("open-whatsapp", onOpenWa);
   }, [leads]);
 
   const handleToggleColumnVisibility = (key: string) => {

@@ -63,7 +63,7 @@ export function WhatsAppModal({
   const [selectedPhone, setSelectedPhone] = useState<string>("");
   const [mediaOverrideUrl, setMediaOverrideUrl] = useState<string>("");
   const [focusedVarName, setFocusedVarName] = useState<string | null>(null);
-  const [provider, setProvider] = useState<string>("kapso");
+  const [provider, setProvider] = useState<string>("evolution");
   const [aiAssist, setAiAssist] = useState<WhatsAppAiAssistResult | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -110,7 +110,7 @@ export function WhatsAppModal({
     ])
       .then(([tData, cData]) => {
         const tpls: WhatsAppTemplate[] = tData?.templates || [];
-        const activeProv: string = tData?.provider || "kapso";
+        const activeProv: string = tData?.provider || "evolution";
         setProvider(activeProv);
         const msgs: WhatsAppMessage[] = cData?.messages || [];
         const conv: WhatsAppConversation | null = cData?.conversation || null;
@@ -220,7 +220,7 @@ export function WhatsAppModal({
       onMessageSent?.(lead.id, payload.body);
       onClose();
     } catch (err: any) {
-      alert(err?.message || "Failed to send WhatsApp message via Kapso");
+      alert(err?.message || "Failed to send WhatsApp message");
     } finally {
       setSending(false);
     }
@@ -237,7 +237,7 @@ export function WhatsAppModal({
               </div>
               <div className="min-w-0">
                 <DialogTitle className="text-sm font-bold truncate">
-                  Kapso WhatsApp · {lead?.name || lead?.phone || "Lead"}
+                  WhatsApp · {lead?.name || lead?.phone || "Lead"}
                 </DialogTitle>
                 <DialogDescription className="text-[11px] truncate">
                   {lead?.lead_code} · Integrated Business Chat (No external links)
@@ -423,7 +423,7 @@ export function WhatsAppModal({
               rows={4}
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
-              placeholder="Write a WhatsApp message to send directly via Kapso..."
+              placeholder="Write a WhatsApp message..."
               className="text-xs rounded-xl"
             />
           ) : (
@@ -431,7 +431,7 @@ export function WhatsAppModal({
               <div className="flex flex-wrap gap-1.5">
                 {templates.length === 0 ? (
                   <span className="text-muted-foreground italic">
-                    No approved Meta/Kapso templates synced yet.
+                    No WhatsApp templates created yet.
                   </span>
                 ) : (
                   templates.map((t) => (
@@ -577,7 +577,7 @@ export function WhatsAppModal({
             className="h-8 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 cursor-pointer"
           >
             {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-            <span>{sending ? "Sending..." : "Send via Kapso"}</span>
+            <span>{sending ? "Sending..." : "Send WhatsApp"}</span>
           </Button>
         </div>
       </DialogContent>

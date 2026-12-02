@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { KapsoWhatsappService } from "@/lib/services/kapsoWhatsappService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 
 export const dynamic = "force-dynamic";
 
@@ -25,11 +25,11 @@ export async function GET(request: NextRequest) {
     const leadId = Number(leadIdParam);
     if (leadId > 0) {
       try {
-        const conv = KapsoWhatsappService.getExistingConversationForLead(leadId);
+        const conv = WhatsappService.getExistingConversationForLead(leadId);
         if (!conv) {
           return NextResponse.json({ conversation: null, messages: [] });
         }
-        const detail = KapsoWhatsappService.getConversationMessages(conv.id, userScope);
+        const detail = WhatsappService.getConversationMessages(conv.id, userScope);
         return NextResponse.json({
           conversation: detail?.conversation || conv,
           messages: detail?.messages || [],
@@ -40,7 +40,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const conversations = KapsoWhatsappService.listConversations(userScope, { filter, search });
+  const conversations = WhatsappService.listConversations(userScope, { filter, search });
   return NextResponse.json({ conversations });
 }
 
@@ -52,6 +52,6 @@ export async function DELETE(request: NextRequest) {
   if (session.user.role !== "admin") {
     return NextResponse.json({ error: "Only Admins can purge WhatsApp chat cache." }, { status: 403 });
   }
-  const res = KapsoWhatsappService.purgeStaleConversations();
+  const res = WhatsappService.purgeStaleConversations();
   return NextResponse.json({ success: true, ...res });
 }
