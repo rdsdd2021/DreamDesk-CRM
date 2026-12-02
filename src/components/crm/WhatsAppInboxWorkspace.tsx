@@ -612,6 +612,11 @@ export function WhatsAppInboxWorkspace({
   const handleTestConnection = async () => {
     setTestingConn(true);
     try {
+      await fetch("/api/whatsapp/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...settings, provider: "evolution" }),
+      });
       const res = await fetch("/api/whatsapp/settings", { method: "PUT" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "Connection test failed");
@@ -1405,7 +1410,7 @@ export function WhatsAppInboxWorkspace({
                 <Input
                   value={settings.evolution_api_key || ""}
                   onChange={(e) => setSettings({ ...settings, evolution_api_key: e.target.value })}
-                  placeholder="AUTHENTICATION_API_KEY"
+                  placeholder="AUTHENTICATION_API_KEY (default: dreamdesk_evo_secret_key)"
                   className="h-9 text-xs font-mono"
                 />
               </div>

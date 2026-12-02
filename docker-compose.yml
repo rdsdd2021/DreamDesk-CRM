@@ -13,6 +13,10 @@ services:
       - TZ=Asia/Kolkata
       - DATABASE_DIR=/app/data
       - DATABASE_PATH=/app/data/crm.db
+      - WHATSAPP_PROVIDER=evolution
+      - EVOLUTION_API_URL=${EVOLUTION_API_URL:-http://evolution-api:8080}
+      - EVOLUTION_API_KEY=${EVOLUTION_API_KEY:-dreamdesk_evo_secret_key}
+      - EVOLUTION_INSTANCE=${EVOLUTION_INSTANCE:-dreamdesk}
     volumes:
       - crm-data:/app/data
 
