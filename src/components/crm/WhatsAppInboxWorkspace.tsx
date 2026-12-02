@@ -1669,7 +1669,14 @@ export function WhatsAppInboxWorkspace({
           )}
 
           <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-1.5 text-xs">
-            <div className="font-semibold text-foreground">Webhook Endpoint URL (Paste in Kapso Dashboard)</div>
+            <div className="font-semibold text-foreground">
+              Webhook Endpoint URL{" "}
+              {settings.provider === "evolution"
+                ? "(Auto-registered via Register Webhook above)"
+                : settings.provider === "meta_direct"
+                ? "(Paste in Meta Developers → WhatsApp → Configuration)"
+                : "(Paste in Kapso Dashboard)"}
+            </div>
             <div className="flex items-center gap-2">
               <code className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 font-mono text-[11px] truncate">
                 {webhookUrl}
@@ -1688,28 +1695,30 @@ export function WhatsAppInboxWorkspace({
                 {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedWebhook ? "Copied" : "Copy"}</span>
               </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="default"
-                onClick={async () => {
-                  try {
-                    const res = await fetch("/api/whatsapp/settings", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ action: "register_webhook", webhook_url: webhookUrl }),
-                    });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.error || "Webhook registration failed");
-                    onShowToast?.(data.message || "Webhook registered with Kapso!", "success");
-                  } catch (err: any) {
-                    onShowToast?.(err?.message || "Failed to register webhook", "error");
-                  }
-                }}
-                className="h-8 text-xs gap-1 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shrink-0"
-              >
-                <span>Register with Kapso</span>
-              </Button>
+              {(settings.provider || "kapso") === "kapso" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="default"
+                  onClick={async () => {
+                    try {
+                      const res = await fetch("/api/whatsapp/settings", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ action: "register_webhook", webhook_url: webhookUrl }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok) throw new Error(data.error || "Webhook registration failed");
+                      onShowToast?.(data.message || "Webhook registered with Kapso!", "success");
+                    } catch (err: any) {
+                      onShowToast?.(err?.message || "Failed to register webhook", "error");
+                    }
+                  }}
+                  className="h-8 text-xs gap-1 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer shrink-0"
+                >
+                  <span>Register with Kapso</span>
+                </Button>
+              )}
             </div>
           </div>
 
@@ -1718,7 +1727,7 @@ export function WhatsAppInboxWorkspace({
             disabled={savingSettings}
             className="h-9 px-5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
           >
-            {savingSettings ? "Saving..." : "Save Kapso Configuration"}
+            {savingSettings ? "Saving..." : "Save WhatsApp Configuration"}
           </Button>
         </form>
 
