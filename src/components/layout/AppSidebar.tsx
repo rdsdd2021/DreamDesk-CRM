@@ -25,6 +25,7 @@ import {
   Smartphone,
   Download,
   Megaphone,
+  Compass,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { User } from "@/types/crm";
@@ -43,6 +44,7 @@ interface AppSidebarProps {
   onOpenDiagnostics?: () => void;
   isMobileDrawer?: boolean;
   onCloseMobileDrawer?: () => void;
+  orgName?: string;
 }
 
 export function AppSidebar({
@@ -59,6 +61,7 @@ export function AppSidebar({
   onOpenDiagnostics,
   isMobileDrawer = false,
   onCloseMobileDrawer,
+  orgName,
 }: AppSidebarProps) {
   const isCollapsed = isMobileDrawer ? false : collapsed;
 
@@ -136,6 +139,11 @@ export function AppSidebar({
       label: "Governance & Policies",
       icon: ShieldCheck,
     },
+    {
+      id: "setup",
+      label: "Setup & Guide",
+      icon: Compass,
+    },
   ];
 
   return (
@@ -160,11 +168,13 @@ export function AppSidebar({
               />
               <div className="truncate flex items-center gap-1.5">
                 <span className="font-bold text-xs tracking-tight text-foreground truncate">
-                  DreamDesk
+                  {orgName && orgName !== "DreamDesk CRM" ? orgName : "DreamDesk"}
                 </span>
-                <span className="text-[9px] font-mono font-bold tracking-widest px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
-                  CRM
-                </span>
+                {(!orgName || orgName === "DreamDesk CRM") && (
+                  <span className="text-[9px] font-mono font-bold tracking-widest px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
+                    CRM
+                  </span>
+                )}
               </div>
             </div>
           )}

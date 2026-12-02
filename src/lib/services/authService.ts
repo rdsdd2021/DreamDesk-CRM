@@ -45,6 +45,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
       "import",
       "activity",
       "policies",
+      "setup",
     ],
   },
   team_lead: {
@@ -73,6 +74,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
       "import",
       "activity",
       "policies",
+      "setup",
     ],
   },
   senior_counselor: {

@@ -53,6 +53,7 @@ import { BackgroundJobsTracker } from "@/components/crm/BackgroundJobsTracker";
 import { ImportWorkspace } from "@/components/crm/ImportWorkspace";
 import { ActivityWorkspace } from "@/components/crm/ActivityWorkspace";
 import { PoliciesWorkspace } from "@/components/crm/PoliciesWorkspace";
+import { SetupGuideWorkspace } from "@/components/crm/SetupGuideWorkspace";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { SystemDiagnosticsDrawer } from "@/components/crm/SystemDiagnosticsDrawer";
 import { GlobalAiCopilotDrawer } from "@/components/crm/GlobalAiCopilotDrawer";
@@ -237,6 +238,21 @@ export default function CRMPage() {
   const [isCommandCenterOpen, setIsCommandCenterOpen] = useState(false);
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
   const [isAiCopilotOpen, setIsAiCopilotOpen] = useState(false);
+  const [orgName, setOrgName] = useState<string>("DreamDesk CRM");
+
+  useEffect(() => {
+    if (!currentUser) return;
+    fetch("/api/setup", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.settings?.org_name) {
+          setOrgName(data.settings.org_name);
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+  }, [currentUser]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1639,6 +1655,7 @@ export default function CRMPage() {
         allowedViews={permissions?.allowedViews}
         onLogout={handleLogout}
         onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
+        orgName={orgName}
       />
 
       {/* Main App Container */}
@@ -1667,6 +1684,7 @@ export default function CRMPage() {
                 {currentView === "import" && "Batch CSV Ingestion & Field Mapping Studio"}
                 {currentView === "activity" && "Compliance & Activity Audit Trail"}
                 {currentView === "policies" && "Governance & CRM Policies"}
+                {currentView === "setup" && "Setup & Configuration Guide"}
               </span>
             </h1>
           </div>
@@ -2111,6 +2129,16 @@ export default function CRMPage() {
               </div>
             </WorkspaceErrorBoundary>
           )}
+
+          {/* VIEW 10: ADMIN SETUP & SELF-SERVICE GUIDE */}
+          {currentView === "setup" && canAccessView("setup") && (
+            <WorkspaceErrorBoundary workspaceName="Setup & Configuration Guide">
+              <SetupGuideWorkspace
+                onNavigateView={(v) => setCurrentView(v)}
+                onOrgNameChange={setOrgName}
+              />
+            </WorkspaceErrorBoundary>
+          )}
         </main>
       </div>
     </div>
@@ -2336,6 +2364,7 @@ export default function CRMPage() {
             currentUser={currentUser}
             allowedViews={permissions?.allowedViews}
             onLogout={handleLogout}
+            orgName={orgName}
             onOpenDiagnostics={() => {
               setIsMobileNavOpen(false);
               setIsDiagnosticsOpen(true);

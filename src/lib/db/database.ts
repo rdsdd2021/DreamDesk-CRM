@@ -557,6 +557,15 @@ function initializeSchema(db: Database.Database) {
       is_enabled INTEGER NOT NULL DEFAULT 1,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS crm_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      org_name TEXT NOT NULL DEFAULT 'DreamDesk CRM',
+      default_country_code TEXT NOT NULL DEFAULT '+91',
+      timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
+      guide_dismissed INTEGER NOT NULL DEFAULT 0,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
 
   // 12. Operational & Team Work Tasks (One-time, Recurring, Timed, Linked)
