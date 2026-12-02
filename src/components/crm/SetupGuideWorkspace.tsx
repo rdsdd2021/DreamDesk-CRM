@@ -19,6 +19,9 @@ import {
   Terminal,
   Save,
   Loader2,
+  ChevronDown,
+  ChevronUp,
+  KeyRound,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,28 +61,20 @@ interface CrmSettings {
 interface SetupGuideWorkspaceProps {
   onNavigateView: (view: string) => void;
   onOrgNameChange?: (orgName: string) => void;
+  currentUserId?: string;
 }
 
 const DOCKER_CMD = "docker compose up -d --build";
-const ENV_SNIPPET = `# Core Server
+const ENV_SNIPPET = `# Optional Server Boot Defaults (all CRM, WhatsApp & AI settings can be configured in the UI above)
 NODE_ENV=production
 PORT=3000
 DATABASE_DIR=./data
-SESSION_EXPIRY_DAYS=7
-
-# WhatsApp — Option A: Evolution API (Free, Self-Hosted QR, No Limits)
-WHATSAPP_PROVIDER=evolution
-EVOLUTION_API_URL=http://evolution-api:8080
-EVOLUTION_API_KEY=change-me-to-a-strong-secret-key
-EVOLUTION_INSTANCE=dreamdesk
-EVOLUTION_DB_PASS=evolution_pass_change_me
-
-# Optional: Gemini AI Copilot (can also be saved in UI)
-GEMINI_API_KEY=`;
+SESSION_EXPIRY_DAYS=7`;
 
 export function SetupGuideWorkspace({
   onNavigateView,
   onOrgNameChange,
+  currentUserId,
 }: SetupGuideWorkspaceProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -97,17 +92,46 @@ export function SetupGuideWorkspace({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // Inline expandable panels
+  const [showPasswordPanel, setShowPasswordPanel] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [savingPassword, setSavingPassword] = useState(false);
+
+  const [showWaPanel, setShowWaPanel] = useState(false);
+  const [waProvider, setWaProvider] = useState<"evolution" | "meta">("evolution");
+  const [evoUrl, setEvoUrl] = useState("");
+  const [evoKey, setEvoKey] = useState("");
+  const [evoInstance, setEvoInstance] = useState("dreamdesk");
+  const [metaToken, setMetaToken] = useState("");
+  const [metaPhoneId, setMetaPhoneId] = useState("");
+  const [metaWabaId, setMetaWabaId] = useState("");
+  const [metaWebhookSecret, setMetaWebhookSecret] = useState("");
+  const [savingWa, setSavingWa] = useState(false);
+
+  const [showAiPanel, setShowAiPanel] = useState(false);
+  const [aiEnabled, setAiEnabled] = useState(true);
+  const [geminiKey, setGeminiKey] = useState("");
+  const [aiModel, setAiModel] = useState("gemini-2.5-flash");
+  const [aiTone, setAiTone] = useState("Warm, helpful, concise admissions counselor");
+  const [aiKnowledgeBase, setAiKnowledgeBase] = useState("");
+  const [savingAi, setSavingAi] = useState(false);
+
   const showNotice = (type: "success" | "error", text: string) => {
     setNotice({ type, text });
-    setTimeout(() => setNotice((prev) => (prev?.text === text ? null : prev)), 3000);
+    setTimeout(() => setNotice((prev) => (prev?.text === text ? null : prev)), 3500);
   };
 
   const fetchSetup = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/setup", { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load setup status");
+      const [setupRes, waRes, aiRes] = await Promise.all([
+        fetch("/api/setup", { cache: "no-store" }),
+        fetch("/api/whatsapp/settings", { cache: "no-store" }),
+        fetch("/api/whatsapp/ai-settings", { cache: "no-store" }),
+      ]);
+
+      const data = await setupRes.json();
+      if (!setupRes.ok) throw new Error(data.error || "Failed to load setup status");
       if (data.settings) {
         setSettings(data.settings);
         setOrgName(data.settings.org_name || "DreamDesk CRM");
@@ -116,6 +140,29 @@ export function SetupGuideWorkspace({
       }
       if (data.checklist) {
         setChecklist(data.checklist);
+      }
+
+      if (waRes.ok) {
+        const waData = await waRes.json();
+        const s = waData?.settings;
+        if (s) {
+          setWaProvider(s.provider === "meta" ? "meta" : "evolution");
+          setEvoUrl(s.evolution_api_url || "");
+          setEvoInstance(s.evolution_instance || "dreamdesk");
+          setMetaPhoneId(s.phone_number_id || "");
+          setMetaWabaId(s.business_account_id || "");
+        }
+      }
+
+      if (aiRes.ok) {
+        const aiData = await aiRes.json();
+        const a = aiData?.settings;
+        if (a) {
+          setAiEnabled(Boolean(a.is_enabled));
+          setAiModel(a.model || "gemini-2.5-flash");
+          setAiTone(a.tone || "Warm, helpful, concise admissions counselor");
+          setAiKnowledgeBase(a.knowledge_base || "");
+        }
       }
     } catch (err: any) {
       showNotice("error", err?.message || "Could not load setup checklist");
@@ -154,6 +201,101 @@ export function SetupGuideWorkspace({
       showNotice("error", err?.message || "Failed to save settings");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleUpdatePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUserId) {
+      showNotice("error", "Unable to detect current user ID.");
+      return;
+    }
+    if (newPassword.trim().length < 6) {
+      showNotice("error", "Password must be at least 6 characters.");
+      return;
+    }
+    setSavingPassword(true);
+    try {
+      const res = await fetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "reset_password",
+          userId: currentUserId,
+          newPassword: newPassword.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update password");
+      setNewPassword("");
+      setShowPasswordPanel(false);
+      showNotice("success", "Admin password updated successfully.");
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to update password");
+    } finally {
+      setSavingPassword(false);
+    }
+  };
+
+  const handleSaveWa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingWa(true);
+    try {
+      const payload: Record<string, any> = { provider: waProvider };
+      if (waProvider === "evolution") {
+        payload.evolution_api_url = evoUrl.trim();
+        payload.evolution_instance = evoInstance.trim() || "dreamdesk";
+        if (evoKey.trim()) payload.evolution_api_key = evoKey.trim();
+      } else {
+        payload.phone_number_id = metaPhoneId.trim();
+        payload.business_account_id = metaWabaId.trim();
+        if (metaToken.trim()) payload.meta_access_token = metaToken.trim();
+        if (metaWebhookSecret.trim()) payload.webhook_secret = metaWebhookSecret.trim();
+      }
+      const res = await fetch("/api/whatsapp/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save WhatsApp settings");
+      setEvoKey("");
+      setMetaToken("");
+      setMetaWebhookSecret("");
+      showNotice("success", "WhatsApp settings saved. Open WhatsApp Setup to scan QR or verify webhook.");
+      fetchSetup();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to save WhatsApp settings");
+    } finally {
+      setSavingWa(false);
+    }
+  };
+
+  const handleSaveAi = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAi(true);
+    try {
+      const payload: Record<string, any> = {
+        is_enabled: aiEnabled,
+        model: aiModel.trim() || "gemini-2.5-flash",
+        tone: aiTone.trim(),
+        knowledge_base: aiKnowledgeBase,
+      };
+      if (geminiKey.trim()) payload.gemini_api_key = geminiKey.trim();
+      const res = await fetch("/api/whatsapp/ai-settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save AI settings");
+      setGeminiKey("");
+      showNotice("success", "Gemini AI & Knowledge Base settings saved.");
+      fetchSetup();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to save AI settings");
+    } finally {
+      setSavingAi(false);
     }
   };
 
@@ -210,23 +352,24 @@ export function SetupGuideWorkspace({
             {notice.text}
           </div>
         )}
+
         {/* Progress Header */}
         <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div className="space-y-1">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <div className="h-8 w-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                   <Compass className="w-4 h-4" />
                 </div>
                 <h1 className="text-lg font-bold tracking-tight text-foreground">
-                  CRM Setup & Self-Service Guide
+                  CRM Setup & Self-Service Configurator
                 </h1>
                 <Badge variant="outline" className="text-[11px] font-semibold">
                   {stepStates.completed} / {stepStates.total} Configured
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                Follow these 7 steps to configure your institution, team, WhatsApp, AI Copilot, and leads without touching code.
+                Everything is configurable directly from the UI — no code or `.env` edits needed. Follow these 7 steps to customize your CRM.
               </p>
             </div>
             <Button
@@ -241,7 +384,6 @@ export function SetupGuideWorkspace({
             </Button>
           </div>
 
-          {/* Progress Bar */}
           <div className="mt-4">
             <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
               <div
@@ -254,25 +396,23 @@ export function SetupGuideWorkspace({
 
         {/* Step 1: Organization & Defaults (Inline Form) */}
         <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              {stepStates.items[0] ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
-              ) : (
-                <Circle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-              )}
-              <div>
-                <div className="flex items-center gap-2">
-                  <Building2 className="w-4 h-4 text-primary" />
-                  <h2 className="text-sm font-semibold">1. Organization & Regional Defaults</h2>
-                  <Badge variant={stepStates.items[0] ? "default" : "secondary"} className="text-[10px]">
-                    {stepStates.items[0] ? "Customized" : "Using Default"}
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Set your institution or company name (shown in the sidebar) along with default phone country code and timezone.
-                </p>
+          <div className="flex items-start gap-3">
+            {stepStates.items[0] ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+            ) : (
+              <Circle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
+            )}
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Building2 className="w-4 h-4 text-primary" />
+                <h2 className="text-sm font-semibold">1. Organization & Regional Defaults</h2>
+                <Badge variant={stepStates.items[0] ? "default" : "secondary"} className="text-[10px]">
+                  {stepStates.items[0] ? "Customized" : "Using Default"}
+                </Badge>
               </div>
+              <p className="text-xs text-muted-foreground mt-1">
+                Set your institution or company name (updates the sidebar), default phone country code (used for imports & WhatsApp), and timezone.
+              </p>
             </div>
           </div>
 
@@ -323,7 +463,7 @@ export function SetupGuideWorkspace({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* Step 2: Team & Counselors */}
           <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
-            <div className="space-y-2">
+            <div className="space-y-3">
               <div className="flex items-start gap-2.5">
                 {stepStates.items[1] ? (
                   <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
@@ -333,26 +473,61 @@ export function SetupGuideWorkspace({
                 <div className="space-y-1">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Users className="w-4 h-4 text-indigo-500" />
-                    <h3 className="text-sm font-semibold">2. Team & Counselors</h3>
+                    <h3 className="text-sm font-semibold">2. Team & Admin Security</h3>
                     <Badge variant="outline" className="text-[10px]">
                       {checklist ? `${checklist.usersCount} users • ${checklist.counselorsCount} counselors` : "Loading..."}
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Create login accounts for your Team Leads and Counselors (Telecallers), set passwords, and manage daily lead capacity.
+                    Create Team Lead & Counselor logins, set capacity caps, and update your default Admin password.
                   </p>
                 </div>
               </div>
+
+              {showPasswordPanel && (
+                <form onSubmit={handleUpdatePassword} className="rounded-lg border border-border/70 bg-muted/30 p-3 space-y-2">
+                  <label className="text-[11px] font-medium text-muted-foreground block">
+                    New Admin Password (min 6 characters)
+                  </label>
+                  <div className="flex gap-2">
+                    <Input
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="Enter new password"
+                      className="h-8 text-xs"
+                    />
+                    <Button type="submit" size="sm" disabled={savingPassword} className="h-8 text-xs shrink-0">
+                      {savingPassword ? "Saving..." : "Update"}
+                    </Button>
+                  </div>
+                </form>
+              )}
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onNavigateView("team")}
-              className="w-full justify-between text-xs"
-            >
-              <span>Open Counselors & Team</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowPasswordPanel((v) => !v)}
+                className="justify-between text-xs"
+              >
+                <span className="flex items-center gap-1.5">
+                  <KeyRound className="w-3.5 h-3.5" />
+                  Admin Password
+                </span>
+                {showPasswordPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onNavigateView("team")}
+                className="justify-between text-xs"
+              >
+                <span>Open Team</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </div>
           </div>
 
           {/* Step 3: Lead Fields (Schema) */}
@@ -436,80 +611,6 @@ export function SetupGuideWorkspace({
             </div>
           </div>
 
-          {/* Step 5: WhatsApp (Evolution QR or Direct Meta) */}
-          <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex items-start gap-2.5">
-                {stepStates.items[4] ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-                )}
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <MessageSquare className="w-4 h-4 text-emerald-500" />
-                    <h3 className="text-sm font-semibold">5. WhatsApp Integration</h3>
-                    <Badge
-                      variant={checklist?.whatsapp?.isConnected ? "default" : "secondary"}
-                      className="text-[10px]"
-                    >
-                      {providerLabel} • {checklist?.whatsapp?.isConnected ? "Connected" : "Not Connected"}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    <strong>Option A (Recommended):</strong> Use <strong>Evolution API</strong> (free, self-hosted, no limits) — click Create Instance &amp; scan QR code.
-                    <br />
-                    <strong>Option B:</strong> Use <strong>Direct Meta Cloud API</strong> with your permanent Meta token &amp; Phone Number ID.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onNavigateView("whatsapp")}
-              className="w-full justify-between text-xs"
-            >
-              <span>Open WhatsApp Setup</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
-          </div>
-
-          {/* Step 6: Gemini AI Copilot & Knowledge Base */}
-          <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
-            <div className="space-y-2">
-              <div className="flex items-start gap-2.5">
-                {stepStates.items[5] ? (
-                  <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
-                ) : (
-                  <Circle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
-                )}
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <Sparkles className="w-4 h-4 text-violet-500" />
-                    <h3 className="text-sm font-semibold">6. Gemini AI Copilot & Knowledge Base</h3>
-                    <Badge variant="outline" className="text-[10px]">
-                      {checklist?.ai?.hasGeminiKey ? "API Key Set" : "Key Missing"} •{" "}
-                      {checklist?.ai?.hasKnowledgeBase ? "KB Ready" : "KB Empty"}
-                    </Badge>
-                  </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    Add your Gemini API key (from Google AI Studio) and paste your institution courses, fees, and FAQs into the Knowledge Base inside WhatsApp AI Settings.
-                  </p>
-                </div>
-              </div>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => onNavigateView("whatsapp")}
-              className="w-full justify-between text-xs"
-            >
-              <span>Configure AI & Knowledge Base</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
-          </div>
-
           {/* Step 7: Import Leads & Go Live */}
           <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs flex flex-col justify-between gap-4">
             <div className="space-y-2">
@@ -528,7 +629,7 @@ export function SetupGuideWorkspace({
                     </Badge>
                   </div>
                   <p className="text-xs text-muted-foreground leading-relaxed">
-                    Upload any CSV/Excel export. DreamDesk automatically maps columns, normalizes phone numbers, and skips duplicates.
+                    Upload any CSV export. DreamDesk automatically maps columns, normalizes phone numbers using your country code, and skips duplicates.
                   </p>
                 </div>
               </div>
@@ -545,12 +646,264 @@ export function SetupGuideWorkspace({
           </div>
         </div>
 
-        {/* Server / Docker / Coolify Deployment Reference */}
+        {/* Step 5: Inline WhatsApp Configurator */}
+        <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {stepStates.items[4] ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+              ) : (
+                <Circle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <MessageSquare className="w-4 h-4 text-emerald-500" />
+                  <h3 className="text-sm font-semibold">5. WhatsApp Integration</h3>
+                  <Badge variant={checklist?.whatsapp?.isConnected ? "default" : "secondary"} className="text-[10px]">
+                    {providerLabel} • {checklist?.whatsapp?.isConnected ? "Connected" : "Not Connected"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Choose <strong>Evolution API (Free QR, No Limits)</strong> or <strong>Direct Meta Cloud API</strong> and save credentials right here.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setShowWaPanel((v) => !v)}
+                className="text-xs gap-1.5"
+              >
+                {showWaPanel ? "Hide Form" : "Configure Here"}
+                {showWaPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => onNavigateView("whatsapp")}
+                className="text-xs gap-1.5"
+              >
+                <span>Open Inbox / QR</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </div>
+          </div>
+
+          {showWaPanel && (
+            <form onSubmit={handleSaveWa} className="rounded-lg border border-border/70 bg-muted/20 p-4 space-y-3">
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={waProvider === "evolution" ? "default" : "outline"}
+                  onClick={() => setWaProvider("evolution")}
+                  className="text-xs"
+                >
+                  Evolution API (QR, Free)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={waProvider === "meta" ? "default" : "outline"}
+                  onClick={() => setWaProvider("meta")}
+                  className="text-xs"
+                >
+                  Direct Meta Cloud API
+                </Button>
+              </div>
+
+              {waProvider === "evolution" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Evolution API URL</label>
+                    <Input
+                      value={evoUrl}
+                      onChange={(e) => setEvoUrl(e.target.value)}
+                      placeholder="http://evolution-api:8080"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Evolution API Key</label>
+                    <Input
+                      type="password"
+                      value={evoKey}
+                      onChange={(e) => setEvoKey(e.target.value)}
+                      placeholder="Leave blank to keep existing"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Instance Name</label>
+                    <Input
+                      value={evoInstance}
+                      onChange={(e) => setEvoInstance(e.target.value)}
+                      placeholder="dreamdesk"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Meta Permanent Access Token</label>
+                    <Input
+                      type="password"
+                      value={metaToken}
+                      onChange={(e) => setMetaToken(e.target.value)}
+                      placeholder="Leave blank to keep existing"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Phone Number ID</label>
+                    <Input
+                      value={metaPhoneId}
+                      onChange={(e) => setMetaPhoneId(e.target.value)}
+                      placeholder="e.g. 123456789012345"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">WhatsApp Business Account ID (WABA)</label>
+                    <Input
+                      value={metaWabaId}
+                      onChange={(e) => setMetaWabaId(e.target.value)}
+                      placeholder="e.g. 987654321098765"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Webhook Verify Secret</label>
+                    <Input
+                      type="password"
+                      value={metaWebhookSecret}
+                      onChange={(e) => setMetaWebhookSecret(e.target.value)}
+                      placeholder="Leave blank to keep existing"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <Button type="submit" size="sm" disabled={savingWa} className="gap-1.5 text-xs">
+                  {savingWa ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  Save WhatsApp Config
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* Step 6: Inline Gemini AI Copilot Configurator */}
+        <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              {stepStates.items[5] ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
+              ) : (
+                <Circle className="w-5 h-5 text-muted-foreground shrink-0 mt-0.5" />
+              )}
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Sparkles className="w-4 h-4 text-violet-500" />
+                  <h3 className="text-sm font-semibold">6. Gemini AI Copilot & Knowledge Base</h3>
+                  <Badge variant="outline" className="text-[10px]">
+                    {checklist?.ai?.hasGeminiKey ? "API Key Set" : "Key Missing"} •{" "}
+                    {checklist?.ai?.hasKnowledgeBase ? "KB Ready" : "KB Empty"}
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Paste your Gemini API key and institution courses/fees/FAQs right here to power AI replies and the CRM Copilot.
+                </p>
+              </div>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setShowAiPanel((v) => !v)}
+              className="text-xs gap-1.5 self-start sm:self-auto"
+            >
+              {showAiPanel ? "Hide Form" : "Configure Here"}
+              {showAiPanel ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            </Button>
+          </div>
+
+          {showAiPanel && (
+            <form onSubmit={handleSaveAi} className="rounded-lg border border-border/70 bg-muted/20 p-4 space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Gemini API Key</label>
+                  <Input
+                    type="password"
+                    value={geminiKey}
+                    onChange={(e) => setGeminiKey(e.target.value)}
+                    placeholder="Leave blank to keep existing"
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Gemini Model</label>
+                  <Input
+                    value={aiModel}
+                    onChange={(e) => setAiModel(e.target.value)}
+                    placeholder="gemini-2.5-flash"
+                    className="h-8 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Counselor Tone</label>
+                  <Input
+                    value={aiTone}
+                    onChange={(e) => setAiTone(e.target.value)}
+                    placeholder="Warm, helpful admissions counselor"
+                    className="h-8 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[11px] font-medium text-muted-foreground">
+                  Institution Knowledge Base (courses, fees, eligibility, campus info)
+                </label>
+                <textarea
+                  value={aiKnowledgeBase}
+                  onChange={(e) => setAiKnowledgeBase(e.target.value)}
+                  rows={4}
+                  placeholder="Paste your programs, fee structure, scholarship rules, and FAQs here..."
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={aiEnabled}
+                    onChange={(e) => setAiEnabled(e.target.checked)}
+                    className="rounded border-input"
+                  />
+                  Enable AI Copilot & Auto-Draft
+                </label>
+                <Button type="submit" size="sm" disabled={savingAi} className="gap-1.5 text-xs">
+                  {savingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                  Save AI Config
+                </Button>
+              </div>
+            </form>
+          )}
+        </div>
+
+        {/* Optional Server Boot Reference */}
         <div className="rounded-xl border border-border/80 bg-card p-5 shadow-xs space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2">
               <Terminal className="w-4 h-4 text-primary" />
-              <h2 className="text-sm font-semibold">Fresh Server / Docker / Coolify Quickstart</h2>
+              <h2 className="text-sm font-semibold">Server Boot Only (Optional)</h2>
             </div>
             <Button
               variant="outline"
@@ -563,9 +916,7 @@ export function SetupGuideWorkspace({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            Installing on a new VPS or Coolify? Copy <code className="px-1 py-0.5 rounded bg-muted">.env.example</code> to{" "}
-            <code className="px-1 py-0.5 rounded bg-muted">.env</code>, set your passwords/keys, and run{" "}
-            <code className="px-1 py-0.5 rounded bg-muted">{DOCKER_CMD}</code>. Everything else can be configured right here in the UI.
+            You do <strong>not</strong> need to edit code or `.env` files to configure DreamDesk CRM — everything above is saved in SQLite from the UI. This snippet is only for first-time server boot.
           </p>
           <div className="relative">
             <Button
@@ -575,7 +926,7 @@ export function SetupGuideWorkspace({
               className="absolute top-2 right-2 h-7 text-[11px] gap-1"
             >
               {copiedKey === "env" ? <Check className="w-3 h-3 text-emerald-500" /> : <Copy className="w-3 h-3" />}
-              Copy .env
+              Copy
             </Button>
             <pre className="rounded-lg bg-muted/60 border border-border/60 p-3.5 text-[11px] font-mono overflow-x-auto text-foreground/90 leading-relaxed">
               {ENV_SNIPPET}

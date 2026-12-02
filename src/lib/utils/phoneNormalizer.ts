@@ -14,7 +14,11 @@ export interface PhoneValidationResult {
 
 const REPEATED_DIGITS_REGEX = /^(\d)\1{6,}$/;
 
-export function normalizeAndValidatePhone(raw?: string | null): PhoneValidationResult {
+export function normalizeAndValidatePhone(
+  raw?: string | null,
+  defaultCountryCode: string = "+91"
+): PhoneValidationResult {
+  const ccDigits = String(defaultCountryCode || "+91").replace(/[^0-9]/g, "") || "91";
   let input = String(raw || "").trim();
   if (!input) {
     return { valid: false, e164: "", digits: "", local10: "", error: "Phone number is empty" };
@@ -48,17 +52,17 @@ export function normalizeAndValidatePhone(raw?: string | null): PhoneValidationR
     digitsOnly = digitsOnly.slice(2);
   }
 
-  // Handle +91 0XXXXXXXXXX (13 digits starting with 910) -> 91 + 10 digits
-  if (digitsOnly.length === 13 && digitsOnly.startsWith("910")) {
-    digitsOnly = `91${digitsOnly.slice(3)}`;
+  // Handle +<cc> 0XXXXXXXXXX (e.g. 910XXXXXXXXXX) -> <cc> + 10 digits
+  if (digitsOnly.length === 11 + ccDigits.length && digitsOnly.startsWith(`${ccDigits}0`)) {
+    digitsOnly = `${ccDigits}${digitsOnly.slice(ccDigits.length + 1)}`;
   }
 
-  // Indian 11-digit with leading 0 (e.g. 09876543210 -> 9876543210)
+  // Local 11-digit with leading 0 (e.g. 09876543210 -> 9876543210)
   if (digitsOnly.length === 11 && digitsOnly.startsWith("0")) {
     digitsOnly = digitsOnly.slice(1);
   }
 
-  // Any 10-digit number -> +91XXXXXXXXXX
+  // Any 10-digit number -> +<cc>XXXXXXXXXX
   if (digitsOnly.length === 10) {
     if (REPEATED_DIGITS_REGEX.test(digitsOnly)) {
       return {
@@ -71,15 +75,15 @@ export function normalizeAndValidatePhone(raw?: string | null): PhoneValidationR
     }
     return {
       valid: true,
-      e164: `+91${digitsOnly}`,
-      digits: `91${digitsOnly}`,
+      e164: `+${ccDigits}${digitsOnly}`,
+      digits: `${ccDigits}${digitsOnly}`,
       local10: digitsOnly,
     };
   }
 
-  // 12-digit Indian number with 91 prefix
-  if (digitsOnly.length === 12 && digitsOnly.startsWith("91")) {
-    const local10 = digitsOnly.slice(2);
+  // Number with configured country code prefix
+  if (digitsOnly.length === 10 + ccDigits.length && digitsOnly.startsWith(ccDigits)) {
+    const local10 = digitsOnly.slice(ccDigits.length);
     if (REPEATED_DIGITS_REGEX.test(local10)) {
       return {
         valid: false,
@@ -123,14 +127,15 @@ export function normalizeAndValidatePhone(raw?: string | null): PhoneValidationR
 /**
  * Formats a stored phone number consistently for UI display (e.g., "+91 8695911105").
  */
-export function formatPhoneDisplay(raw?: string | null): string {
+export function formatPhoneDisplay(raw?: string | null, defaultCountryCode: string = "+91"): string {
   if (!raw) return "";
   const s = String(raw).trim();
   if (s.includes("•") || s.includes("*")) return s;
-  const res = normalizeAndValidatePhone(s);
+  const ccDigits = String(defaultCountryCode || "+91").replace(/[^0-9]/g, "") || "91";
+  const res = normalizeAndValidatePhone(s, defaultCountryCode);
   if (!res.valid) return s;
-  if (res.e164.startsWith("+91") && res.local10.length === 10) {
-    return `+91 ${res.local10}`;
+  if (res.e164.startsWith(`+${ccDigits}`) && res.local10.length === 10) {
+    return `+${ccDigits} ${res.local10}`;
   }
   return res.e164;
 }

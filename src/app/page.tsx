@@ -2136,6 +2136,7 @@ export default function CRMPage() {
               <SetupGuideWorkspace
                 onNavigateView={(v) => setCurrentView(v)}
                 onOrgNameChange={setOrgName}
+                currentUserId={currentUser?.id}
               />
             </WorkspaceErrorBoundary>
           )}

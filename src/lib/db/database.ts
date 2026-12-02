@@ -1551,3 +1551,15 @@ export function logServerError(params: {
     console.error("Failed to log server error to SQLite:", err);
   }
 }
+
+export function getDefaultCountryCode(): string {
+  try {
+    const db = getDatabase();
+    const row = db.prepare("SELECT default_country_code FROM crm_settings WHERE id = 1").get() as
+      | { default_country_code?: string }
+      | undefined;
+    return row?.default_country_code?.trim() || "+91";
+  } catch {
+    return "+91";
+  }
+}

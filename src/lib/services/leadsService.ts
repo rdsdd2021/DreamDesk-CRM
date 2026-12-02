@@ -1,4 +1,4 @@
-import { getDatabase, withDbRetry, logServerError } from "@/lib/db/database";
+import { getDatabase, withDbRetry, logServerError, getDefaultCountryCode } from "@/lib/db/database";
 import {
   Lead,
   LeadAlternateContact,
@@ -170,11 +170,13 @@ export class LeadsService {
       for (const a of alts) allPhonesForCheck.push(a.phone);
     }
     const waStatusMap = WhatsappCheckerService.getStatusesBulk(allPhonesForCheck);
+    const defaultCc = getDefaultCountryCode();
+    const ccDigits = defaultCc.replace(/[^0-9]/g, "") || "91";
     const lookupWaStatus = (raw?: string | null) => {
       if (!raw) return "unknown" as const;
-      const n = normalizeAndValidatePhone(raw);
+      const n = normalizeAndValidatePhone(raw, defaultCc);
       const key = n.valid ? n.digits : String(raw).replace(/[^0-9]/g, "");
-      const altKey = key.length === 10 ? `91${key}` : key;
+      const altKey = key.length === 10 ? `${ccDigits}${key}` : key;
       return waStatusMap.get(altKey) || "unknown";
     };
 
@@ -1665,7 +1667,7 @@ export class LeadsService {
         }
 
         // Strict E.164 normalization & validation
-        const phoneCheck = normalizeAndValidatePhone(phone);
+        const phoneCheck = normalizeAndValidatePhone(phone, getDefaultCountryCode());
         if (!phoneCheck.valid) {
           rejectedCount++;
           if (rejectedRows.length < 100) {
@@ -3349,7 +3351,7 @@ export class LeadsService {
     if (!existing) throw new Error(`Lead ${leadId} not found`);
 
     const rawPhone = String(payload.phone || "").trim();
-    const phoneCheck = normalizeAndValidatePhone(rawPhone);
+    const phoneCheck = normalizeAndValidatePhone(rawPhone, getDefaultCountryCode());
     if (!phoneCheck.valid) {
       throw new Error(phoneCheck.error || "Please enter a valid 10-digit or E.164 phone number.");
     }

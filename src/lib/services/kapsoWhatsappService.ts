@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { getDatabase } from "@/lib/db/database";
+import { getDatabase, getDefaultCountryCode } from "@/lib/db/database";
 import { PushNotificationService } from "@/lib/services/pushNotificationService";
 import { SyncService } from "@/lib/services/syncService";
 import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
@@ -67,10 +67,12 @@ function detectKapsoMessageType(
 }
 
 function normalizePhoneDigits(raw: string): string {
-  const res = normalizeAndValidatePhone(raw);
+  const defaultCc = getDefaultCountryCode();
+  const res = normalizeAndValidatePhone(raw, defaultCc);
   if (res.valid) return res.digits;
   const digits = String(raw || "").replace(/[^0-9]/g, "");
-  if (digits.length === 10) return `91${digits}`;
+  const ccDigits = defaultCc.replace(/[^0-9]/g, "") || "91";
+  if (digits.length === 10) return `${ccDigits}${digits}`;
   return digits;
 }
 
