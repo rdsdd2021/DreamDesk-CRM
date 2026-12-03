@@ -64,6 +64,8 @@ export class WhatsappService {
     evolution_api_key: string;
     evolution_instance: string;
     is_connected: boolean;
+    last_webhook_at?: string | null;
+    last_webhook_event?: string | null;
     updated_at?: string;
   } {
     const db = getDatabase();
@@ -97,6 +99,8 @@ export class WhatsappService {
       evolution_api_key: evoKey,
       evolution_instance: evoInstance,
       is_connected: isConnected,
+      last_webhook_at: row?.last_webhook_at || null,
+      last_webhook_event: row?.last_webhook_event || null,
       updated_at: row?.updated_at,
     };
   }
@@ -116,6 +120,8 @@ export class WhatsappService {
       has_evolution_key: Boolean(raw.evolution_api_key),
       evolution_instance: raw.evolution_instance,
       is_connected: raw.is_connected,
+      last_webhook_at: raw.last_webhook_at || null,
+      last_webhook_event: raw.last_webhook_event || null,
       updated_at: raw.updated_at,
     };
   }
@@ -202,27 +208,49 @@ export class WhatsappService {
         return { ok: false, message: "Meta Permanent Access Token and Phone Number ID are required." };
       }
       try {
-        const url = cfg.business_account_id
-          ? `${META_GRAPH_BASE}/${cfg.business_account_id}/message_templates?limit=1`
-          : `${META_GRAPH_BASE}/${cfg.phone_number_id}`;
-        const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${cfg.meta_access_token}` },
-        });
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) {
+        const phoneRes = await fetch(
+          `${META_GRAPH_BASE}/${cfg.phone_number_id}?fields=display_phone_number,verified_name,quality_rating`,
+          { headers: { Authorization: `Bearer ${cfg.meta_access_token}` } }
+        );
+        const phoneJson = await phoneRes.json().catch(() => ({}));
+        if (!phoneRes.ok) {
           return {
             ok: false,
-            message: json?.error?.message || `Meta Graph API returned HTTP ${res.status}`,
+            message: phoneJson?.error?.message || `Meta Graph API returned HTTP ${phoneRes.status}`,
           };
         }
+
+        let wabaOk = false;
+        let wabaError: string | null = null;
+        if (cfg.business_account_id) {
+          const wabaRes = await fetch(
+            `${META_GRAPH_BASE}/${cfg.business_account_id}/message_templates?limit=1`,
+            { headers: { Authorization: `Bearer ${cfg.meta_access_token}` } }
+          );
+          const wabaJson = await wabaRes.json().catch(() => ({}));
+          if (wabaRes.ok) {
+            wabaOk = true;
+          } else {
+            wabaError = wabaJson?.error?.message || `WABA HTTP ${wabaRes.status}`;
+          }
+        }
+
+        const displayPhone = phoneJson?.display_phone_number || cfg.display_phone_number || "";
         const db = getDatabase();
-        db.prepare(`UPDATE whatsapp_settings SET is_connected = 1, updated_at = ? WHERE id = 1`).run(
-          new Date().toISOString()
-        );
+        db.prepare(
+          `UPDATE whatsapp_settings SET is_connected = 1, display_phone_number = COALESCE(NULLIF(?, ''), display_phone_number), updated_at = ? WHERE id = 1`
+        ).run(displayPhone, new Date().toISOString());
+
         return {
           ok: true,
-          message: "Connected directly to Meta WhatsApp Cloud API (Official WABA)!",
-          details: json,
+          message: `Connected to Meta WABA: ${phoneJson?.verified_name || "Verified"} (${displayPhone || cfg.phone_number_id})`,
+          details: {
+            verifiedName: phoneJson?.verified_name || null,
+            displayPhoneNumber: displayPhone || null,
+            qualityRating: phoneJson?.quality_rating || null,
+            wabaOk,
+            wabaError,
+          },
         };
       } catch (err: any) {
         return { ok: false, message: err?.message || "Network error reaching Meta Graph API" };

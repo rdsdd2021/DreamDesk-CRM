@@ -844,6 +844,8 @@ export interface WhatsAppSettings {
   has_evolution_key?: boolean;
   evolution_instance?: string;
   is_connected: boolean;
+  last_webhook_at?: string | null;
+  last_webhook_event?: string | null;
   updated_at?: string;
 }
 

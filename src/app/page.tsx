@@ -53,7 +53,6 @@ import { BackgroundJobsTracker } from "@/components/crm/BackgroundJobsTracker";
 import { ImportWorkspace } from "@/components/crm/ImportWorkspace";
 import { ActivityWorkspace } from "@/components/crm/ActivityWorkspace";
 import { PoliciesWorkspace } from "@/components/crm/PoliciesWorkspace";
-import { SetupGuideWorkspace } from "@/components/crm/SetupGuideWorkspace";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { SystemDiagnosticsDrawer } from "@/components/crm/SystemDiagnosticsDrawer";
 import { GlobalAiCopilotDrawer } from "@/components/crm/GlobalAiCopilotDrawer";
@@ -1684,7 +1683,6 @@ export default function CRMPage() {
                 {currentView === "import" && "Batch CSV Ingestion & Field Mapping Studio"}
                 {currentView === "activity" && "Compliance & Activity Audit Trail"}
                 {currentView === "policies" && "Governance & CRM Policies"}
-                {currentView === "setup" && "Setup & Configuration Guide"}
               </span>
             </h1>
           </div>
@@ -2127,17 +2125,6 @@ export default function CRMPage() {
               <div className="max-w-7xl mx-auto">
                 <PoliciesWorkspace />
               </div>
-            </WorkspaceErrorBoundary>
-          )}
-
-          {/* VIEW 10: ADMIN SETUP & SELF-SERVICE GUIDE */}
-          {currentView === "setup" && canAccessView("setup") && (
-            <WorkspaceErrorBoundary workspaceName="Setup & Configuration Guide">
-              <SetupGuideWorkspace
-                onNavigateView={(v) => setCurrentView(v)}
-                onOrgNameChange={setOrgName}
-                currentUserId={currentUser?.id}
-              />
             </WorkspaceErrorBoundary>
           )}
         </main>

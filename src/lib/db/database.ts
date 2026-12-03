@@ -872,6 +872,12 @@ function initializeSchema(db: Database.Database) {
     if (!waSettingsCols.some((c) => c.name === "meta_access_token")) {
       db.exec("ALTER TABLE whatsapp_settings ADD COLUMN meta_access_token TEXT;");
     }
+    if (!waSettingsCols.some((c) => c.name === "last_webhook_at")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN last_webhook_at DATETIME;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "last_webhook_event")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN last_webhook_event TEXT;");
+    }
 
     // One-time fix for Unix-second timestamps stored as strings (e.g. "1795846696") -> ISO-8601
     const badMsgs = db

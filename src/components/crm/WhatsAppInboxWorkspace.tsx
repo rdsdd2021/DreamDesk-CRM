@@ -12,6 +12,7 @@ import {
 } from "@/types/crm";
 import { WhatsAppTemplateStudio } from "@/components/crm/WhatsAppTemplateStudio";
 import { WhatsAppAiCopilotPanel } from "@/components/crm/WhatsAppAiCopilotPanel";
+import { MetaWabaSetupWizard } from "@/components/crm/MetaWabaSetupWizard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -1468,88 +1469,29 @@ export function WhatsAppInboxWorkspace({
           </div>
 
           {(settings.provider || "meta_direct") === "meta_direct" ? (
-            <div className="space-y-3 text-xs">
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-foreground">
-                    How to get these 4 values from Meta Business Suite (5 mins)
-                  </span>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setShowMetaGuide((v) => !v)}
-                    className="h-6 px-2 text-[11px] text-emerald-700 dark:text-emerald-300"
-                  >
-                    {showMetaGuide ? "Hide Guide" : "Show Steps"}
-                  </Button>
-                </div>
-                {showMetaGuide && (
-                  <ol className="list-decimal list-inside space-y-1 text-[11px] text-muted-foreground leading-relaxed">
-                    <li>
-                      Open <strong>developers.facebook.com</strong> → your App → <strong>WhatsApp → API Setup</strong> to copy your <strong>Phone Number ID</strong> and <strong>WhatsApp Business Account ID (WABA)</strong>.
-                    </li>
-                    <li>
-                      In <strong>Meta Business Settings → Users → System Users</strong>, create/select an Admin System User, assign your WhatsApp Account + App, and click <strong>Generate New Token</strong> with <code className="px-1 rounded bg-muted">whatsapp_business_messaging</code> &amp; <code className="px-1 rounded bg-muted">whatsapp_business_management</code>.
-                    </li>
-                    <li>
-                      Choose any secret word as your <strong>Webhook Verify Token</strong> below, save, then paste the <strong>Webhook Endpoint URL</strong> &amp; Verify Token in <strong>Meta Developers → WhatsApp → Configuration</strong> and subscribe to <code className="px-1 rounded bg-muted">messages</code>.
-                    </li>
-                  </ol>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1 sm:col-span-2">
-                  <label className="font-semibold text-foreground">Meta Permanent Access Token *</label>
-                  <Input
-                    type="password"
-                    value={settings.meta_access_token || ""}
-                    onChange={(e) => setSettings({ ...settings, meta_access_token: e.target.value })}
-                    placeholder="EAA... (System User Permanent Token)"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold text-foreground">Phone Number ID *</label>
-                  <Input
-                    value={settings.phone_number_id || ""}
-                    onChange={(e) => setSettings({ ...settings, phone_number_id: e.target.value })}
-                    placeholder="e.g. 914726425066695"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold text-foreground">WhatsApp Business Account ID (WABA) *</label>
-                  <Input
-                    value={settings.business_account_id || ""}
-                    onChange={(e) => setSettings({ ...settings, business_account_id: e.target.value })}
-                    placeholder="e.g. 1935684570732729"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold text-foreground">Webhook Verify Token *</label>
-                  <Input
-                    value={settings.webhook_secret || ""}
-                    onChange={(e) => setSettings({ ...settings, webhook_secret: e.target.value })}
-                    placeholder="e.g. dreamdesk_verify_2026"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="font-semibold text-foreground">Display Phone Number</label>
-                  <Input
-                    value={settings.display_phone_number || ""}
-                    onChange={(e) => setSettings({ ...settings, display_phone_number: e.target.value })}
-                    placeholder="+91 98XXXXXXXX"
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-              </div>
-            </div>
+            <MetaWabaSetupWizard
+              settings={settings}
+              onChangeSettings={setSettings}
+              webhookUrl={webhookUrl}
+              templates={templates}
+              onRefreshSettings={loadSettingsAndTemplates}
+              onShowToast={onShowToast}
+            />
           ) : (
             <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-1">
+                <div className="font-semibold text-foreground">
+                  How to connect Evolution API (Self-Hosted QR — No 24h / Template Limits)
+                </div>
+                <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-muted-foreground leading-relaxed">
+                  <li>
+                    Start Evolution API via Docker (<code className="px-1 rounded bg-muted">docker compose up -d --build</code>) or enter your existing Evolution server URL, API Key, and Instance Name below.
+                  </li>
+                  <li>
+                    Click <strong>Connect &amp; Show QR</strong>, scan the QR code in <strong>WhatsApp → Settings → Linked Devices</strong>, then click <strong>Register Webhook</strong> &amp; <strong>Test Connection</strong>.
+                  </li>
+                </ol>
+              </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1 sm:col-span-2">
                   <label className="font-semibold text-foreground">Evolution API URL *</label>

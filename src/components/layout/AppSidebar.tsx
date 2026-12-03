@@ -25,7 +25,6 @@ import {
   Smartphone,
   Download,
   Megaphone,
-  Compass,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { User } from "@/types/crm";
@@ -138,11 +137,6 @@ export function AppSidebar({
       id: "policies",
       label: "Governance & Policies",
       icon: ShieldCheck,
-    },
-    {
-      id: "setup",
-      label: "Setup & Guide",
-      icon: Compass,
     },
   ];
 

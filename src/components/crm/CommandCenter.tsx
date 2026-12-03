@@ -23,7 +23,6 @@ import {
   Sparkles,
   Phone,
   GraduationCap,
-  Compass,
   MessageSquare,
 } from "lucide-react";
 
@@ -242,19 +241,6 @@ export function CommandCenter({
               >
                 <Users className="w-4 h-4 mr-2 text-indigo-500" />
                 <span>Counselors & Team Workload</span>
-              </CommandItem>
-            )}
-
-            {canView("setup") && (
-              <CommandItem
-                onSelect={() => {
-                  onSelectView("setup");
-                  onOpenChange(false);
-                }}
-                className="text-xs cursor-pointer"
-              >
-                <Compass className="w-4 h-4 mr-2 text-primary" />
-                <span>Setup & Configuration Guide</span>
               </CommandItem>
             )}
           </CommandGroup>
