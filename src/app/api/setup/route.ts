@@ -60,8 +60,9 @@ export async function GET(request: NextRequest) {
   const wa = db.prepare("SELECT * FROM whatsapp_settings WHERE id = 1").get() as Record<string, any> | undefined;
   const ai = db.prepare("SELECT * FROM ai_settings WHERE id = 1").get() as Record<string, any> | undefined;
 
-  const waProvider = "evolution";
+  const waProvider = wa?.provider || process.env.WHATSAPP_PROVIDER || "meta_direct";
   const hasEvolutionUrl = Boolean(wa?.evolution_api_url || process.env.EVOLUTION_API_URL);
+  const hasMetaToken = Boolean(wa?.meta_access_token && wa?.phone_number_id);
 
   const hasGeminiKey = Boolean(ai?.gemini_api_key || process.env.GEMINI_API_KEY);
   const hasKnowledgeBase = Boolean(ai?.knowledge_base && String(ai.knowledge_base).trim().length > 20);
@@ -80,6 +81,7 @@ export async function GET(request: NextRequest) {
         isConnected: Boolean(wa?.is_connected),
         displayPhoneNumber: wa?.display_phone_number || null,
         hasEvolutionUrl,
+        hasMetaToken,
       },
       ai: {
         isEnabled: ai ? Boolean(ai.is_enabled) : true,

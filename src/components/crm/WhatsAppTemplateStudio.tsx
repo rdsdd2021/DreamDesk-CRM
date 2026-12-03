@@ -674,7 +674,7 @@ export function WhatsAppTemplateStudio({
             className="h-8 text-xs gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? "animate-spin" : ""}`} />
-            <span>{syncing ? "Syncing..." : "Refresh Templates"}</span>
+            <span>{syncing ? "Syncing..." : "Sync / Refresh Templates"}</span>
           </Button>
         </div>
 

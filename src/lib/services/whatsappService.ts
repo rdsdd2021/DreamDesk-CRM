@@ -50,9 +50,14 @@ function normalizeWaTimestamp(raw?: string | number | null, fallbackIso?: string
   return fallbackIso || new Date().toISOString();
 }
 
+const META_GRAPH_BASE = "https://graph.facebook.com/v24.0";
+
 export class WhatsappService {
   static getRawConfig(): {
-    provider: "evolution";
+    provider: "meta_direct" | "evolution";
+    phone_number_id: string;
+    business_account_id: string;
+    meta_access_token: string;
     webhook_secret: string;
     display_phone_number: string;
     evolution_api_url: string;
@@ -64,16 +69,28 @@ export class WhatsappService {
     const db = getDatabase();
     const row = db.prepare(`SELECT * FROM whatsapp_settings WHERE id = 1`).get() as any;
 
+    const rawProv = String(row?.provider || process.env.WHATSAPP_PROVIDER || "meta_direct");
+    const provider: "meta_direct" | "evolution" = rawProv === "evolution" ? "evolution" : "meta_direct";
+
+    const phoneId = row?.phone_number_id || process.env.META_PHONE_NUMBER_ID || "";
+    const wabaId = row?.business_account_id || process.env.META_WABA_ID || "";
+    const metaToken = row?.meta_access_token || process.env.META_WHATSAPP_TOKEN || "";
     const secret = row?.webhook_secret || process.env.WHATSAPP_WEBHOOK_SECRET || "";
     const displayPhone = row?.display_phone_number || "";
     const evoUrl = row?.evolution_api_url || process.env.EVOLUTION_API_URL || "http://evolution-api:8080";
     const evoKey = row?.evolution_api_key || process.env.EVOLUTION_API_KEY || "";
     const evoInstance = row?.evolution_instance || process.env.EVOLUTION_INSTANCE || "dreamdesk";
 
-    const isConnected = Boolean(row?.is_connected) && Boolean(evoUrl && evoKey && evoInstance);
+    const isConnected =
+      provider === "meta_direct"
+        ? Boolean(metaToken && phoneId)
+        : Boolean(row?.is_connected) && Boolean(evoUrl && evoKey && evoInstance);
 
     return {
-      provider: "evolution",
+      provider,
+      phone_number_id: phoneId,
+      business_account_id: wabaId,
+      meta_access_token: metaToken,
       webhook_secret: secret,
       display_phone_number: displayPhone,
       evolution_api_url: evoUrl,
@@ -87,7 +104,11 @@ export class WhatsappService {
   static getPublicConfig(): WhatsAppSettings {
     const raw = this.getRawConfig();
     return {
-      provider: "evolution",
+      provider: raw.provider,
+      phone_number_id: raw.phone_number_id,
+      business_account_id: raw.business_account_id,
+      meta_access_token: maskKey(raw.meta_access_token),
+      has_meta_token: Boolean(raw.meta_access_token),
       webhook_secret: maskKey(raw.webhook_secret),
       display_phone_number: raw.display_phone_number,
       evolution_api_url: raw.evolution_api_url,
@@ -103,6 +124,21 @@ export class WhatsappService {
     const db = getDatabase();
     const existing = this.getRawConfig();
 
+    const provider: "meta_direct" | "evolution" =
+      input.provider === "evolution" || input.provider === "meta_direct"
+        ? input.provider
+        : existing.provider;
+
+    const phoneId =
+      input.phone_number_id !== undefined ? String(input.phone_number_id).trim() : existing.phone_number_id;
+    const wabaId =
+      input.business_account_id !== undefined
+        ? String(input.business_account_id).trim()
+        : existing.business_account_id;
+    const metaToken =
+      input.meta_access_token && !input.meta_access_token.includes("••••")
+        ? input.meta_access_token.trim()
+        : existing.meta_access_token;
     const secret =
       input.webhook_secret && !input.webhook_secret.includes("••••")
         ? input.webhook_secret.trim()
@@ -125,17 +161,27 @@ export class WhatsappService {
         : existing.evolution_instance;
 
     const now = new Date().toISOString();
-    const isConnected = existing.is_connected ? 1 : 0;
+    const isConnected =
+      provider === "meta_direct"
+        ? Boolean(metaToken && phoneId)
+          ? 1
+          : 0
+        : existing.is_connected
+        ? 1
+        : 0;
 
     db.prepare(
       `
       INSERT INTO whatsapp_settings (
-        id, provider, webhook_secret, display_phone_number,
-        evolution_api_url, evolution_api_key, evolution_instance,
-        is_connected, updated_at
-      ) VALUES (1, 'evolution', ?, ?, ?, ?, ?, ?, ?)
+        id, provider, phone_number_id, business_account_id, meta_access_token,
+        webhook_secret, display_phone_number, evolution_api_url, evolution_api_key,
+        evolution_instance, is_connected, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
-        provider = 'evolution',
+        provider = excluded.provider,
+        phone_number_id = excluded.phone_number_id,
+        business_account_id = excluded.business_account_id,
+        meta_access_token = excluded.meta_access_token,
         webhook_secret = excluded.webhook_secret,
         display_phone_number = excluded.display_phone_number,
         evolution_api_url = excluded.evolution_api_url,
@@ -144,13 +190,45 @@ export class WhatsappService {
         is_connected = excluded.is_connected,
         updated_at = excluded.updated_at
     `
-    ).run(secret, displayPhone, evoUrl, evoKey, evoInstance, isConnected, now);
+    ).run(provider, phoneId, wabaId, metaToken, secret, displayPhone, evoUrl, evoKey, evoInstance, isConnected, now);
 
     return this.getPublicConfig();
   }
 
   static async testConnection(): Promise<{ ok: boolean; message: string; details?: any }> {
     const cfg = this.getRawConfig();
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.phone_number_id) {
+        return { ok: false, message: "Meta Permanent Access Token and Phone Number ID are required." };
+      }
+      try {
+        const url = cfg.business_account_id
+          ? `${META_GRAPH_BASE}/${cfg.business_account_id}/message_templates?limit=1`
+          : `${META_GRAPH_BASE}/${cfg.phone_number_id}`;
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${cfg.meta_access_token}` },
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return {
+            ok: false,
+            message: json?.error?.message || `Meta Graph API returned HTTP ${res.status}`,
+          };
+        }
+        const db = getDatabase();
+        db.prepare(`UPDATE whatsapp_settings SET is_connected = 1, updated_at = ? WHERE id = 1`).run(
+          new Date().toISOString()
+        );
+        return {
+          ok: true,
+          message: "Connected directly to Meta WhatsApp Cloud API (Official WABA)!",
+          details: json,
+        };
+      } catch (err: any) {
+        return { ok: false, message: err?.message || "Network error reaching Meta Graph API" };
+      }
+    }
+
     if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
       return { ok: false, message: "Evolution API URL, API Key, and Instance Name are required." };
     }
@@ -181,8 +259,60 @@ export class WhatsappService {
   static async uploadMedia(
     fileBuffer: Buffer,
     fileName: string,
-    _mimeType: string
+    mimeType: string
   ): Promise<{ id: string; url?: string }> {
+    const cfg = this.getRawConfig();
+    const ext = String(fileName || "").split(".").pop()?.toLowerCase() || "";
+    const extMimeMap: Record<string, string> = {
+      jpg: "image/jpeg",
+      jpeg: "image/jpeg",
+      png: "image/png",
+      webp: "image/webp",
+      mp4: "video/mp4",
+      "3gp": "video/3gpp",
+      pdf: "application/pdf",
+      doc: "application/msword",
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      xls: "application/vnd.ms-excel",
+      xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      mp3: "audio/mpeg",
+      ogg: "audio/ogg",
+      aac: "audio/aac",
+    };
+    const resolvedMime =
+      mimeType && mimeType !== "application/octet-stream"
+        ? mimeType.split(";")[0].trim()
+        : extMimeMap[ext] || "application/octet-stream";
+
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.phone_number_id) {
+        throw new Error("Meta Permanent Access Token and Phone Number ID are required to upload media.");
+      }
+      const safeName = (fileName || "upload").replace(/[^\w.\-]/g, "_");
+      const formData = new FormData();
+      formData.append("messaging_product", "whatsapp");
+      formData.append("type", resolvedMime);
+      const fileObj =
+        typeof File !== "undefined"
+          ? new File([new Uint8Array(fileBuffer)], safeName, { type: resolvedMime })
+          : new Blob([new Uint8Array(fileBuffer)], { type: resolvedMime });
+      formData.append("file", fileObj, safeName);
+
+      const res = await fetch(`${META_GRAPH_BASE}/${cfg.phone_number_id}/media`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${cfg.meta_access_token}` },
+        body: formData,
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.id) {
+        throw new Error(json?.error?.message || `Meta Media Upload HTTP ${res.status}`);
+      }
+      return {
+        id: String(json.id),
+        url: `/api/whatsapp/media?id=${encodeURIComponent(String(json.id))}`,
+      };
+    }
+
     const mediaDir = path.join(process.env.DATABASE_DIR || path.join(process.cwd(), "data"), "wa-media");
     if (!fs.existsSync(mediaDir)) fs.mkdirSync(mediaDir, { recursive: true });
     const safeName = (fileName || "upload.bin").replace(/[^\w.\-]/g, "_");
@@ -228,16 +358,81 @@ export class WhatsappService {
     if (!cleanName) throw new Error("Template name is required (lowercase letters, numbers, underscores).");
     if (!input.body_text?.trim()) throw new Error("Template body text is required.");
 
+    const cfg = this.getRawConfig();
     const db = getDatabase();
     const id = `tpl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const now = new Date().toISOString();
+    let tplStatus: WhatsAppTemplate["status"] = "APPROVED";
+
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.business_account_id) {
+        throw new Error("Meta Permanent Access Token and Business Account ID (WABA) are required to submit templates.");
+      }
+      const components: any[] = [];
+      if (input.header_type && input.header_type !== "NONE") {
+        if (input.header_type === "TEXT") {
+          if (!input.header_text?.trim()) throw new Error("Header text is required for TEXT header.");
+          components.push({ type: "HEADER", format: "TEXT", text: input.header_text.trim() });
+        } else {
+          if (!input.header_handle?.trim()) {
+            throw new Error(`Sample media handle is required for ${input.header_type} header.`);
+          }
+          components.push({
+            type: "HEADER",
+            format: input.header_type,
+            example: { header_handle: [input.header_handle.trim()] },
+          });
+        }
+      }
+      const bodyComp: any = { type: "BODY", text: input.body_text.trim() };
+      if (Array.isArray(input.variables) && input.variables.length > 0) {
+        const isPositional = input.parameter_format === "POSITIONAL";
+        bodyComp.example = isPositional
+          ? { body_text: [input.variables.map((v) => v.example || "Sample")] }
+          : { body_text_named_params: input.variables.map((v) => ({ param_name: v.name, example: v.example || "Sample" })) };
+      }
+      components.push(bodyComp);
+      if (input.footer_text?.trim()) {
+        components.push({ type: "FOOTER", text: input.footer_text.trim() });
+      }
+      if (Array.isArray(input.buttons) && input.buttons.length > 0) {
+        components.push({
+          type: "BUTTONS",
+          buttons: input.buttons.map((b) => {
+            if (b.type === "URL") return { type: "URL", text: b.text.trim(), url: b.url?.trim() || "" };
+            if (b.type === "PHONE_NUMBER") return { type: "PHONE_NUMBER", text: b.text.trim(), phone_number: b.phone_number?.trim() || "" };
+            return { type: "QUICK_REPLY", text: b.text.trim() };
+          }),
+        });
+      }
+
+      const res = await fetch(`${META_GRAPH_BASE}/${cfg.business_account_id}/message_templates`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${cfg.meta_access_token}`,
+        },
+        body: JSON.stringify({
+          name: cleanName,
+          category: input.category || "UTILITY",
+          language: input.language || "en_US",
+          parameter_format: input.parameter_format || "POSITIONAL",
+          components,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || `Meta Template Submit HTTP ${res.status}`);
+      }
+      tplStatus = (json?.status || "PENDING") as WhatsAppTemplate["status"];
+    }
 
     db.prepare(
       `INSERT INTO whatsapp_templates (
         id, name, category, body_text, variables,
         language, status, header_type, header_text, header_handle,
         footer_text, buttons, parameter_format, last_synced_at, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, 'APPROVED', ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       cleanName,
@@ -245,6 +440,7 @@ export class WhatsappService {
       input.body_text.trim(),
       JSON.stringify(input.variables || []),
       input.language || "en_US",
+      tplStatus,
       input.header_type || "NONE",
       input.header_text?.trim() || null,
       input.header_handle?.trim() || null,
@@ -261,6 +457,82 @@ export class WhatsappService {
       variables: row.variables ? JSON.parse(row.variables) : [],
       buttons: row.buttons ? JSON.parse(row.buttons) : [],
     };
+  }
+
+  static async syncTemplatesFromMeta(): Promise<{ synced: number; templates: WhatsAppTemplate[] }> {
+    const cfg = this.getRawConfig();
+    if (cfg.provider !== "meta_direct") {
+      const templates = this.listTemplates(false);
+      return { synced: templates.length, templates };
+    }
+    if (!cfg.meta_access_token || !cfg.business_account_id) {
+      throw new Error("Meta Permanent Access Token and Business Account ID (WABA) are required to sync templates.");
+    }
+    const res = await fetch(`${META_GRAPH_BASE}/${cfg.business_account_id}/message_templates?limit=100`, {
+      headers: { Authorization: `Bearer ${cfg.meta_access_token}` },
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(json?.error?.message || `Meta Template Sync HTTP ${res.status}`);
+    }
+    const items = Array.isArray(json?.data) ? json.data : [];
+    const db = getDatabase();
+    const now = new Date().toISOString();
+
+    for (const item of items) {
+      const name = String(item.name || "");
+      if (!name) continue;
+      const comps = Array.isArray(item.components) ? item.components : [];
+      const headerComp = comps.find((c: any) => c.type === "HEADER");
+      const bodyComp = comps.find((c: any) => c.type === "BODY");
+      const footerComp = comps.find((c: any) => c.type === "FOOTER");
+      const buttonsComp = comps.find((c: any) => c.type === "BUTTONS");
+      const existing = db
+        .prepare(`SELECT id FROM whatsapp_templates WHERE name = ? AND language = ?`)
+        .get(name, item.language || "en_US") as { id?: string } | undefined;
+      const id = existing?.id || `meta_${String(item.id || name)}`;
+      const vars =
+        bodyComp?.example?.body_text_named_params?.map((p: any) => ({ name: p.param_name, example: p.example })) ||
+        (bodyComp?.example?.body_text?.[0] || []).map((ex: string, idx: number) => ({
+          name: String(idx + 1),
+          example: ex,
+        }));
+
+      db.prepare(
+        `INSERT INTO whatsapp_templates (
+          id, name, category, body_text, variables, language, status,
+          header_type, header_text, footer_text, buttons, parameter_format, last_synced_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          category = excluded.category,
+          body_text = excluded.body_text,
+          variables = excluded.variables,
+          status = excluded.status,
+          header_type = excluded.header_type,
+          header_text = excluded.header_text,
+          footer_text = excluded.footer_text,
+          buttons = excluded.buttons,
+          last_synced_at = excluded.last_synced_at`
+      ).run(
+        id,
+        name,
+        item.category || "UTILITY",
+        bodyComp?.text || "",
+        JSON.stringify(vars),
+        item.language || "en_US",
+        item.status || "APPROVED",
+        headerComp?.format || "NONE",
+        headerComp?.text || null,
+        footerComp?.text || null,
+        JSON.stringify(buttonsComp?.buttons || []),
+        item.parameter_format || "POSITIONAL",
+        now,
+        now
+      );
+    }
+
+    const templates = this.listTemplates(false);
+    return { synced: items.length, templates };
   }
 
   static async deleteTemplate(templateId: string): Promise<void> {
@@ -669,7 +941,13 @@ export class WhatsappService {
   }): Promise<{ message: WhatsAppMessage; conversationId: number }> {
     const db = getDatabase();
     const cfg = this.getRawConfig();
-    if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
+    if (cfg.provider === "meta_direct") {
+      if (!cfg.meta_access_token || !cfg.phone_number_id) {
+        throw new Error(
+          "Meta Cloud API is not configured yet. Ask an Admin to add your Permanent Token & Phone Number ID in WhatsApp → Setup."
+        );
+      }
+    } else if (!cfg.evolution_api_url || !cfg.evolution_api_key || !cfg.evolution_instance) {
       throw new Error(
         "Evolution API is not configured yet. Ask an Admin to set Evolution API URL, Key & Instance in WhatsApp → Setup."
       );
@@ -707,54 +985,144 @@ export class WhatsappService {
     let errorMsg: string | null = null;
     const now = new Date().toISOString();
 
-    const evoCfg = {
-      apiUrl: cfg.evolution_api_url,
-      apiKey: cfg.evolution_api_key,
-      instance: cfg.evolution_instance,
-    };
-
-    try {
-      if (["image", "document", "video", "audio"].includes(msgType) && (params.mediaId || params.mediaUrl)) {
-        let mediaPayload = params.mediaUrl || "";
-        let mime = "application/octet-stream";
-        let fileName = "attachment";
-        if (params.mediaId && params.mediaId.startsWith("local:")) {
-          const localName = params.mediaId.slice(6).replace(/[^\w.\-]/g, "_");
-          const filePath = path.join(
-            process.env.DATABASE_DIR || path.join(process.cwd(), "data"),
-            "wa-media",
-            localName
-          );
-          if (fs.existsSync(filePath)) {
-            const buf = fs.readFileSync(filePath);
-            mediaPayload = buf.toString("base64");
-            fileName = localName;
-            const ext = localName.split(".").pop()?.toLowerCase() || "";
-            if (ext === "mp4") mime = "video/mp4";
-            else if (ext === "mp3") mime = "audio/mpeg";
-            else if (ext === "ogg") mime = "audio/ogg";
-            else if (ext === "pdf") mime = "application/pdf";
-            else if (ext === "png") mime = "image/png";
-            else if (ext === "jpg" || ext === "jpeg") mime = "image/jpeg";
+    if (cfg.provider === "meta_direct") {
+      let metaPayload: any;
+      if (msgType === "template" && params.templateName) {
+        const components: any[] = [];
+        if (params.headerMediaType && ["IMAGE", "VIDEO", "DOCUMENT"].includes(params.headerMediaType)) {
+          const mediaObj = params.mediaId
+            ? { id: params.mediaId }
+            : params.mediaUrl
+            ? { link: params.mediaUrl }
+            : null;
+          if (mediaObj) {
+            components.push({
+              type: "header",
+              parameters: [
+                {
+                  type: params.headerMediaType.toLowerCase(),
+                  [params.headerMediaType.toLowerCase()]: mediaObj,
+                },
+              ],
+            });
           }
         }
-        const evoRes = await EvolutionWhatsappAdapter.sendMedia(evoCfg, toDigits, {
-          mediatype: msgType as "image" | "video" | "document" | "audio",
-          mediaBase64OrUrl: mediaPayload,
-          mimetype: mime,
-          caption: textBody,
-          fileName,
-        });
-        extMsgId = evoRes.id ? String(evoRes.id) : null;
+        if (Array.isArray(params.templateVariables) && params.templateVariables.length > 0) {
+          const isPositional =
+            params.parameterFormat === "POSITIONAL" ||
+            params.templateVariables.every((v) => /^\d+$/.test(String(v.name || "")));
+          components.push({
+            type: "body",
+            parameters: params.templateVariables.map((v) =>
+              isPositional
+                ? { type: "text", text: v.value || " " }
+                : { type: "text", parameter_name: v.name, text: v.value || " " }
+            ),
+          });
+        }
+        metaPayload = {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: toDigits,
+          type: "template",
+          template: {
+            name: params.templateName,
+            language: { code: params.languageCode || "en_US" },
+            ...(components.length > 0 ? { components } : {}),
+          },
+        };
+      } else if (["image", "document", "video", "audio"].includes(msgType) && (params.mediaId || params.mediaUrl)) {
+        const mediaObj: any = params.mediaId ? { id: params.mediaId } : { link: params.mediaUrl };
+        if (textBody && msgType !== "audio") mediaObj.caption = textBody;
+        metaPayload = {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: toDigits,
+          type: msgType,
+          [msgType]: mediaObj,
+        };
       } else {
-        const finalBody = textBody || (params.templateName ? `[Template: ${params.templateName}]` : "");
-        if (!finalBody) throw new Error("Message body is required");
-        const evoRes = await EvolutionWhatsappAdapter.sendText(evoCfg, toDigits, finalBody);
-        extMsgId = evoRes.id ? String(evoRes.id) : null;
+        if (!textBody) throw new Error("Message body is required");
+        metaPayload = {
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: toDigits,
+          type: "text",
+          text: { body: textBody },
+        };
       }
-    } catch (err: any) {
-      status = "failed";
-      errorMsg = err?.message || "Evolution API send failed";
+
+      try {
+        const apiRes = await fetch(`${META_GRAPH_BASE}/${cfg.phone_number_id}/messages`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${cfg.meta_access_token}`,
+          },
+          body: JSON.stringify(metaPayload),
+        });
+        const apiJson = await apiRes.json().catch(() => ({}));
+        extMsgId = apiJson?.messages?.[0]?.id || apiJson?.id || null;
+        status = apiRes.ok ? "sent" : "failed";
+        const errorCode = apiJson?.error?.code ? String(apiJson.error.code) : "";
+        errorMsg = apiRes.ok ? null : apiJson?.error?.message || `Meta Graph HTTP ${apiRes.status}`;
+        if (!apiRes.ok && (errorCode === "131026" || /131026|not on whatsapp|undeliverable/i.test(String(errorMsg)))) {
+          WhatsappCheckerService.markStatus(toDigits, "invalid", "131026", "webhook");
+        }
+      } catch (err: any) {
+        status = "failed";
+        errorMsg = err?.message || "Meta Graph API send failed";
+      }
+    } else {
+      const evoCfg = {
+        apiUrl: cfg.evolution_api_url,
+        apiKey: cfg.evolution_api_key,
+        instance: cfg.evolution_instance,
+      };
+
+      try {
+        if (["image", "document", "video", "audio"].includes(msgType) && (params.mediaId || params.mediaUrl)) {
+          let mediaPayload = params.mediaUrl || "";
+          let mime = "application/octet-stream";
+          let fileName = "attachment";
+          if (params.mediaId && params.mediaId.startsWith("local:")) {
+            const localName = params.mediaId.slice(6).replace(/[^\w.\-]/g, "_");
+            const filePath = path.join(
+              process.env.DATABASE_DIR || path.join(process.cwd(), "data"),
+              "wa-media",
+              localName
+            );
+            if (fs.existsSync(filePath)) {
+              const buf = fs.readFileSync(filePath);
+              mediaPayload = buf.toString("base64");
+              fileName = localName;
+              const ext = localName.split(".").pop()?.toLowerCase() || "";
+              if (ext === "mp4") mime = "video/mp4";
+              else if (ext === "mp3") mime = "audio/mpeg";
+              else if (ext === "ogg") mime = "audio/ogg";
+              else if (ext === "pdf") mime = "application/pdf";
+              else if (ext === "png") mime = "image/png";
+              else if (ext === "jpg" || ext === "jpeg") mime = "image/jpeg";
+            }
+          }
+          const evoRes = await EvolutionWhatsappAdapter.sendMedia(evoCfg, toDigits, {
+            mediatype: msgType as "image" | "video" | "document" | "audio",
+            mediaBase64OrUrl: mediaPayload,
+            mimetype: mime,
+            caption: textBody,
+            fileName,
+          });
+          extMsgId = evoRes.id ? String(evoRes.id) : null;
+        } else {
+          const finalBody = textBody || (params.templateName ? `[Template: ${params.templateName}]` : "");
+          if (!finalBody) throw new Error("Message body is required");
+          const evoRes = await EvolutionWhatsappAdapter.sendText(evoCfg, toDigits, finalBody);
+          extMsgId = evoRes.id ? String(evoRes.id) : null;
+        }
+      } catch (err: any) {
+        status = "failed";
+        errorMsg = err?.message || "Evolution API send failed";
+      }
     }
 
     const storedBody =
@@ -829,6 +1197,146 @@ export class WhatsappService {
   static processWebhook(payload: any, _eventHeader?: string | null): { processed: number } {
     const db = getDatabase();
     let processed = 0;
+
+    // 0. Official Meta Cloud API Webhook Envelope (entry[].changes[].value)
+    if (Array.isArray(payload?.entry)) {
+      for (const entry of payload.entry) {
+        for (const change of entry?.changes || []) {
+          const val = change?.value || {};
+          const contacts = Array.isArray(val?.contacts) ? val.contacts : [];
+
+          for (const st of val?.statuses || []) {
+            const msgId = st?.id ? String(st.id) : null;
+            const mappedStatus = ["sent", "delivered", "read", "failed"].includes(st?.status) ? st.status : null;
+            if (msgId && mappedStatus) {
+              const updated = db
+                .prepare(`UPDATE whatsapp_messages SET status = ? WHERE kapso_message_id = ?`)
+                .run(mappedStatus, msgId);
+              if (updated.changes > 0) SyncService.publish("system", `wa_status:${msgId}`);
+              const targetDigits = normalizePhoneDigits(st?.recipient_id || "");
+              if (targetDigits) {
+                if (mappedStatus === "delivered" || mappedStatus === "read") {
+                  WhatsappCheckerService.markStatus(targetDigits, "valid", null, "webhook");
+                } else if (mappedStatus === "failed") {
+                  const errStr = JSON.stringify(st?.errors || "");
+                  if (/131026|not on whatsapp|undeliverable/i.test(errStr)) {
+                    WhatsappCheckerService.markStatus(targetDigits, "invalid", "131026", "webhook");
+                  }
+                }
+              }
+              processed++;
+            }
+          }
+
+          for (const m of val?.messages || []) {
+            const rawPhone = m?.from || contacts[0]?.wa_id || "";
+            const phoneDigits = normalizePhoneDigits(rawPhone);
+            if (!phoneDigits) continue;
+            const msgId = m?.id ? String(m.id) : null;
+            if (msgId && db.prepare(`SELECT id FROM whatsapp_messages WHERE kapso_message_id = ?`).get(msgId)) {
+              continue;
+            }
+            const cMatch = contacts.find((c: any) => c.wa_id === m.from) || contacts[0];
+            const contactName = cMatch?.profile?.name || null;
+            const msgType = ["image", "video", "audio", "document"].includes(m?.type) ? m.type : "text";
+            const mediaId = msgType !== "text" ? m?.[msgType]?.id : null;
+            const mediaUrl = mediaId ? `/api/whatsapp/media?id=${encodeURIComponent(mediaId)}` : null;
+            const bodyText =
+              m?.text?.body ||
+              m?.button?.text ||
+              m?.interactive?.button_reply?.title ||
+              m?.interactive?.list_reply?.title ||
+              m?.[msgType]?.caption ||
+              m?.[msgType]?.filename ||
+              (mediaId ? `[${msgType.toUpperCase()} attachment]` : "[WhatsApp Message]");
+            const now = normalizeWaTimestamp(m?.timestamp);
+
+            if (/^\d{7,}$/.test(phoneDigits)) {
+              WhatsappCheckerService.markStatus(phoneDigits, "valid", null, "webhook");
+            }
+            const last10 = phoneDigits.slice(-10);
+            const matchedLead = db
+              .prepare(
+                `SELECT id, name, assigned_to FROM leads
+                 WHERE phone_digits = ? OR phone_digits LIKE ? OR alternate_contacts LIKE ?
+                 LIMIT 1`
+              )
+              .get(phoneDigits, `%${last10}`, `%${last10}%`) as any;
+
+            let conv = db.prepare(`SELECT * FROM whatsapp_conversations WHERE phone_digits = ?`).get(phoneDigits) as any;
+            if (!conv) {
+              const ins = db
+                .prepare(
+                  `INSERT INTO whatsapp_conversations (
+                    kapso_conversation_id, lead_id, phone_number, phone_digits, contact_name,
+                    assigned_to, status, unread_count, last_message_preview, last_message_direction,
+                    last_message_at, last_inbound_at, updated_at
+                  ) VALUES (?, ?, ?, ?, ?, ?, 'open', 1, ?, 'inbound', ?, ?, ?)`
+                )
+                .run(
+                  phoneDigits,
+                  matchedLead?.id || null,
+                  rawPhone,
+                  phoneDigits,
+                  contactName || matchedLead?.name || null,
+                  matchedLead?.assigned_to || null,
+                  String(bodyText).slice(0, 120),
+                  now,
+                  now,
+                  now
+                );
+              conv = db.prepare(`SELECT * FROM whatsapp_conversations WHERE id = ?`).get(Number(ins.lastInsertRowid));
+            } else {
+              db.prepare(
+                `UPDATE whatsapp_conversations
+                 SET lead_id = COALESCE(lead_id, ?),
+                     contact_name = COALESCE(contact_name, ?),
+                     unread_count = unread_count + 1,
+                     last_message_preview = ?,
+                     last_message_direction = 'inbound',
+                     last_message_at = ?,
+                     last_inbound_at = ?,
+                     updated_at = ?,
+                     status = 'open'
+                 WHERE id = ?`
+              ).run(matchedLead?.id || null, contactName, String(bodyText).slice(0, 120), now, now, now, conv.id);
+            }
+
+            db.prepare(
+              `INSERT INTO whatsapp_messages (
+                conversation_id, kapso_message_id, lead_id, direction, message_type,
+                body, media_url, status, created_at
+              ) VALUES (?, ?, ?, 'inbound', ?, ?, ?, 'delivered', ?)`
+            ).run(conv.id, msgId, matchedLead?.id || conv.lead_id || null, msgType, bodyText, mediaUrl, now);
+
+            const targetUser = matchedLead?.assigned_to || conv.assigned_to;
+            if (targetUser) {
+              const senderLabel = contactName || matchedLead?.name || rawPhone;
+              db.prepare(
+                `INSERT INTO user_notifications (user_id, title, message, type, priority, metadata)
+                 VALUES (?, ?, ?, 'system', 'high', ?)`
+              ).run(
+                targetUser,
+                `New WhatsApp from ${senderLabel}`,
+                String(bodyText).slice(0, 180),
+                JSON.stringify({ lead_id: matchedLead?.id || conv.lead_id, conversation_id: conv.id })
+              );
+              SyncService.publish("notification", "whatsapp_inbound", { userId: targetUser, entityId: conv.id });
+              try {
+                PushNotificationService.sendToUser(targetUser, {
+                  title: `New WhatsApp from ${senderLabel}`,
+                  body: String(bodyText).slice(0, 140),
+                  data: { conversationId: conv.id, leadId: matchedLead?.id || conv.lead_id },
+                });
+              } catch {}
+            }
+            SyncService.publish("whatsapp_updated", "meta_inbound", { entityId: conv.id });
+            processed++;
+          }
+        }
+      }
+      return { processed };
+    }
 
     const evoEvent = String(payload?.event || "").toLowerCase();
     if (evoEvent === "connection.update" || evoEvent === "connection_update") {

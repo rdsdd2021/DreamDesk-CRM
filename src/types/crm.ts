@@ -829,12 +829,16 @@ export interface PolicyValidationResult {
   lock_days?: number;
 }
 
-export type WhatsAppProvider = 'evolution';
+export type WhatsAppProvider = 'meta_direct' | 'evolution';
 
 export interface WhatsAppSettings {
   provider?: WhatsAppProvider;
+  phone_number_id?: string;
+  business_account_id?: string;
   webhook_secret: string;
   display_phone_number: string;
+  meta_access_token?: string;
+  has_meta_token?: boolean;
   evolution_api_url?: string;
   evolution_api_key?: string;
   has_evolution_key?: boolean;

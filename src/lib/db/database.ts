@@ -857,9 +857,9 @@ function initializeSchema(db: Database.Database) {
       db.exec("ALTER TABLE whatsapp_settings ADD COLUMN wa_checker_token TEXT;");
     }
     if (!waSettingsCols.some((c) => c.name === "provider")) {
-      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN provider TEXT DEFAULT 'evolution';");
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN provider TEXT DEFAULT 'meta_direct';");
     }
-    db.exec("UPDATE whatsapp_settings SET provider = 'evolution' WHERE provider IS NULL OR provider != 'evolution';");
+    db.exec("UPDATE whatsapp_settings SET provider = 'meta_direct' WHERE provider IS NULL OR provider = 'kapso' OR provider NOT IN ('meta_direct', 'evolution');");
     if (!waSettingsCols.some((c) => c.name === "evolution_api_url")) {
       db.exec("ALTER TABLE whatsapp_settings ADD COLUMN evolution_api_url TEXT;");
     }

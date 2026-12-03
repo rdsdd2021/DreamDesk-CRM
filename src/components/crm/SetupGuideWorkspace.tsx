@@ -96,6 +96,11 @@ export function SetupGuideWorkspace({
   const [savingPassword, setSavingPassword] = useState(false);
 
   const [showWaPanel, setShowWaPanel] = useState(false);
+  const [waProvider, setWaProvider] = useState<"meta_direct" | "evolution">("meta_direct");
+  const [metaToken, setMetaToken] = useState("");
+  const [metaPhoneId, setMetaPhoneId] = useState("");
+  const [metaWabaId, setMetaWabaId] = useState("");
+  const [metaVerifyToken, setMetaVerifyToken] = useState("");
   const [evoUrl, setEvoUrl] = useState("");
   const [evoKey, setEvoKey] = useState("");
   const [evoInstance, setEvoInstance] = useState("dreamdesk");
@@ -139,6 +144,9 @@ export function SetupGuideWorkspace({
         const waData = await waRes.json();
         const s = waData?.settings;
         if (s) {
+          setWaProvider(s.provider === "evolution" ? "evolution" : "meta_direct");
+          setMetaPhoneId(s.phone_number_id || "");
+          setMetaWabaId(s.business_account_id || "");
           setEvoUrl(s.evolution_api_url || "");
           setEvoInstance(s.evolution_instance || "dreamdesk");
         }
@@ -231,12 +239,17 @@ export function SetupGuideWorkspace({
     e.preventDefault();
     setSavingWa(true);
     try {
-      const payload: Record<string, any> = {
-        provider: "evolution",
-        evolution_api_url: evoUrl.trim(),
-        evolution_instance: evoInstance.trim() || "dreamdesk",
-      };
-      if (evoKey.trim()) payload.evolution_api_key = evoKey.trim();
+      const payload: Record<string, any> = { provider: waProvider };
+      if (waProvider === "meta_direct") {
+        payload.phone_number_id = metaPhoneId.trim();
+        payload.business_account_id = metaWabaId.trim();
+        if (metaToken.trim()) payload.meta_access_token = metaToken.trim();
+        if (metaVerifyToken.trim()) payload.webhook_secret = metaVerifyToken.trim();
+      } else {
+        payload.evolution_api_url = evoUrl.trim();
+        payload.evolution_instance = evoInstance.trim() || "dreamdesk";
+        if (evoKey.trim()) payload.evolution_api_key = evoKey.trim();
+      }
       const res = await fetch("/api/whatsapp/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -244,8 +257,15 @@ export function SetupGuideWorkspace({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save WhatsApp settings");
+      setMetaToken("");
+      setMetaVerifyToken("");
       setEvoKey("");
-      showNotice("success", "Evolution WhatsApp settings saved. Open WhatsApp Inbox → Setup to scan QR.");
+      showNotice(
+        "success",
+        waProvider === "meta_direct"
+          ? "Direct Meta Cloud API settings saved. Open WhatsApp Inbox → Setup to test."
+          : "Evolution WhatsApp settings saved. Open WhatsApp Inbox → Setup to scan QR."
+      );
       fetchSetup();
     } catch (err: any) {
       showNotice("error", err?.message || "Failed to save WhatsApp settings");
@@ -313,7 +333,8 @@ export function SetupGuideWorkspace({
     };
   }, [settings, checklist]);
 
-  const providerLabel = "Evolution API (QR)";
+  const providerLabel =
+    checklist?.whatsapp?.provider === "evolution" ? "Evolution API (QR)" : "Direct Meta WABA";
 
   return (
     <div className="h-full overflow-y-auto bg-background p-4 sm:p-6">
@@ -641,7 +662,7 @@ export function SetupGuideWorkspace({
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Self-hosted <strong>Evolution API (Free QR, No Limits)</strong>. Save your server URL, API key &amp; instance name here, then scan the QR code.
+                  Connect your <strong>Official WABA directly to Meta Cloud API</strong> (zero middleman) or use optional <strong>Evolution API (QR)</strong>.
                 </p>
               </div>
             </div>
@@ -670,41 +691,105 @@ export function SetupGuideWorkspace({
 
           {showWaPanel && (
             <form onSubmit={handleSaveWa} className="rounded-lg border border-border/70 bg-muted/20 p-4 space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Evolution API URL</label>
-                  <Input
-                    value={evoUrl}
-                    onChange={(e) => setEvoUrl(e.target.value)}
-                    placeholder="http://evolution-api:8080"
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Evolution API Key</label>
-                  <Input
-                    type="password"
-                    value={evoKey}
-                    onChange={(e) => setEvoKey(e.target.value)}
-                    placeholder="Leave blank to keep existing"
-                    className="h-8 text-xs"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-medium text-muted-foreground">Instance Name</label>
-                  <Input
-                    value={evoInstance}
-                    onChange={(e) => setEvoInstance(e.target.value)}
-                    placeholder="dreamdesk"
-                    className="h-8 text-xs"
-                  />
-                </div>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={waProvider === "meta_direct" ? "default" : "outline"}
+                  onClick={() => setWaProvider("meta_direct")}
+                  className="text-xs"
+                >
+                  Direct Meta Cloud API (Official WABA)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={waProvider === "evolution" ? "default" : "outline"}
+                  onClick={() => setWaProvider("evolution")}
+                  className="text-xs"
+                >
+                  Evolution API (Optional QR)
+                </Button>
               </div>
+
+              {waProvider === "meta_direct" ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Meta Permanent Access Token</label>
+                    <Input
+                      type="password"
+                      value={metaToken}
+                      onChange={(e) => setMetaToken(e.target.value)}
+                      placeholder="Leave blank to keep existing"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Phone Number ID</label>
+                    <Input
+                      value={metaPhoneId}
+                      onChange={(e) => setMetaPhoneId(e.target.value)}
+                      placeholder="e.g. 914726425066695"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">WABA ID (Business Account)</label>
+                    <Input
+                      value={metaWabaId}
+                      onChange={(e) => setMetaWabaId(e.target.value)}
+                      placeholder="e.g. 1935684570732729"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Webhook Verify Token</label>
+                    <Input
+                      type="password"
+                      value={metaVerifyToken}
+                      onChange={(e) => setMetaVerifyToken(e.target.value)}
+                      placeholder="Leave blank to keep existing"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Evolution API URL</label>
+                    <Input
+                      value={evoUrl}
+                      onChange={(e) => setEvoUrl(e.target.value)}
+                      placeholder="http://evolution-api:8080"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Evolution API Key</label>
+                    <Input
+                      type="password"
+                      value={evoKey}
+                      onChange={(e) => setEvoKey(e.target.value)}
+                      placeholder="Leave blank to keep existing"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Instance Name</label>
+                    <Input
+                      value={evoInstance}
+                      onChange={(e) => setEvoInstance(e.target.value)}
+                      placeholder="dreamdesk"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end">
                 <Button type="submit" size="sm" disabled={savingWa} className="gap-1.5 text-xs">
                   {savingWa ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-                  Save Evolution Config
+                  Save WhatsApp Config
                 </Button>
               </div>
             </form>

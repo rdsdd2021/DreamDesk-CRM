@@ -116,7 +116,20 @@ export async function GET(request: NextRequest) {
     let downloadUrl = "";
     let metaMime: string | undefined;
 
-    if (rawUrl) {
+    if (mediaId) {
+      if (!cfg.meta_access_token) {
+        return NextResponse.json({ error: "Meta Access Token not configured" }, { status: 400 });
+      }
+      const metaRes = await fetch(`https://graph.facebook.com/v24.0/${encodeURIComponent(mediaId)}`, {
+        headers: { Authorization: `Bearer ${cfg.meta_access_token}` },
+      });
+      const metaJson = await metaRes.json().catch(() => ({}));
+      downloadUrl = metaJson?.url || "";
+      metaMime = metaJson?.mime_type;
+      if (!metaRes.ok || !downloadUrl) {
+        return NextResponse.json({ error: "Media URL not found" }, { status: 404 });
+      }
+    } else if (rawUrl) {
       let parsed: URL;
       try {
         parsed = new URL(rawUrl);
@@ -133,7 +146,10 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Media URL not found" }, { status: 404 });
     }
 
-    const binRes = await fetch(downloadUrl);
+    const isFbHost = /^https?:\/\/([^/]+\.)?(facebook\.com|fbcdn\.net)(\/|$)/i.test(downloadUrl);
+    const binRes = await fetch(downloadUrl, {
+      headers: isFbHost && cfg.meta_access_token ? { Authorization: `Bearer ${cfg.meta_access_token}` } : {},
+    });
     if (!binRes.ok) {
       return NextResponse.json({ error: `Failed to fetch media binary (${binRes.status})` }, { status: 502 });
     }

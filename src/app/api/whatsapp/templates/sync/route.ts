@@ -13,6 +13,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const templates = WhatsappService.listTemplates(false);
-  return NextResponse.json({ success: true, synced: templates.length, templates });
+  try {
+    const result = await WhatsappService.syncTemplatesFromMeta();
+    return NextResponse.json({ success: true, ...result });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: err?.message || "Failed to sync templates from Meta" },
+      { status: 400 }
+    );
+  }
 }

@@ -109,9 +109,12 @@ export function WhatsAppInboxWorkspace({
   } | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState(false);
 
-  // Evolution WhatsApp Settings state
+  // WhatsApp Settings state (Direct Meta Cloud API or Evolution API)
   const [settings, setSettings] = useState<WhatsAppSettings>({
-    provider: "evolution",
+    provider: "meta_direct",
+    phone_number_id: "",
+    business_account_id: "",
+    meta_access_token: "",
     webhook_secret: "",
     display_phone_number: "",
     evolution_api_url: "http://evolution-api:8080",
@@ -119,6 +122,7 @@ export function WhatsAppInboxWorkspace({
     evolution_instance: "dreamdesk",
     is_connected: false,
   });
+  const [showMetaGuide, setShowMetaGuide] = useState(false);
   const [evoQrBase64, setEvoQrBase64] = useState<string | null>(null);
   const [evoState, setEvoState] = useState<string>("");
   const [loadingQr, setLoadingQr] = useState(false);
@@ -615,7 +619,7 @@ export function WhatsAppInboxWorkspace({
       await fetch("/api/whatsapp/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...settings, provider: "evolution" }),
+        body: JSON.stringify({ ...settings, provider: settings.provider || "meta_direct" }),
       });
       const res = await fetch("/api/whatsapp/settings", { method: "PUT" });
       const data = await res.json();
@@ -655,7 +659,9 @@ export function WhatsAppInboxWorkspace({
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-base sm:text-lg font-bold text-foreground">
-                WhatsApp Inbox (Evolution API)
+                {settings.provider === "evolution"
+                  ? "WhatsApp Inbox (Evolution API)"
+                  : "WhatsApp Business API (Direct Meta)"}
               </h2>
               <Badge
                 variant="outline"
@@ -665,12 +671,18 @@ export function WhatsAppInboxWorkspace({
                     : "bg-amber-500/10 text-amber-600 border-amber-500/30"
                 }`}
               >
-                {settings.is_connected ? "● Evolution Connected" : "Setup Required"}
+                {settings.is_connected
+                  ? settings.provider === "evolution"
+                    ? "● Evolution Connected"
+                    : "● Meta WABA Connected"
+                  : "Setup Required"}
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
               {canManageTemplates
-                ? "Two-way WhatsApp inbox via self-hosted Evolution API with custom templates & QR pairing."
+                ? settings.provider === "evolution"
+                  ? "Two-way WhatsApp inbox via self-hosted Evolution API with custom templates & QR pairing."
+                  : "Official WhatsApp Business Cloud API connected directly to Meta — zero third-party middleman."
                 : "View full WhatsApp chat history and reply directly to your assigned leads."}
             </p>
           </div>
@@ -744,7 +756,7 @@ export function WhatsAppInboxWorkspace({
                 }`}
               >
                 <Settings2 className="w-3.5 h-3.5" />
-                <span>Evolution Setup</span>
+                <span>WhatsApp Setup</span>
               </button>
             )}
           </div>
@@ -942,13 +954,35 @@ export function WhatsAppInboxWorkspace({
 
                   <div className="flex items-center gap-2 flex-wrap">
                     {(() => {
+                      if (settings.provider === "evolution") {
+                        return (
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                          >
+                            <Clock className="w-3 h-3" />
+                            <span>Evolution · Unlimited</span>
+                          </Badge>
+                        );
+                      }
+                      const lastIn =
+                        activeConv.last_inbound_at ||
+                        messages.filter((m) => m.direction === "inbound").slice(-1)[0]?.created_at;
+                      const diffMs = lastIn ? Date.now() - parseWaTimestamp(lastIn).getTime() : Infinity;
+                      const is24hOpen = diffMs < 24 * 60 * 60 * 1000;
+                      const hrsLeft = is24hOpen ? Math.max(0, Math.floor((24 * 3600000 - diffMs) / 3600000)) : 0;
+                      const minsLeft = is24hOpen ? Math.max(0, Math.floor(((24 * 3600000 - diffMs) % 3600000) / 60000)) : 0;
                       return (
                         <Badge
                           variant="outline"
-                          className="text-[10px] font-semibold gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                          className={`text-[10px] font-semibold gap-1 ${
+                            is24hOpen
+                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                              : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                          }`}
                         >
-                          <Clock className="w-3 h-3" />
-                          <span>Evolution · Unlimited</span>
+                          {is24hOpen ? <Clock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                          <span>{is24hOpen ? `24h Open · ${hrsLeft}h ${minsLeft}m` : "Template Only"}</span>
                         </Badge>
                       );
                     })()}
@@ -1318,7 +1352,13 @@ export function WhatsAppInboxWorkspace({
                       />
                     </label>
                     {!selectedTemplate && (() => {
-                      const is24hOpen = true;
+                      const activeConv = conversations.find((c) => c.id === selectedConvId);
+                      const lastIn =
+                        activeConv?.last_inbound_at ||
+                        messages.filter((m) => m.direction === "inbound").slice(-1)[0]?.created_at;
+                      const is24hOpen =
+                        settings.provider === "evolution" ||
+                        Boolean(lastIn && Date.now() - parseWaTimestamp(lastIn).getTime() < 24 * 60 * 60 * 1000);
                       return is24hOpen ? (
                         <Input
                           value={replyText}
@@ -1379,7 +1419,7 @@ export function WhatsAppInboxWorkspace({
           <div className="flex items-center justify-between border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-emerald-600" />
-              <span className="text-sm font-bold text-foreground">Evolution API Configuration (100% Self-Hosted)</span>
+              <span className="text-sm font-bold text-foreground">WhatsApp Connection (Zero Middleman)</span>
             </div>
             <Button
               type="button"
@@ -1394,119 +1434,238 @@ export function WhatsAppInboxWorkspace({
             </Button>
           </div>
 
-          <div className="space-y-3 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1 sm:col-span-2">
-                <label className="font-semibold text-foreground">Evolution API URL *</label>
-                <Input
-                  value={settings.evolution_api_url || ""}
-                  onChange={(e) => setSettings({ ...settings, evolution_api_url: e.target.value })}
-                  placeholder="http://evolution-api:8080 or https://evo.yourdomain.com"
-                  className="h-9 text-xs font-mono"
-                />
+          {/* 2-Option Provider Switcher */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            {[
+              {
+                id: "meta_direct",
+                title: "Direct Meta Cloud API (Official WABA)",
+                sub: "Official Graph API · Zero middleman · Free tier",
+              },
+              {
+                id: "evolution",
+                title: "Evolution API (Optional QR)",
+                sub: "Self-hosted phone link · No 24h/template limits",
+              },
+            ].map((p) => {
+              const selected = (settings.provider || "meta_direct") === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setSettings({ ...settings, provider: p.id as any })}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    selected
+                      ? "border-emerald-600 bg-emerald-500/10 ring-1 ring-emerald-500/30"
+                      : "border-border bg-background hover:bg-muted/40"
+                  }`}
+                >
+                  <div className="font-bold text-foreground">{p.title}</div>
+                  <div className="text-[10px] text-muted-foreground mt-0.5">{p.sub}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {(settings.provider || "meta_direct") === "meta_direct" ? (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">
+                    How to get these 4 values from Meta Business Suite (5 mins)
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setShowMetaGuide((v) => !v)}
+                    className="h-6 px-2 text-[11px] text-emerald-700 dark:text-emerald-300"
+                  >
+                    {showMetaGuide ? "Hide Guide" : "Show Steps"}
+                  </Button>
+                </div>
+                {showMetaGuide && (
+                  <ol className="list-decimal list-inside space-y-1 text-[11px] text-muted-foreground leading-relaxed">
+                    <li>
+                      Open <strong>developers.facebook.com</strong> → your App → <strong>WhatsApp → API Setup</strong> to copy your <strong>Phone Number ID</strong> and <strong>WhatsApp Business Account ID (WABA)</strong>.
+                    </li>
+                    <li>
+                      In <strong>Meta Business Settings → Users → System Users</strong>, create/select an Admin System User, assign your WhatsApp Account + App, and click <strong>Generate New Token</strong> with <code className="px-1 rounded bg-muted">whatsapp_business_messaging</code> &amp; <code className="px-1 rounded bg-muted">whatsapp_business_management</code>.
+                    </li>
+                    <li>
+                      Choose any secret word as your <strong>Webhook Verify Token</strong> below, save, then paste the <strong>Webhook Endpoint URL</strong> &amp; Verify Token in <strong>Meta Developers → WhatsApp → Configuration</strong> and subscribe to <code className="px-1 rounded bg-muted">messages</code>.
+                    </li>
+                  </ol>
+                )}
               </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Evolution API Key *</label>
-                <Input
-                  value={settings.evolution_api_key || ""}
-                  onChange={(e) => setSettings({ ...settings, evolution_api_key: e.target.value })}
-                  placeholder="AUTHENTICATION_API_KEY (default: dreamdesk_evo_secret_key)"
-                  className="h-9 text-xs font-mono"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="font-semibold text-foreground">Instance Name *</label>
-                <Input
-                  value={settings.evolution_instance || ""}
-                  onChange={(e) => setSettings({ ...settings, evolution_instance: e.target.value })}
-                  placeholder="dreamdesk"
-                  className="h-9 text-xs font-mono"
-                />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="font-semibold text-foreground">Meta Permanent Access Token *</label>
+                  <Input
+                    type="password"
+                    value={settings.meta_access_token || ""}
+                    onChange={(e) => setSettings({ ...settings, meta_access_token: e.target.value })}
+                    placeholder="EAA... (System User Permanent Token)"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Phone Number ID *</label>
+                  <Input
+                    value={settings.phone_number_id || ""}
+                    onChange={(e) => setSettings({ ...settings, phone_number_id: e.target.value })}
+                    placeholder="e.g. 914726425066695"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">WhatsApp Business Account ID (WABA) *</label>
+                  <Input
+                    value={settings.business_account_id || ""}
+                    onChange={(e) => setSettings({ ...settings, business_account_id: e.target.value })}
+                    placeholder="e.g. 1935684570732729"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Webhook Verify Token *</label>
+                  <Input
+                    value={settings.webhook_secret || ""}
+                    onChange={(e) => setSettings({ ...settings, webhook_secret: e.target.value })}
+                    placeholder="e.g. dreamdesk_verify_2026"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Display Phone Number</label>
+                  <Input
+                    value={settings.display_phone_number || ""}
+                    onChange={(e) => setSettings({ ...settings, display_phone_number: e.target.value })}
+                    placeholder="+91 98XXXXXXXX"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
               </div>
             </div>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1 sm:col-span-2">
+                  <label className="font-semibold text-foreground">Evolution API URL *</label>
+                  <Input
+                    value={settings.evolution_api_url || ""}
+                    onChange={(e) => setSettings({ ...settings, evolution_api_url: e.target.value })}
+                    placeholder="http://evolution-api:8080 or https://evo.yourdomain.com"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Evolution API Key *</label>
+                  <Input
+                    value={settings.evolution_api_key || ""}
+                    onChange={(e) => setSettings({ ...settings, evolution_api_key: e.target.value })}
+                    placeholder="AUTHENTICATION_API_KEY (default: dreamdesk_evo_secret_key)"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="font-semibold text-foreground">Instance Name *</label>
+                  <Input
+                    value={settings.evolution_instance || ""}
+                    onChange={(e) => setSettings({ ...settings, evolution_instance: e.target.value })}
+                    placeholder="dreamdesk"
+                    className="h-9 text-xs font-mono"
+                  />
+                </div>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                type="button"
-                size="sm"
-                disabled={loadingQr}
-                onClick={handleConnectEvolutionQr}
-                className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
-              >
-                {loadingQr ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
-                <span>Connect &amp; Show QR</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={async () => {
-                  try {
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={loadingQr}
+                  onClick={handleConnectEvolutionQr}
+                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                >
+                  {loadingQr ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
+                  <span>Connect &amp; Show QR</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    try {
+                      const res = await fetch("/api/whatsapp/evolution", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "register_webhook",
+                          webhook_url: webhookUrl,
+                          evolution_api_url: settings.evolution_api_url,
+                          evolution_api_key: settings.evolution_api_key,
+                          evolution_instance: settings.evolution_instance,
+                        }),
+                      });
+                      const data = await res.json();
+                      if (!res.ok) throw new Error(data.error || "Webhook failed");
+                      onShowToast?.(data.message || "Evolution webhook set!", "success");
+                    } catch (err: any) {
+                      onShowToast?.(err?.message || "Failed to set webhook", "error");
+                    }
+                  }}
+                  className="h-8 text-xs cursor-pointer"
+                >
+                  Register Webhook
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={async () => {
                     const res = await fetch("/api/whatsapp/evolution", {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        action: "register_webhook",
-                        webhook_url: webhookUrl,
-                        evolution_api_url: settings.evolution_api_url,
-                        evolution_api_key: settings.evolution_api_key,
-                        evolution_instance: settings.evolution_instance,
-                      }),
+                      body: JSON.stringify({ action: "logout" }),
                     });
-                    const data = await res.json();
-                    if (!res.ok) throw new Error(data.error || "Webhook failed");
-                    onShowToast?.(data.message || "Evolution webhook set!", "success");
-                  } catch (err: any) {
-                    onShowToast?.(err?.message || "Failed to set webhook", "error");
-                  }
-                }}
-                className="h-8 text-xs cursor-pointer"
-              >
-                Register Webhook
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={async () => {
-                  const res = await fetch("/api/whatsapp/evolution", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ action: "logout" }),
-                  });
-                  const d = await res.json();
-                  setEvoQrBase64(null);
-                  setEvoState("close");
-                  onShowToast?.(d.message || "Disconnected", res.ok ? "success" : "error");
-                }}
-                className="h-8 text-xs text-rose-600 cursor-pointer"
-              >
-                Disconnect Session
-              </Button>
-              {evoState && (
-                <Badge variant="outline" className="text-[10px] font-mono">
-                  State: {evoState}
-                </Badge>
+                    const d = await res.json();
+                    setEvoQrBase64(null);
+                    setEvoState("close");
+                    onShowToast?.(d.message || "Disconnected", res.ok ? "success" : "error");
+                  }}
+                  className="h-8 text-xs text-rose-600 cursor-pointer"
+                >
+                  Disconnect Session
+                </Button>
+                {evoState && (
+                  <Badge variant="outline" className="text-[10px] font-mono">
+                    State: {evoState}
+                  </Badge>
+                )}
+              </div>
+
+              {evoQrBase64 && (
+                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col items-center gap-2">
+                  <div className="text-xs font-semibold text-foreground">
+                    Scan with WhatsApp → Settings → Linked Devices
+                  </div>
+                  <img
+                    src={evoQrBase64.startsWith("data:") ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
+                    alt="WhatsApp QR Code"
+                    className="w-52 h-52 rounded-xl bg-white p-2 border border-border"
+                  />
+                </div>
               )}
             </div>
-
-            {evoQrBase64 && (
-              <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col items-center gap-2">
-                <div className="text-xs font-semibold text-foreground">
-                  Scan with WhatsApp → Settings → Linked Devices
-                </div>
-                <img
-                  src={evoQrBase64.startsWith("data:") ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
-                  alt="WhatsApp QR Code"
-                  className="w-52 h-52 rounded-xl bg-white p-2 border border-border"
-                />
-              </div>
-            )}
-          </div>
+          )}
 
           <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-1.5 text-xs">
             <div className="font-semibold text-foreground">
-              Webhook Endpoint URL (Auto-registered via Register Webhook above)
+              Webhook Endpoint URL{" "}
+              {settings.provider === "evolution"
+                ? "(Auto-registered via Register Webhook above)"
+                : "(Paste in Meta Developers → WhatsApp → Configuration)"}
             </div>
             <div className="flex items-center gap-2">
               <code className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 font-mono text-[11px] truncate">
