@@ -21,7 +21,7 @@ services:
       - crm-data:/app/data
 
   evolution-api:
-    image: atendai/evolution-api:v2.2.3
+    image: evoapicloud/evolution-api:v2.3.7
     container_name: dreamdesk-evolution-api
     restart: unless-stopped
     ports:
@@ -32,6 +32,7 @@ services:
       - DEL_INSTANCE=false
       - CONFIG_SESSION_PHONE_CLIENT=DreamDesk CRM
       - CONFIG_SESSION_PHONE_NAME=Chrome
+      - CONFIG_SESSION_PHONE_VERSION=${EVOLUTION_PHONE_VERSION:-2.3000.1025110696}
       - DATABASE_ENABLED=true
       - DATABASE_PROVIDER=postgresql
       - DATABASE_CONNECTION_URI=postgresql://evolution:${EVOLUTION_DB_PASS:-evolution_pass}@evolution-postgres:5432/evolution_db?schema=public
