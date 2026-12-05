@@ -83,3 +83,68 @@ export async function DELETE(request: NextRequest) {
   db.prepare("DELETE FROM outbound_webhooks WHERE id = ?").run(id);
   return NextResponse.json({ success: true });
 }
+
+export async function PATCH(request: NextRequest) {
+  const { session, errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
+  if (session.user.role !== "admin") {
+    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const id = String(body.id || "").trim();
+  if (!id) {
+    return NextResponse.json({ error: "Field 'id' is required" }, { status: 400 });
+  }
+
+  const db = getDatabase();
+  const hook = db
+    .prepare("SELECT id, name, url, secret FROM outbound_webhooks WHERE id = ?")
+    .get(id) as { id: string; name: string; url: string; secret?: string | null } | undefined;
+
+  if (!hook) {
+    return NextResponse.json({ error: "Webhook not found" }, { status: 404 });
+  }
+
+  const payloadStr = JSON.stringify({
+    event: "webhook.test",
+    timestamp: new Date().toISOString(),
+    data: {
+      webhook_id: hook.id,
+      webhook_name: hook.name,
+      triggered_by: session.user.name,
+      message: "Test ping from DreamDesk CRM",
+    },
+  });
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    "X-DreamDesk-Event": "webhook.test",
+  };
+  if (hook.secret) {
+    const sig = crypto.createHmac("sha256", hook.secret).update(payloadStr).digest("hex");
+    headers["X-DreamDesk-Signature"] = `sha256=${sig}`;
+  }
+
+  let status = 0;
+  try {
+    const res = await fetch(hook.url, {
+      method: "POST",
+      headers,
+      body: payloadStr,
+      signal: AbortSignal.timeout(8000),
+    });
+    status = res.status;
+  } catch {
+    status = 0;
+  }
+
+  db.prepare("UPDATE outbound_webhooks SET last_status = ?, last_triggered_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+    status,
+    hook.id
+  );
+
+  return NextResponse.json({ success: status >= 200 && status < 300, status });
+}

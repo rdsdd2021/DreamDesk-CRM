@@ -279,7 +279,7 @@ export function AppSidebar({
                 className="flex-1 h-7 px-2 text-[11px] gap-1 justify-center bg-card"
               >
                 <KeyRound className="w-3 h-3 text-primary" />
-                <span>API Keys</span>
+                <span>API &amp; Hooks</span>
               </Button>
             )}
             <a
