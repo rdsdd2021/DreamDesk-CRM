@@ -3,6 +3,7 @@ import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
 import { DispositionSopService } from "@/lib/services/dispositionSopService";
 import { CallSyncService } from "@/lib/services/callSyncService";
+import { WebhookService } from "@/lib/services/webhookService";
 import { getDatabase } from "@/lib/db/database";
 
 export async function POST(
@@ -122,6 +123,16 @@ export async function POST(
       dispositionId: disposition_id || null,
       subDispositionId: sub_disposition_id || null,
       actor: session.user,
+    });
+
+    WebhookService.dispatch("disposition.logged", {
+      lead_id: leadId,
+      disposition_id: disposition_id || null,
+      sub_disposition_id: sub_disposition_id || null,
+      call_outcome: call_outcome || null,
+      call_log_id: resolvedCallLogId,
+      status: updatedLead?.status,
+      actor: session.user.name,
     });
 
     return NextResponse.json({

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { getDatabase, getDefaultCountryCode } from "@/lib/db/database";
 import { PushNotificationService } from "@/lib/services/pushNotificationService";
 import { SyncService } from "@/lib/services/syncService";
+import { WebhookService } from "@/lib/services/webhookService";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { User } from "@/types/crm";
 
@@ -454,6 +455,18 @@ export class CallSyncService {
       callerDisplayName,
       params.callTimestampIso
     );
+
+    WebhookService.dispatch("call.synced", {
+      lead_id: params.leadId,
+      call_log_id: params.callLogId ?? null,
+      call_type: params.callType,
+      duration_sec: params.durationSec,
+      contact_number: params.contactNumber,
+      matched_label: params.matchedLabel,
+      caller_name: callerDisplayName,
+      cross_caller: isCrossCaller,
+      call_timestamp: params.callTimestampIso,
+    });
 
     if (isCrossCaller && leadRow) {
       this.notifyCrossCallerCall({

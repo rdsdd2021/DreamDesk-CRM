@@ -472,6 +472,21 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
   `);
 
+  // 11b-3. Outbound Webhooks
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS outbound_webhooks (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      secret TEXT,
+      events TEXT NOT NULL DEFAULT '[]',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      last_status INTEGER,
+      last_triggered_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
   // 11c. Broadcast Notifications & Recipient Audit Log
   db.exec(`
     CREATE TABLE IF NOT EXISTS broadcasts (

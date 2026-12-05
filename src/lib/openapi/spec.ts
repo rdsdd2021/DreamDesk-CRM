@@ -130,6 +130,78 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
         totalCount: 1,
       },
     },
+    post: {
+      tag: "Leads",
+      summary: "Create a single lead (with E.164 phone normalization & duplicate check)",
+      requestBody: jsonBody(
+        {
+          name: { type: "string", example: "Aarav Sharma" },
+          phone: { type: "string", example: "+919876543210" },
+          email: { type: "string", format: "email" },
+          whatsapp_phone: { type: "string" },
+          campaign_id: { type: "string" },
+          assigned_to: { type: "string" },
+          status: { type: "string", default: "New" },
+          tags: { type: "array", items: { type: "string" } },
+          attributes: { type: "object", additionalProperties: true },
+          alternate_contacts: { type: "array", items: { type: "object", additionalProperties: true } },
+          allow_duplicate: { type: "boolean", default: false },
+        },
+        ["name", "phone"]
+      ),
+      responseExample: {
+        success: true,
+        lead: { id: 10, lead_code: "LD-000010", name: "Aarav Sharma", phone: "+91 9876543210", status: "New" },
+      },
+    },
+  },
+  "/api/leads/by-phone": {
+    get: {
+      tag: "Leads",
+      summary: "Get full Lead 360° bundle from ANY linked phone number (Primary, WhatsApp, Alternate, or attribute)",
+      parameters: [
+        q("phone", "string", true, { example: "9820112345" }),
+        q("unmask", "boolean", false, { default: false }),
+      ],
+      responseExample: {
+        success: true,
+        matched_label: "Primary",
+        lead: { id: 4, lead_code: "LD-000001", name: "Rohan Deshmukh", phone: "+91 9820112345" },
+        activities: [],
+        calls: [],
+        tasks: [],
+        whatsapp: { conversations: [], recent_messages: [] },
+        other_matches: [],
+      },
+    },
+  },
+  "/api/leads/upsert": {
+    post: {
+      tag: "Leads",
+      summary: "Create or merge-update a lead by phone number (ideal for web forms, Meta Ads, n8n)",
+      requestBody: jsonBody(
+        {
+          name: { type: "string", example: "Aarav Sharma" },
+          phone: { type: "string", example: "+919876543210" },
+          email: { type: "string" },
+          whatsapp_phone: { type: "string" },
+          campaign_id: { type: "string" },
+          assigned_to: { type: "string" },
+          status: { type: "string" },
+          tags: { type: "array", items: { type: "string" } },
+          attributes: { type: "object", additionalProperties: true },
+          force_overwrite_status: { type: "boolean", default: false },
+          force_reassign: { type: "boolean", default: false },
+        },
+        ["phone"]
+      ),
+      responseExample: {
+        success: true,
+        action: "updated",
+        matched_label: "Primary",
+        lead: { id: 4, lead_code: "LD-000001", name: "Rohan Deshmukh" },
+      },
+    },
   },
   "/api/leads/{id}": {
     get: {
@@ -155,6 +227,67 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
           status: "New",
         },
       },
+    },
+    delete: {
+      tag: "Leads",
+      summary: "Delete a lead by numeric ID or lead_code (Admin / canDeleteLeads)",
+      parameters: [
+        {
+          name: "id",
+          in: "path",
+          required: true,
+          example: "LD-000001",
+          schema: { type: "string" },
+        },
+      ],
+      responseExample: { success: true, deleted_id: 4 },
+    },
+  },
+  "/api/leads/{id}/full": {
+    get: {
+      tag: "Lead Actions & Timeline",
+      summary: "Get Lead 360° bundle (profile, timeline, calls, tasks, WhatsApp history) by ID or lead_code",
+      parameters: [
+        {
+          name: "id",
+          in: "path",
+          required: true,
+          example: "LD-000001",
+          schema: { type: "string" },
+        },
+        q("unmask", "boolean", false, { default: false }),
+      ],
+      responseExample: {
+        success: true,
+        lead: { id: 4, lead_code: "LD-000001", name: "Rohan Deshmukh" },
+        activities: [],
+        calls: [],
+        tasks: [],
+        whatsapp: { conversations: [], recent_messages: [] },
+      },
+    },
+  },
+  "/api/leads/{id}/notes": {
+    post: {
+      tag: "Lead Actions & Timeline",
+      summary: "Shortcut to add a quick note to a lead timeline (by ID or lead_code)",
+      parameters: [
+        {
+          name: "id",
+          in: "path",
+          required: true,
+          example: "LD-000001",
+          schema: { type: "string" },
+        },
+      ],
+      requestBody: jsonBody(
+        {
+          note: { type: "string", example: "Student confirmed campus visit for Monday 11 AM." },
+          title: { type: "string", example: "Campus Visit Note" },
+        },
+        ["note"]
+      ),
+      responseExample: { success: true, lead_id: 4 },
     },
   },
   "/api/leads/import": {
@@ -1230,6 +1363,40 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
         timezone: { type: "string" },
         guide_dismissed: { type: "boolean" },
       }),
+    },
+  },
+  "/api/webhooks": {
+    get: {
+      tag: "Analytics, Users & System",
+      summary: "List outbound webhook subscriptions (Admin)",
+      responseExample: { webhooks: [] },
+    },
+    post: {
+      tag: "Analytics, Users & System",
+      summary: "Register an outbound webhook URL for CRM events (Admin)",
+      requestBody: jsonBody(
+        {
+          name: { type: "string", example: "n8n Event Listener" },
+          url: { type: "string", format: "uri", example: "https://n8n.example.com/webhook/dreamdesk" },
+          events: {
+            type: "array",
+            items: { type: "string" },
+            example: ["lead.created", "disposition.logged", "call.synced"],
+          },
+          secret: { type: "string", description: "Optional HMAC-SHA256 signing secret" },
+        },
+        ["name", "url"]
+      ),
+      responseExample: {
+        success: true,
+        webhook: { id: "wh_abc123", name: "n8n Event Listener", url: "https://n8n.example.com/webhook/dreamdesk", events: ["*"] },
+      },
+    },
+    delete: {
+      tag: "Analytics, Users & System",
+      summary: "Delete an outbound webhook subscription (Admin)",
+      parameters: [q("id", "string", true)],
+      responseExample: { success: true },
     },
   },
 };

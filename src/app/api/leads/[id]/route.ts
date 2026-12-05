@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
-import { getDatabase } from "@/lib/db/database";
 
 export const dynamic = "force-dynamic";
 
@@ -16,18 +15,9 @@ export async function GET(
     }
 
     const { id } = await params;
-    const rawId = decodeURIComponent(String(id || "")).trim();
-    let leadId = Number(rawId);
-
-    if (!leadId || isNaN(leadId)) {
-      const db = getDatabase();
-      const row = db
-        .prepare("SELECT id FROM leads WHERE UPPER(lead_code) = UPPER(?) LIMIT 1")
-        .get(rawId) as { id: number } | undefined;
-      if (!row) {
-        return NextResponse.json({ error: "Invalid lead ID or lead_code not found" }, { status: 400 });
-      }
-      leadId = row.id;
+    const leadId = LeadsService.resolveLeadId(id);
+    if (!leadId) {
+      return NextResponse.json({ error: "Invalid lead ID or lead_code not found" }, { status: 400 });
     }
 
     const currentUser = session.user;
@@ -51,6 +41,37 @@ export async function GET(
     console.error("GET /api/leads/[id] error:", err);
     return NextResponse.json(
       { error: err.message || "Failed to retrieve lead details" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { session, errorResponse } = AuthService.requireAuth(request, "canDeleteLeads");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+    }
+
+    const { id } = await params;
+    const leadId = LeadsService.resolveLeadId(id);
+    if (!leadId) {
+      return NextResponse.json({ error: "Invalid lead ID or lead_code not found" }, { status: 400 });
+    }
+
+    const deleted = LeadsService.deleteLeadById(leadId);
+    if (!deleted) {
+      return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, deleted_id: leadId });
+  } catch (err: any) {
+    console.error("DELETE /api/leads/[id] error:", err);
+    return NextResponse.json(
+      { error: err.message || "Failed to delete lead" },
       { status: 500 }
     );
   }

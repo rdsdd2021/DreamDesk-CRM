@@ -110,3 +110,45 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export async function POST(request: NextRequest) {
+  const { session, errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
+
+  try {
+    const body = await request.json();
+    if (!body?.name || !body?.phone) {
+      return NextResponse.json({ error: "Fields 'name' and 'phone' are required" }, { status: 400 });
+    }
+
+    const lead = LeadsService.createSingleLead(
+      {
+        name: body.name,
+        phone: body.phone,
+        email: body.email,
+        whatsapp_phone: body.whatsapp_phone,
+        campaign_id: body.campaign_id,
+        assigned_to: body.assigned_to,
+        status: body.status,
+        tags: body.tags,
+        attributes: body.attributes,
+        alternate_contacts: body.alternate_contacts,
+        allow_duplicate: Boolean(body.allow_duplicate),
+      },
+      session.user
+    );
+
+    return NextResponse.json({ success: true, lead }, { status: 201 });
+  } catch (err: any) {
+    const status = err?.status === 409 ? 409 : 400;
+    return NextResponse.json(
+      {
+        error: err?.message || "Failed to create lead",
+        ...(err?.existingLead ? { existing_lead: err.existingLead } : {}),
+      },
+      { status }
+    );
+  }
+}

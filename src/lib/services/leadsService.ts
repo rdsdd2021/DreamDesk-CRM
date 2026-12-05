@@ -1,5 +1,6 @@
 import { getDatabase, withDbRetry, logServerError, getDefaultCountryCode } from "@/lib/db/database";
 import { CallSyncService } from "@/lib/services/callSyncService";
+import { WebhookService } from "@/lib/services/webhookService";
 import {
   Lead,
   LeadAlternateContact,
@@ -5173,6 +5174,372 @@ export class LeadsService {
       dailyCallingTrend,
       sampleLeads,
     };
+  }
+
+  /**
+   * Resolves either a numeric lead ID or a lead_code (e.g. "LD-265380") to numeric lead.id.
+   */
+  static resolveLeadId(identifier: string | number): number | null {
+    const raw = decodeURIComponent(String(identifier || "")).trim();
+    if (!raw) return null;
+    const asNum = Number(raw);
+    if (Number.isInteger(asNum) && asNum > 0) return asNum;
+
+    const db = getDatabase();
+    const row = db
+      .prepare("SELECT id FROM leads WHERE UPPER(lead_code) = UPPER(?) LIMIT 1")
+      .get(raw) as { id: number } | undefined;
+    return row?.id ?? null;
+  }
+
+  /**
+   * Finds all leads matching any linked phone number (Primary, WhatsApp, Alternate Contacts, or dynamic attributes).
+   */
+  static resolveLeadsByPhone(rawPhone: string, userScope?: UserScope | null) {
+    const db = getDatabase();
+    const defaultCc = getDefaultCountryCode();
+    const norm = normalizeAndValidatePhone(String(rawPhone || ""), defaultCc);
+    const digits = norm.valid ? norm.digits : String(rawPhone || "").replace(/[^0-9]/g, "");
+    const last10 = norm.valid ? norm.local10 : digits.slice(-10);
+    if (last10.length < 7) return [];
+
+    const scopeClause =
+      userScope && !userScope.canViewAllLeads
+        ? "WHERE assigned_to = ?"
+        : "";
+    const scopeParams = userScope && !userScope.canViewAllLeads ? [userScope.userId] : [];
+
+    const rows = db
+      .prepare(
+        `SELECT id, lead_code, name, phone, phone_digits, whatsapp_phone, alternate_contacts, raw_attributes, updated_at
+         FROM leads ${scopeClause}
+         ORDER BY updated_at DESC, id DESC`
+      )
+      .all(...scopeParams) as any[];
+
+    const matches: Array<{
+      id: number;
+      lead_code: string;
+      name: string;
+      matched_label: string;
+      priority: number;
+    }> = [];
+
+    const matchesDigits = (val?: string | null): boolean => {
+      if (!val) return false;
+      const d = String(val).replace(/[^0-9]/g, "");
+      if (d.length < 7) return false;
+      return d === digits || d.slice(-10) === last10;
+    };
+
+    for (const r of rows) {
+      if (matchesDigits(r.phone_digits) || matchesDigits(r.phone)) {
+        matches.push({ id: r.id, lead_code: r.lead_code, name: r.name, matched_label: "Primary", priority: 1 });
+        continue;
+      }
+      if (matchesDigits(r.whatsapp_phone)) {
+        matches.push({ id: r.id, lead_code: r.lead_code, name: r.name, matched_label: "WhatsApp", priority: 2 });
+        continue;
+      }
+
+      let foundLabel: string | null = null;
+      if (r.alternate_contacts) {
+        try {
+          const alts = JSON.parse(r.alternate_contacts);
+          if (Array.isArray(alts)) {
+            for (const c of alts) {
+              if (matchesDigits(c?.phone)) {
+                foundLabel = String(c?.label || "Alternate");
+                break;
+              }
+            }
+          }
+        } catch {}
+      }
+      if (foundLabel) {
+        matches.push({ id: r.id, lead_code: r.lead_code, name: r.name, matched_label: foundLabel, priority: 3 });
+        continue;
+      }
+
+      if (r.raw_attributes) {
+        try {
+          const attrs = JSON.parse(r.raw_attributes);
+          if (attrs && typeof attrs === "object") {
+            for (const [k, v] of Object.entries(attrs)) {
+              if (/phone|mobile|contact|whatsapp|tel|father|mother|guardian|cell|number/i.test(k) && typeof v === "string") {
+                if (matchesDigits(v)) {
+                  foundLabel = k;
+                  break;
+                }
+              }
+            }
+          }
+        } catch {}
+      }
+      if (foundLabel) {
+        matches.push({ id: r.id, lead_code: r.lead_code, name: r.name, matched_label: foundLabel, priority: 4 });
+      }
+    }
+
+    matches.sort((a, b) => a.priority - b.priority);
+    return matches;
+  }
+
+  /**
+   * Returns a complete 360° bundle for a lead: profile, timeline activities, CallSync calls, tasks, and WhatsApp history.
+   */
+  static getLeadFullBundle(leadId: number, userScope?: UserScope | null, unmask = false) {
+    const lead = this.getLeadById(leadId, userScope, unmask);
+    if (!lead) return null;
+
+    const db = getDatabase();
+    const activities = this.getLeadActivities(leadId);
+    const calls = db
+      .prepare(
+        `SELECT l.id, l.call_type, l.duration_sec, l.ring_sec, l.contact_number, l.matched_label,
+                l.caller_name, l.user_id, l.recording_url, l.note, l.call_timestamp, l.call_time_ist
+         FROM callsync_logs l
+         WHERE l.lead_id = ?
+         ORDER BY l.call_timestamp DESC
+         LIMIT 50`
+      )
+      .all(leadId);
+
+    let tasks: any[] = [];
+    try {
+      tasks = db
+        .prepare("SELECT * FROM lead_tasks WHERE lead_id = ? ORDER BY created_at DESC LIMIT 25")
+        .all(leadId);
+    } catch {
+      try {
+        tasks = db
+          .prepare("SELECT * FROM tasks WHERE lead_id = ? ORDER BY created_at DESC LIMIT 25")
+          .all(leadId);
+      } catch {
+        tasks = [];
+      }
+    }
+
+    let conversations: any[] = [];
+    let recentMessages: any[] = [];
+    try {
+      conversations = db
+        .prepare("SELECT * FROM whatsapp_conversations WHERE lead_id = ? ORDER BY last_message_at DESC")
+        .all(leadId);
+      if (conversations.length > 0) {
+        const convIds = conversations.map((c) => c.id);
+        const placeholders = convIds.map(() => "?").join(",");
+        recentMessages = db
+          .prepare(
+            `SELECT * FROM whatsapp_messages WHERE conversation_id IN (${placeholders})
+             ORDER BY created_at DESC LIMIT 30`
+          )
+          .all(...convIds);
+      }
+    } catch {
+      conversations = [];
+      recentMessages = [];
+    }
+
+    return {
+      lead,
+      activities,
+      calls,
+      tasks,
+      whatsapp: {
+        conversations,
+        recent_messages: recentMessages,
+      },
+    };
+  }
+
+  static createSingleLead(
+    input: {
+      name: string;
+      phone: string;
+      email?: string | null;
+      whatsapp_phone?: string | null;
+      campaign_id?: string | null;
+      assigned_to?: string | null;
+      status?: string;
+      tags?: string[];
+      attributes?: Record<string, any>;
+      alternate_contacts?: LeadAlternateContact[];
+      allow_duplicate?: boolean;
+    },
+    currentUser?: User | null
+  ) {
+    const db = getDatabase();
+    const defaultCc = getDefaultCountryCode();
+    const norm = normalizeAndValidatePhone(String(input.phone || ""), defaultCc);
+    if (!norm.valid) {
+      throw new Error(norm.error || "Invalid phone number");
+    }
+
+    if (!input.allow_duplicate) {
+      const existing = this.resolveLeadsByPhone(norm.e164);
+      if (existing.length > 0) {
+        const err: any = new Error(`Lead already exists with this phone (${existing[0].lead_code})`);
+        err.status = 409;
+        err.existingLead = existing[0];
+        throw err;
+      }
+    }
+
+    const maxId = (db.prepare("SELECT MAX(id) as maxId FROM leads").get() as any)?.maxId || 0;
+    const leadCode = `LD-${String(maxId + 1).padStart(6, "0")}`;
+    const waNorm = input.whatsapp_phone ? normalizeAndValidatePhone(String(input.whatsapp_phone), defaultCc) : null;
+    const whatsappPhone = waNorm?.valid ? waNorm.e164 : input.whatsapp_phone || null;
+
+    const res = db
+      .prepare(
+        `INSERT INTO leads (
+          lead_code, name, phone, phone_digits, email, whatsapp_phone,
+          campaign_id, assigned_to, status, tags, raw_attributes, alternate_contacts
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        leadCode,
+        String(input.name || "").trim(),
+        norm.e164,
+        norm.digits,
+        input.email || null,
+        whatsappPhone,
+        input.campaign_id || null,
+        input.assigned_to || null,
+        input.status || "New",
+        JSON.stringify(Array.isArray(input.tags) ? input.tags : []),
+        JSON.stringify(input.attributes && typeof input.attributes === "object" ? input.attributes : {}),
+        JSON.stringify(Array.isArray(input.alternate_contacts) ? input.alternate_contacts : [])
+      );
+
+    const leadId = Number(res.lastInsertRowid);
+    this.logLeadActivity({
+      lead_id: leadId,
+      activity_type: "created",
+      title: "Lead Created via API",
+      description: `Lead ${leadCode} created (${norm.e164})`,
+      performed_by_id: currentUser?.id || null,
+      performed_by_name: currentUser?.name || "API",
+      performed_by_role: currentUser?.role || "admin",
+    });
+
+    const created = this.getLeadById(leadId);
+    WebhookService.dispatch("lead.created", { lead: created });
+    return created;
+  }
+
+  static upsertLeadByPhone(
+    input: {
+      name?: string;
+      phone: string;
+      email?: string | null;
+      whatsapp_phone?: string | null;
+      campaign_id?: string | null;
+      assigned_to?: string | null;
+      status?: string;
+      tags?: string[];
+      attributes?: Record<string, any>;
+      force_overwrite_status?: boolean;
+      force_reassign?: boolean;
+    },
+    currentUser?: User | null
+  ) {
+    const db = getDatabase();
+    const defaultCc = getDefaultCountryCode();
+    const norm = normalizeAndValidatePhone(String(input.phone || ""), defaultCc);
+    if (!norm.valid) {
+      throw new Error(norm.error || "Invalid phone number");
+    }
+
+    const existingMatches = this.resolveLeadsByPhone(norm.e164);
+    if (existingMatches.length === 0) {
+      const lead = this.createSingleLead(
+        {
+          name: input.name || `Lead (${norm.local10.slice(-4)})`,
+          phone: norm.e164,
+          email: input.email,
+          whatsapp_phone: input.whatsapp_phone,
+          campaign_id: input.campaign_id,
+          assigned_to: input.assigned_to,
+          status: input.status,
+          tags: input.tags,
+          attributes: input.attributes,
+          allow_duplicate: true,
+        },
+        currentUser
+      );
+      return { action: "created" as const, lead };
+    }
+
+    const targetId = existingMatches[0].id;
+    const current = db.prepare("SELECT * FROM leads WHERE id = ?").get(targetId) as any;
+
+    let mergedAttrs: Record<string, any> = {};
+    try {
+      mergedAttrs = current.raw_attributes ? JSON.parse(current.raw_attributes) : {};
+    } catch {}
+    if (input.attributes && typeof input.attributes === "object") {
+      for (const [k, v] of Object.entries(input.attributes)) {
+        if (v !== undefined && v !== null && v !== "") mergedAttrs[k] = v;
+      }
+    }
+
+    let mergedTags: string[] = [];
+    try {
+      mergedTags = current.tags ? JSON.parse(current.tags) : [];
+    } catch {}
+    if (Array.isArray(input.tags)) {
+      mergedTags = Array.from(new Set([...mergedTags, ...input.tags.filter(Boolean)]));
+    }
+
+    const waNorm = input.whatsapp_phone ? normalizeAndValidatePhone(String(input.whatsapp_phone), defaultCc) : null;
+    const nextWhatsapp = waNorm?.valid ? waNorm.e164 : input.whatsapp_phone || current.whatsapp_phone;
+    const nextName = input.name && input.name.trim() ? input.name.trim() : current.name;
+    const nextEmail = input.email || current.email;
+    const nextCampaign = input.campaign_id || current.campaign_id;
+    const nextAssignedTo = input.force_reassign && input.assigned_to ? input.assigned_to : current.assigned_to;
+    const nextStatus = input.force_overwrite_status && input.status ? input.status : current.status;
+
+    db.prepare(
+      `UPDATE leads
+       SET name = ?, email = ?, whatsapp_phone = ?, campaign_id = ?, assigned_to = ?, status = ?,
+           tags = ?, raw_attributes = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ?`
+    ).run(
+      nextName,
+      nextEmail,
+      nextWhatsapp,
+      nextCampaign,
+      nextAssignedTo,
+      nextStatus,
+      JSON.stringify(mergedTags),
+      JSON.stringify(mergedAttrs),
+      targetId
+    );
+
+    this.logLeadActivity({
+      lead_id: targetId,
+      activity_type: "field_update",
+      title: "Lead Updated via Upsert API",
+      description: `Merged incoming API fields (${existingMatches[0].matched_label} match)`,
+      performed_by_id: currentUser?.id || null,
+      performed_by_name: currentUser?.name || "API",
+      performed_by_role: currentUser?.role || "admin",
+    });
+
+    const updated = this.getLeadById(targetId);
+    WebhookService.dispatch("lead.updated", { lead: updated, matched_label: existingMatches[0].matched_label });
+    return { action: "updated" as const, matched_label: existingMatches[0].matched_label, lead: updated };
+  }
+
+  static deleteLeadById(leadId: number) {
+    const db = getDatabase();
+    const existing = db.prepare("SELECT id, lead_code, name FROM leads WHERE id = ?").get(leadId) as any;
+    if (!existing) return false;
+    db.prepare("DELETE FROM leads WHERE id = ?").run(leadId);
+    WebhookService.dispatch("lead.deleted", { id: existing.id, lead_code: existing.lead_code, name: existing.name });
+    return true;
   }
 }
 
