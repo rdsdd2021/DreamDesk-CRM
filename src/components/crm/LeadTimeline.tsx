@@ -45,6 +45,8 @@ type SessionEntry =
       key: string;
       callAct: LeadActivity;
       dispAct?: LeadActivity;
+      stageAct?: LeadActivity;
+      callbackAct?: LeadActivity;
       timestamp: string;
     }
   | {
@@ -101,32 +103,87 @@ function isSystemNoise(act: LeadActivity): boolean {
 function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
   const usedIds = new Set<number>();
   const entries: SessionEntry[] = [];
-  const windowMs = 15 * 60 * 1000;
+  const windowMs = 2 * 60 * 60 * 1000; // ±2 hours fallback
+  const foldMs = 10 * 1000; // ±10 seconds for stage_change & callback_scheduled
 
   for (let i = 0; i < items.length; i++) {
     const act = items[i];
     if (usedIds.has(act.id)) continue;
 
-    // Pair a CallSync call with its nearest Disposition within ±15m
+    // Pair a CallSync call with its Disposition (by call_log_id first, else ±2h fallback)
     if (act.activity_type === "call") {
+      const cMeta = parseMeta(act.metadata);
+      const callLogId = cMeta?.call_log_id ? Number(cMeta.call_log_id) : null;
       const actMs = new Date(act.created_at).getTime();
+
       let matchedDisp: LeadActivity | undefined;
-      for (let j = 0; j < items.length; j++) {
-        const cand = items[j];
-        if (usedIds.has(cand.id) || cand.activity_type !== "disposition") continue;
-        const candMs = new Date(cand.created_at).getTime();
-        if (!Number.isNaN(actMs) && !Number.isNaN(candMs) && Math.abs(candMs - actMs) <= windowMs) {
-          matchedDisp = cand;
-          usedIds.add(cand.id);
-          break;
+
+      // 1. Exact call_log_id match
+      if (callLogId) {
+        for (let j = 0; j < items.length; j++) {
+          const cand = items[j];
+          if (usedIds.has(cand.id) || cand.activity_type !== "disposition") continue;
+          const dMeta = parseMeta(cand.metadata);
+          if (dMeta?.call_log_id && Number(dMeta.call_log_id) === callLogId) {
+            matchedDisp = cand;
+            break;
+          }
         }
       }
+
+      // 2. Fallback: nearest unlinked disposition within ±2h
+      if (!matchedDisp && !Number.isNaN(actMs)) {
+        let bestDiff = Infinity;
+        for (let j = 0; j < items.length; j++) {
+          const cand = items[j];
+          if (usedIds.has(cand.id) || cand.activity_type !== "disposition") continue;
+          const dMeta = parseMeta(cand.metadata);
+          if (dMeta?.call_log_id && callLogId && Number(dMeta.call_log_id) !== callLogId) continue;
+          if (dMeta?.call_log_id && !callLogId) continue;
+          const candMs = new Date(cand.created_at).getTime();
+          if (Number.isNaN(candMs)) continue;
+          const diff = Math.abs(candMs - actMs);
+          if (diff <= windowMs && diff < bestDiff) {
+            bestDiff = diff;
+            matchedDisp = cand;
+          }
+        }
+      }
+
+      let stageAct: LeadActivity | undefined;
+      let callbackAct: LeadActivity | undefined;
+
+      if (matchedDisp) {
+        usedIds.add(matchedDisp.id);
+        const dispMs = new Date(matchedDisp.created_at).getTime();
+        if (!Number.isNaN(dispMs)) {
+          for (let j = 0; j < items.length; j++) {
+            const cand = items[j];
+            if (usedIds.has(cand.id)) continue;
+            if (cand.activity_type !== "stage_change" && cand.activity_type !== "callback_scheduled") {
+              continue;
+            }
+            const candMs = new Date(cand.created_at).getTime();
+            if (Number.isNaN(candMs) || Math.abs(candMs - dispMs) > foldMs) continue;
+            if (cand.activity_type === "stage_change" && !stageAct) {
+              stageAct = cand;
+              usedIds.add(cand.id);
+            } else if (cand.activity_type === "callback_scheduled" && !callbackAct) {
+              callbackAct = cand;
+              usedIds.add(cand.id);
+            }
+          }
+        }
+      }
+
       usedIds.add(act.id);
       entries.push({
         kind: "call_session",
         key: `cs_${act.id}`,
         callAct: act,
         dispAct: matchedDisp,
+        stageAct,
+        callbackAct,
         timestamp: act.created_at,
       });
       continue;
@@ -399,7 +456,7 @@ export function LeadTimeline({
               <div className="relative pl-4 border-l-2 border-border/70 space-y-2">
                 {entries.map((entry) => {
                   if (entry.kind === "call_session") {
-                    const { callAct, dispAct } = entry;
+                    const { callAct, dispAct, stageAct, callbackAct } = entry;
                     const cMeta = parseMeta(callAct.metadata) || {};
                     const dMeta = dispAct ? parseMeta(dispAct.metadata) || {} : null;
                     const callType = String(cMeta.call_type || "outgoing").toLowerCase();
@@ -444,6 +501,15 @@ export function LeadTimeline({
                                 {dispAct.new_value}
                               </Badge>
                             )}
+                            {cMeta.cross_caller && (
+                              <Badge
+                                variant="outline"
+                                className="text-[9px] h-4 px-1.5 py-0 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                              >
+                                Called by {callAct.performed_by_name || cMeta.caller_name || "Colleague"}
+                                {cMeta.assigned_to_name ? ` · Assigned to ${cMeta.assigned_to_name}` : ""}
+                              </Badge>
+                            )}
                             {dMeta && <VerificationPill status={dMeta.call_verified} />}
                           </div>
 
@@ -465,6 +531,28 @@ export function LeadTimeline({
                           <span>{callAct.performed_by_name || "Caller"}</span>
                           {cMeta.contact_number && <span className="font-mono">· {cMeta.contact_number}</span>}
                           {cMeta.attempt_summary && <span>· {cMeta.attempt_summary}</span>}
+                          {stageAct?.new_value && (
+                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
+                              <ArrowRight className="w-2.5 h-2.5" />
+                              <span>
+                                {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
+                              </span>
+                            </Badge>
+                          )}
+                          {callbackAct?.new_value && (
+                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                              <CalendarClock className="w-2.5 h-2.5" />
+                              <span>
+                                Callback:{" "}
+                                {new Date(callbackAct.new_value).toLocaleString("en-IN", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </Badge>
+                          )}
                         </div>
 
                         {cMeta.recording_url && (
@@ -476,9 +564,11 @@ export function LeadTimeline({
                           />
                         )}
 
-                        {isExpanded && (dispAct?.description || cMeta.note || callAct.description) && (
+                        {isExpanded && (dispAct?.description || cMeta.note || callAct.description || stageAct?.description || callbackAct?.description) && (
                           <div className="rounded-lg bg-muted/30 border border-border/50 p-2 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-1">
                             {dispAct?.description && <div>{dispAct.description}</div>}
+                            {stageAct?.description && <div className="text-muted-foreground">{stageAct.description}</div>}
+                            {callbackAct?.description && <div className="text-muted-foreground">{callbackAct.description}</div>}
                             {cMeta.note && <div>Phone Note: {cMeta.note}</div>}
                           </div>
                         )}

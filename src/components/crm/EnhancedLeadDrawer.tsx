@@ -193,6 +193,8 @@ export function EnhancedLeadDrawer({
   const [successToast, setSuccessToast] = useState(false);
   const [loggingUnreachableId, setLoggingUnreachableId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState("Call disposition and note saved successfully!");
+  const [recentCalls, setRecentCalls] = useState<any[]>([]);
+  const [selectedCallLogId, setSelectedCallLogId] = useState<string>("auto");
 
   // Dynamic Call Outcome & Gatekeeper Navigation Lock State
   const [callOutcomePending, setCallOutcomePending] = useState(false);
@@ -222,6 +224,20 @@ export function EnhancedLeadDrawer({
       console.error("Failed to load lead activities:", err);
     } finally {
       setLoadingActivities(false);
+    }
+  };
+
+  const fetchRecentCalls = async (leadId?: number) => {
+    const id = leadId ?? lead?.id;
+    if (!id) return;
+    try {
+      const res = await fetch(`/api/leads/${id}/calls`);
+      if (res.ok) {
+        const data = await res.json();
+        setRecentCalls(Array.isArray(data.calls) ? data.calls : []);
+      }
+    } catch {
+      // non-blocking
     }
   };
 
@@ -513,12 +529,17 @@ export function EnhancedLeadDrawer({
     fetchDispositions();
     if (lead.id) {
       setUnmaskedPhone(null);
+      setSelectedCallLogId("auto");
       fetchActivities(lead.id);
       fetchLockStatus(lead.id);
+      fetchRecentCalls(lead.id);
       fetch("/api/callsync/sync", { method: "POST" })
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => {
-          if (d?.synced > 0) fetchActivities(lead.id);
+          if (d?.synced > 0) {
+            fetchActivities(lead.id);
+            fetchRecentCalls(lead.id);
+          }
         })
         .catch(() => {});
     }
@@ -757,6 +778,9 @@ export function EnhancedLeadDrawer({
           disposition_id: opt.id,
           call_outcome: "unreachable",
           notes: callNotes.trim() ? `[${opt.label}] ${callNotes.trim()}` : `Call Attempt: ${opt.label}`,
+          ...(selectedCallLogId !== "auto" && selectedCallLogId !== "none"
+            ? { call_log_id: Number(selectedCallLogId) }
+            : {}),
         }),
       });
 
@@ -853,6 +877,9 @@ export function EnhancedLeadDrawer({
           notes: notesToSave || undefined,
           status: targetStatus,
           callback_at: targetDisp.requires_callback && callbackDate ? callbackDate : undefined,
+          ...(selectedCallLogId !== "auto" && selectedCallLogId !== "none"
+            ? { call_log_id: Number(selectedCallLogId) }
+            : {}),
         }),
       });
 
@@ -873,6 +900,7 @@ export function EnhancedLeadDrawer({
       if (lead.id) {
         fetchActivities(lead.id);
         fetchLockStatus(lead.id);
+        fetchRecentCalls(lead.id);
       }
 
       const willAdvance = Boolean(hasNextLead && onNextLead);
@@ -2161,6 +2189,39 @@ export function EnhancedLeadDrawer({
                         </button>
                       </div>
                     </div>
+                  </div>
+                )}
+
+                {recentCalls.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                      <span>Linked Phone Call</span>
+                      <span className="text-[11px] font-normal text-muted-foreground">Auto-pairs latest call</span>
+                    </label>
+                    <select
+                      value={selectedCallLogId}
+                      onChange={(e) => setSelectedCallLogId(e.target.value)}
+                      className="w-full h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                    >
+                      <option value="auto">Auto-link latest unlogged call (within 2h)</option>
+                      {recentCalls.map((c) => {
+                        const dir = String(c.call_type || "OUT").toUpperCase() === "IN" ? "Incoming" : "Outgoing";
+                        const dur = Number(c.duration_sec || 0) > 0 ? `${c.duration_sec}s` : "No Answer";
+                        const t = c.call_timestamp
+                          ? new Date(c.call_timestamp).toLocaleTimeString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })
+                          : "";
+                        return (
+                          <option key={c.id} value={String(c.id)}>
+                            {dir} · {dur} · {c.caller_name} · {t}
+                            {c.is_already_logged ? " (Already logged)" : ""}
+                          </option>
+                        );
+                      })}
+                      <option value="none">Standalone note (do not link call)</option>
+                    </select>
                   </div>
                 )}
 

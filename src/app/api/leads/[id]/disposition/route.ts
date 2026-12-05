@@ -35,15 +35,50 @@ export async function POST(
     }
 
     const body = await request.json();
-    const { disposition_id, sub_disposition_id, notes, callback_at, status, call_outcome } = body;
+    const {
+      disposition_id,
+      sub_disposition_id,
+      notes,
+      callback_at,
+      status,
+      call_outcome,
+      call_log_id,
+    } = body;
 
     let callVerified: true | "pending" | null = null;
+    let resolvedCallLogId: number | null = null;
+
+    if (typeof call_log_id === "number" && Number.isFinite(call_log_id) && call_log_id > 0) {
+      const db = getDatabase();
+      const matchedCall = db
+        .prepare("SELECT id FROM callsync_logs WHERE id = ? AND lead_id = ?")
+        .get(call_log_id, leadId) as { id: number } | undefined;
+      if (matchedCall) {
+        resolvedCallLogId = matchedCall.id;
+        callVerified = true;
+      }
+    }
+
     const csCfg = CallSyncService.getRawSettings();
-    if (csCfg.is_enabled && csCfg.company_key) {
+    if (resolvedCallLogId === null && csCfg.is_enabled && csCfg.company_key) {
       await CallSyncService.syncNow({
         onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
       }).catch(() => null);
-      callVerified = CallSyncService.hasRecentCallForLead(leadId, 15) ? true : "pending";
+
+      const twoHoursMs = 2 * 60 * 60 * 1000;
+      const nowMs = Date.now();
+      const recentCalls = CallSyncService.getRecentCallsForLead(leadId, 10);
+      const autoCall = recentCalls.find((c) => {
+        if (c.is_already_logged) return false;
+        const cMs = new Date(c.call_timestamp).getTime();
+        return !Number.isNaN(cMs) && Math.abs(nowMs - cMs) <= twoHoursMs;
+      });
+      if (autoCall) {
+        resolvedCallLogId = autoCall.id;
+        callVerified = true;
+      } else {
+        callVerified = CallSyncService.hasRecentCallForLead(leadId, 120) ? true : "pending";
+      }
     }
 
     const updatedLead = LeadsService.updateLeadDisposition(
@@ -57,7 +92,7 @@ export async function POST(
       call_outcome !== undefined ? call_outcome : null
     );
 
-    if (callVerified !== null) {
+    if (callVerified !== null || resolvedCallLogId !== null) {
       try {
         const db = getDatabase();
         const latestDisp = db
@@ -72,7 +107,8 @@ export async function POST(
           try {
             meta = latestDisp.metadata ? JSON.parse(latestDisp.metadata) : {};
           } catch {}
-          meta.call_verified = callVerified;
+          if (callVerified !== null) meta.call_verified = callVerified;
+          if (resolvedCallLogId !== null) meta.call_log_id = resolvedCallLogId;
           db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
             JSON.stringify(meta),
             latestDisp.id

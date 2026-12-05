@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { getDatabase, getDefaultCountryCode } from "@/lib/db/database";
+import { PushNotificationService } from "@/lib/services/pushNotificationService";
 import { SyncService } from "@/lib/services/syncService";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { User } from "@/types/crm";
@@ -366,6 +367,7 @@ export class CallSyncService {
 
   private static insertCallTimelineActivity(params: {
     leadId: number;
+    callLogId?: number | null;
     callType: string;
     durationSec: number;
     ringSec: number | null;
@@ -388,8 +390,28 @@ export class CallSyncService {
       params.note ? `Note: ${params.note}` : "",
     ].filter(Boolean);
 
+    const leadRow = db
+      .prepare("SELECT id, name, lead_code, assigned_to FROM leads WHERE id = ?")
+      .get(params.leadId) as
+      | { id: number; name: string; lead_code: string; assigned_to: string | null }
+      | undefined;
+
+    let assignedOwnerName: string | null = null;
+    if (leadRow?.assigned_to) {
+      const ownerRow = db
+        .prepare("SELECT name FROM users WHERE id = ?")
+        .get(leadRow.assigned_to) as { name: string } | undefined;
+      assignedOwnerName = ownerRow?.name || null;
+    }
+
+    const callerDisplayName = params.userName || params.callerName || "Caller";
+    const isCrossCaller = Boolean(
+      leadRow?.assigned_to && params.userId && leadRow.assigned_to !== params.userId
+    );
+
     const metadata = JSON.stringify({
       source: "linkmy_callsync",
+      call_log_id: params.callLogId ?? null,
       call_type: params.callType,
       duration_sec: params.durationSec,
       ring_sec: params.ringSec,
@@ -400,6 +422,9 @@ export class CallSyncService {
       caller_id: params.callerId,
       caller_name: params.callerName,
       note: params.note,
+      cross_caller: isCrossCaller,
+      assigned_to_id: leadRow?.assigned_to || null,
+      assigned_to_name: assignedOwnerName,
     });
 
     db.prepare(
@@ -414,9 +439,23 @@ export class CallSyncService {
       params.durationSec > 0 ? "Connected" : "Attempted",
       metadata,
       params.userId || null,
-      params.userName || params.callerName || "Caller",
+      callerDisplayName,
       params.callTimestampIso
     );
+
+    if (isCrossCaller && leadRow) {
+      this.notifyCrossCallerCall({
+        leadId: leadRow.id,
+        leadName: leadRow.name,
+        leadCode: leadRow.lead_code,
+        assignedToId: leadRow.assigned_to!,
+        assignedToName: assignedOwnerName || "Assigned Caller",
+        callerUserId: params.userId!,
+        callerName: callerDisplayName,
+        callType: params.callType,
+        durationSec: params.durationSec,
+      });
+    }
 
     db.prepare(
       `UPDATE leads
@@ -427,6 +466,79 @@ export class CallSyncService {
            END
        WHERE id = ?`
     ).run(params.callTimestampIso, params.callTimestampIso, params.leadId);
+  }
+
+  private static notifyCrossCallerCall(params: {
+    leadId: number;
+    leadName: string;
+    leadCode: string;
+    assignedToId: string;
+    assignedToName: string;
+    callerUserId: string;
+    callerName: string;
+    callType: string;
+    durationSec: number;
+  }) {
+    const db = getDatabase();
+    const directionLabel =
+      params.callType === "IN" ? "received an incoming call from" : "called";
+    const outcomeLabel =
+      params.durationSec > 0 ? `connected (${params.durationSec}s)` : "attempted (not connected)";
+    const linkUrl = `/leads?leadId=${params.leadId}`;
+
+    const recipientMap = new Map<string, "owner" | "caller" | "supervisor">();
+    recipientMap.set(params.assignedToId, "owner");
+    if (!recipientMap.has(params.callerUserId)) {
+      recipientMap.set(params.callerUserId, "caller");
+    }
+
+    const supervisors = db
+      .prepare("SELECT id FROM users WHERE role IN ('admin', 'team_lead') AND is_active = 1")
+      .all() as { id: string }[];
+    for (const sup of supervisors) {
+      if (!recipientMap.has(sup.id)) {
+        recipientMap.set(sup.id, "supervisor");
+      }
+    }
+
+    const insertNotif = db.prepare(
+      `INSERT INTO user_notifications (user_id, type, title, message, link_url)
+       VALUES (?, 'cross_caller_call', ?, ?, ?)`
+    );
+
+    for (const [userId, roleType] of recipientMap.entries()) {
+      let title = "Cross-Caller Activity";
+      let message = "";
+      if (roleType === "owner") {
+        title = `Colleague Call on Your Lead: ${params.leadName}`;
+        message = `${params.callerName} ${directionLabel} your assigned lead ${params.leadName} (${params.leadCode}) — ${outcomeLabel}. Lead remains assigned to you.`;
+      } else if (roleType === "caller") {
+        title = `Cross-Caller Logged: ${params.leadName}`;
+        message = `Your call with ${params.leadName} (${params.leadCode}) was logged under ${params.assignedToName}'s assigned lead — ${outcomeLabel}.`;
+      } else {
+        title = `Cross-Caller Activity: ${params.leadName}`;
+        message = `${params.callerName} ${directionLabel} ${params.leadName} (${params.leadCode}), assigned to ${params.assignedToName} — ${outcomeLabel}.`;
+      }
+
+      try {
+        insertNotif.run(userId, title, message, linkUrl);
+        SyncService.publish("notification", "cross_caller_call", {
+          userId,
+          entityId: params.leadId,
+        });
+        PushNotificationService.sendToUser(userId, {
+          title,
+          body: message,
+          data: {
+            url: linkUrl,
+            leadId: params.leadId,
+            type: "cross_caller_call",
+          },
+        });
+      } catch {
+        // Non-blocking per-recipient notification delivery
+      }
+    }
   }
 
   static async syncNow(options?: {
@@ -550,7 +662,7 @@ export class CallSyncService {
           unmatched++;
         } else {
           const primaryTarget = targets[0];
-          db.prepare(
+          const insRes = db.prepare(
             `INSERT OR IGNORE INTO callsync_logs (
               call_hash, caller_id, caller_name, user_id, lead_id, matched_label,
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
@@ -574,10 +686,12 @@ export class CallSyncService {
             attemptSummary || null,
             recordingUrl
           );
+          const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
 
           for (const t of targets) {
             this.insertCallTimelineActivity({
               leadId: t.leadId,
+              callLogId,
               callType,
               durationSec,
               ringSec,
@@ -637,22 +751,27 @@ export class CallSyncService {
       .all(leadId) as { id: number; call_timestamp: string }[];
 
     const nowMs = Date.now();
-    const windowMs = 15 * 60 * 1000;
+    const windowMs = 2 * 60 * 60 * 1000;
 
     for (const d of disps) {
       let meta: Record<string, any> = {};
       try {
         meta = d.metadata ? JSON.parse(d.metadata) : {};
       } catch {}
-      if (meta.call_verified === true) continue;
+      if (meta.call_verified === true && meta.call_log_id) continue;
 
       const dispMs = new Date(d.created_at).getTime();
       if (Number.isNaN(dispMs)) continue;
 
-      const match = calls.find((c) => {
-        const cMs = new Date(c.call_timestamp).getTime();
-        return !Number.isNaN(cMs) && Math.abs(cMs - dispMs) <= windowMs;
-      });
+      const explicitMatch = meta.call_log_id
+        ? calls.find((c) => Number(c.id) === Number(meta.call_log_id))
+        : undefined;
+      const match =
+        explicitMatch ||
+        calls.find((c) => {
+          const cMs = new Date(c.call_timestamp).getTime();
+          return !Number.isNaN(cMs) && Math.abs(cMs - dispMs) <= windowMs;
+        });
 
       if (match) {
         meta.call_verified = true;
@@ -865,6 +984,7 @@ export class CallSyncService {
       );
       this.insertCallTimelineActivity({
         leadId,
+        callLogId: mc.id,
         callType: mc.call_type,
         durationSec: mc.duration_sec,
         ringSec: mc.ring_sec,
@@ -916,6 +1036,51 @@ export class CallSyncService {
 
     const linked = this.linkUnmatchedCallToLead(callId, leadId, "Primary", currentUser);
     return { leadId, leadCode, linkedCalls: linked.linkedCalls };
+  }
+
+  static getRecentCallsForLead(leadId: number, limit = 10) {
+    const db = getDatabase();
+    const logs = db
+      .prepare(
+        `SELECT l.id, l.call_type, l.duration_sec, l.ring_sec, l.contact_number, l.matched_label,
+                l.caller_name, l.user_id, l.call_timestamp, l.call_time_ist,
+                u.name AS crm_user_name
+         FROM callsync_logs l
+         LEFT JOIN users u ON l.user_id = u.id
+         WHERE l.lead_id = ?
+         ORDER BY l.call_timestamp DESC
+         LIMIT ?`
+      )
+      .all(leadId, limit) as any[];
+
+    const disps = db
+      .prepare("SELECT metadata FROM lead_activities WHERE lead_id = ? AND activity_type = 'disposition'")
+      .all(leadId) as { metadata: string | null }[];
+
+    const linkedCallIds = new Set<number>();
+    for (const d of disps) {
+      if (!d.metadata) continue;
+      try {
+        const m = JSON.parse(d.metadata);
+        if (m.call_log_id) linkedCallIds.add(Number(m.call_log_id));
+      } catch {
+        // ignore malformed metadata
+      }
+    }
+
+    return logs.map((l) => ({
+      id: l.id,
+      call_type: l.call_type,
+      duration_sec: l.duration_sec,
+      ring_sec: l.ring_sec,
+      contact_number: l.contact_number,
+      matched_label: l.matched_label,
+      caller_name: l.crm_user_name || l.caller_name || "Caller",
+      user_id: l.user_id,
+      call_timestamp: l.call_timestamp,
+      call_time_ist: l.call_time_ist,
+      is_already_logged: linkedCallIds.has(Number(l.id)),
+    }));
   }
 
   static ensureAutoSyncStarted() {
