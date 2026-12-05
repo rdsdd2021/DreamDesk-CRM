@@ -26,6 +26,7 @@ import {
   UserCheck,
   Tag,
   Sparkles,
+  Play,
 } from "lucide-react";
 
 interface LeadTimelineProps {
@@ -119,7 +120,12 @@ function formatDur(sec: number): string {
 
 function isSystemNoise(act: LeadActivity): boolean {
   const t = String(act.activity_type || "");
-  return t === "field_update" || t === "call_attempt" || t === "tag";
+  return t === "field_update" || t === "tag";
+}
+
+function isOutcomeActivity(act: LeadActivity): boolean {
+  const t = String(act.activity_type || "");
+  return t === "disposition" || t === "call_attempt";
 }
 
 function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
@@ -157,11 +163,12 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
     const act = items[i];
     if (usedIds.has(act.id)) continue;
 
-    // Pair a CallSync call with its Disposition (by call_log_id first, else ±2h fallback)
+    // Pair a CallSync call with its Outcome (disposition or call_attempt)
     if (act.activity_type === "call") {
       const cMeta = parseMeta(act.metadata);
       const callLogId = cMeta?.call_log_id ? Number(cMeta.call_log_id) : null;
       const actMs = toUtcMs(act.created_at);
+      const callConnected = Number(cMeta?.duration_sec || 0) > 0;
 
       let matchedDisp: LeadActivity | undefined;
 
@@ -169,7 +176,7 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
       if (callLogId) {
         for (let j = 0; j < items.length; j++) {
           const cand = items[j];
-          if (usedIds.has(cand.id) || cand.activity_type !== "disposition") continue;
+          if (usedIds.has(cand.id) || !isOutcomeActivity(cand)) continue;
           const dMeta = parseMeta(cand.metadata);
           if (dMeta?.call_log_id && Number(dMeta.call_log_id) === callLogId) {
             matchedDisp = cand;
@@ -178,20 +185,33 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
         }
       }
 
-      // 2. Fallback: nearest unlinked disposition within ±2h
+      // 2. Smart scoring fallback within ±2h for unlinked outcomes
       if (!matchedDisp && !Number.isNaN(actMs)) {
-        let bestDiff = Infinity;
+        let bestScore = -Infinity;
         for (let j = 0; j < items.length; j++) {
           const cand = items[j];
-          if (usedIds.has(cand.id) || cand.activity_type !== "disposition") continue;
+          if (usedIds.has(cand.id) || !isOutcomeActivity(cand)) continue;
           const dMeta = parseMeta(cand.metadata);
           if (dMeta?.call_log_id && callLogId && Number(dMeta.call_log_id) !== callLogId) continue;
           if (dMeta?.call_log_id && !callLogId) continue;
           const candMs = toUtcMs(cand.created_at);
           if (Number.isNaN(candMs)) continue;
-          const diff = Math.abs(candMs - actMs);
-          if (diff <= windowMs && diff < bestDiff) {
-            bestDiff = diff;
+          const diffMs = Math.abs(candMs - actMs);
+          if (diffMs > windowMs) continue;
+
+          let score = -(diffMs / 60000);
+          if (act.performed_by_id && cand.performed_by_id && act.performed_by_id === cand.performed_by_id) {
+            score += 50;
+          }
+          const isUnreach = String(cand.activity_type) === "call_attempt" || dMeta?.is_unreachable === true;
+          if ((isUnreach && !callConnected) || (!isUnreach && callConnected)) {
+            score += 30;
+          }
+          if (actMs <= candMs + 2 * 60 * 1000) {
+            score += 15;
+          }
+          if (score > bestScore) {
+            bestScore = score;
             matchedDisp = cand;
           }
         }
@@ -219,8 +239,8 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
       continue;
     }
 
-    // Standalone disposition: still fold its simultaneous stage_change & callback_scheduled
-    if (act.activity_type === "disposition") {
+    // Standalone outcome (disposition or call_attempt): fold its simultaneous stage_change & callback_scheduled
+    if (isOutcomeActivity(act)) {
       usedIds.add(act.id);
       const { stageAct, callbackAct } = collectDispSideEffects(act);
       entries.push({
@@ -326,9 +346,19 @@ export function LeadTimeline({
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
+  const [audioOpenKeys, setAudioOpenKeys] = useState<Set<string>>(new Set());
 
   const toggleExpand = (k: string) => {
     setExpandedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(k)) next.delete(k);
+      else next.add(k);
+      return next;
+    });
+  };
+
+  const toggleAudio = (k: string) => {
+    setAudioOpenKeys((prev) => {
       const next = new Set(prev);
       if (next.has(k)) next.delete(k);
       else next.add(k);
@@ -357,25 +387,27 @@ export function LeadTimeline({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return activities.filter((a) => {
-      if (filter === "calls" && !["call", "disposition", "callback_scheduled"].includes(a.activity_type)) {
-        return false;
-      }
-      if (filter === "whatsapp" && !["whatsapp", "communication"].includes(a.activity_type)) {
-        return false;
-      }
-      if (filter === "notes" && a.activity_type !== "note") {
-        return false;
-      }
-      if (filter === "system" && !isSystemNoise(a) && !["assigned", "stage_change", "created"].includes(a.activity_type)) {
-        return false;
-      }
-      if (q) {
-        const hay = `${a.title} ${a.description || ""} ${a.new_value || ""} ${a.performed_by_name || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return activities
+      .filter((a) => {
+        if (filter === "calls" && !["call", "disposition", "call_attempt", "callback_scheduled"].includes(String(a.activity_type))) {
+          return false;
+        }
+        if (filter === "whatsapp" && !["whatsapp", "communication"].includes(a.activity_type)) {
+          return false;
+        }
+        if (filter === "notes" && a.activity_type !== "note") {
+          return false;
+        }
+        if (filter === "system" && !isSystemNoise(a) && !["assigned", "stage_change", "created"].includes(a.activity_type)) {
+          return false;
+        }
+        if (q) {
+          const hay = `${a.title} ${a.description || ""} ${a.new_value || ""} ${a.performed_by_name || ""}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => toUtcMs(b.created_at) - toUtcMs(a.created_at));
   }, [activities, filter, search]);
 
   const groupedByDate = useMemo(() => {
@@ -575,7 +607,6 @@ export function LeadTimeline({
                         <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
                           <span>{callAct.performed_by_name || "Caller"}</span>
                           {cMeta.contact_number && <span className="font-mono">· {cMeta.contact_number}</span>}
-                          {cMeta.attempt_summary && <span>· {cMeta.attempt_summary}</span>}
                           {stageAct?.new_value && (
                             <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
                               <ArrowRight className="w-2.5 h-2.5" />
@@ -598,23 +629,37 @@ export function LeadTimeline({
                               </span>
                             </Badge>
                           )}
+                          {cMeta.recording_url && (
+                            <button
+                              type="button"
+                              onClick={() => toggleAudio(entry.key)}
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[9px] font-semibold hover:bg-emerald-500/20 cursor-pointer"
+                            >
+                              <Play className="w-2.5 h-2.5" />
+                              <span>{audioOpenKeys.has(entry.key) ? "Hide Recording" : "Recording"}</span>
+                            </button>
+                          )}
                         </div>
 
-                        {cMeta.recording_url && (
+                        {cMeta.recording_url && audioOpenKeys.has(entry.key) && (
                           <audio
                             controls
+                            autoPlay
                             preload="none"
                             src={cMeta.recording_url}
-                            className="w-full h-7 mt-1"
+                            className="w-full h-8 mt-1"
                           />
                         )}
 
-                        {isExpanded && (dispAct?.description || cMeta.note || callAct.description || stageAct?.description || callbackAct?.description) && (
+                        {isExpanded && (dispAct?.description || cMeta.note || cMeta.attempt_summary || callAct.description || stageAct?.description || callbackAct?.description) && (
                           <div className="rounded-lg bg-muted/30 border border-border/50 p-2 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-1">
                             {dispAct?.description && <div>{dispAct.description}</div>}
                             {stageAct?.description && <div className="text-muted-foreground">{stageAct.description}</div>}
                             {callbackAct?.description && <div className="text-muted-foreground">{callbackAct.description}</div>}
                             {cMeta.note && <div>Phone Note: {cMeta.note}</div>}
+                            {cMeta.attempt_summary && (
+                              <div className="text-[10px] text-muted-foreground">{cMeta.attempt_summary}</div>
+                            )}
                           </div>
                         )}
                       </div>

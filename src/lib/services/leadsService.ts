@@ -2234,7 +2234,7 @@ export class LeadsService {
     return db.prepare(`
       SELECT * FROM lead_activities 
       WHERE lead_id = ? 
-      ORDER BY created_at DESC, id DESC
+      ORDER BY datetime(created_at) DESC, id DESC
     `).all(leadId) as LeadActivity[];
   }
 

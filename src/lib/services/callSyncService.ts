@@ -752,18 +752,39 @@ export class CallSyncService {
     const db = getDatabase();
     const disps = db
       .prepare(
-        `SELECT id, metadata, created_at FROM lead_activities
-         WHERE lead_id = ? AND activity_type = 'disposition'
-         ORDER BY id DESC LIMIT 20`
+        `SELECT id, activity_type, performed_by_id, metadata, created_at FROM lead_activities
+         WHERE lead_id = ? AND activity_type IN ('disposition', 'call_attempt')
+         ORDER BY id DESC LIMIT 30`
       )
-      .all(leadId) as { id: number; metadata?: string | null; created_at: string }[];
+      .all(leadId) as {
+      id: number;
+      activity_type: string;
+      performed_by_id?: string | null;
+      metadata?: string | null;
+      created_at: string;
+    }[];
 
     const calls = db
-      .prepare(`SELECT id, call_timestamp FROM callsync_logs WHERE lead_id = ?`)
-      .all(leadId) as { id: number; call_timestamp: string }[];
+      .prepare(`SELECT id, user_id, duration_sec, call_timestamp FROM callsync_logs WHERE lead_id = ?`)
+      .all(leadId) as {
+      id: number;
+      user_id?: string | null;
+      duration_sec: number;
+      call_timestamp: string;
+    }[];
 
     const nowMs = Date.now();
     const windowMs = 2 * 60 * 60 * 1000;
+
+    // Track already-claimed call_log_ids so two outcomes don't claim the same call
+    const claimedCallIds = new Set<number>();
+    for (const d of disps) {
+      if (!d.metadata) continue;
+      try {
+        const m = JSON.parse(d.metadata);
+        if (m.call_log_id) claimedCallIds.add(Number(m.call_log_id));
+      } catch {}
+    }
 
     for (const d of disps) {
       let meta: Record<string, any> = {};
@@ -780,19 +801,35 @@ export class CallSyncService {
         : undefined;
       let match = explicitMatch;
       if (!match) {
-        let bestDiff = Infinity;
+        const isUnreachable = d.activity_type === "call_attempt" || meta.is_unreachable === true;
+        let bestScore = -Infinity;
         for (const c of calls) {
+          if (claimedCallIds.has(Number(c.id))) continue;
           const cMs = parseUtcMs(c.call_timestamp);
           if (Number.isNaN(cMs)) continue;
-          const diff = Math.abs(cMs - dispMs);
-          if (diff <= windowMs && diff < bestDiff) {
-            bestDiff = diff;
+          const diffMs = Math.abs(cMs - dispMs);
+          if (diffMs > windowMs) continue;
+
+          let score = -(diffMs / 60000); // -1 pt per minute
+          if (c.user_id && d.performed_by_id && c.user_id === d.performed_by_id) {
+            score += 50;
+          }
+          const callConnected = Number(c.duration_sec || 0) > 0;
+          if ((isUnreachable && !callConnected) || (!isUnreachable && callConnected)) {
+            score += 30;
+          }
+          if (cMs <= dispMs + 2 * 60 * 1000) {
+            score += 15;
+          }
+          if (score > bestScore) {
+            bestScore = score;
             match = c;
           }
         }
       }
 
       if (match) {
+        claimedCallIds.add(Number(match.id));
         meta.call_verified = true;
         meta.call_log_id = match.id;
         db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
@@ -808,8 +845,13 @@ export class CallSyncService {
     const rows = db
       .prepare(
         `SELECT DISTINCT lead_id FROM lead_activities
-         WHERE activity_type = 'disposition'
-           AND (metadata LIKE '%"call_verified":"pending"%' OR metadata LIKE '%"call_verified":false%')
+         WHERE activity_type IN ('disposition', 'call_attempt')
+           AND (
+             metadata IS NULL
+             OR metadata NOT LIKE '%"call_log_id":%'
+             OR metadata LIKE '%"call_verified":"pending"%'
+             OR metadata LIKE '%"call_verified":false%'
+           )
          LIMIT 200`
       )
       .all() as { lead_id: number }[];
@@ -1073,7 +1115,9 @@ export class CallSyncService {
       .all(leadId, limit) as any[];
 
     const disps = db
-      .prepare("SELECT metadata FROM lead_activities WHERE lead_id = ? AND activity_type = 'disposition'")
+      .prepare(
+        "SELECT metadata FROM lead_activities WHERE lead_id = ? AND activity_type IN ('disposition', 'call_attempt')"
+      )
       .all(leadId) as { metadata: string | null }[];
 
     const linkedCallIds = new Set<number>();

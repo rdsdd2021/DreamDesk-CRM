@@ -98,7 +98,7 @@ export async function POST(
         const latestDisp = db
           .prepare(
             `SELECT id, metadata FROM lead_activities
-             WHERE lead_id = ? AND activity_type = 'disposition'
+             WHERE lead_id = ? AND activity_type IN ('disposition', 'call_attempt')
              ORDER BY id DESC LIMIT 1`
           )
           .get(leadId) as { id: number; metadata?: string | null } | undefined;
