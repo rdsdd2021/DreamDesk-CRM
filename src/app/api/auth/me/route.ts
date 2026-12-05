@@ -6,17 +6,13 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-
-    if (!sessionId) {
-      return NextResponse.json({ authenticated: false }, { status: 401 });
-    }
-
-    const session = AuthService.getSession(sessionId);
+    const session = AuthService.getSessionFromRequest(request);
 
     if (!session) {
       const res = NextResponse.json({ authenticated: false }, { status: 401 });
-      res.cookies.delete("dreamdesk_session");
+      if (request.cookies.get("dreamdesk_session")?.value) {
+        res.cookies.delete("dreamdesk_session");
+      }
       return res;
     }
 

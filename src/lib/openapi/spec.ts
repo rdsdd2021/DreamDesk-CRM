@@ -6,6 +6,7 @@ interface RouteMeta {
   tag: string;
   requestBody?: Record<string, any>;
   parameters?: Array<Record<string, any>>;
+  responseExample?: any;
   auth?: boolean;
 }
 
@@ -64,10 +65,26 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     post: { tag: "Auth", summary: "Clear current session cookie" },
   },
   "/api/auth/me": {
-    get: { tag: "Auth", summary: "Get currently authenticated user & permissions" },
+    get: {
+      tag: "Auth",
+      summary: "Get currently authenticated user & permissions",
+      responseExample: {
+        authenticated: true,
+        user: { id: "usr_admin", name: "Super Admin", email: "admin@dreamdesk.in", role: "admin" },
+        permissions: { canViewAllLeads: true },
+      },
+    },
   },
   "/api/api-keys": {
-    get: { tag: "Auth", summary: "List external API keys (Admin)" },
+    get: {
+      tag: "Auth",
+      summary: "List external API keys (Admin)",
+      responseExample: {
+        keys: [
+          { id: "key_123", name: "n8n Integration", key_prefix: "dd_live_abc123", user_role: "admin", is_active: 1 },
+        ],
+      },
+    },
     post: {
       tag: "Auth",
       summary: "Generate a new external API key (Admin)",
@@ -108,13 +125,36 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
         q("reassigned_only", "boolean"),
         q("include_facets", "boolean"),
       ],
+      responseExample: {
+        leads: [{ id: 6, lead_code: "LD-000003", name: "Kavita Reddy", phone: "+91 9848012345", status: "New" }],
+        totalCount: 1,
+      },
     },
   },
   "/api/leads/{id}": {
     get: {
       tag: "Leads",
-      summary: "Get single lead details by ID",
-      parameters: [p("id", "integer")],
+      summary: "Get single lead details by numeric ID or lead_code (e.g. LD-265380)",
+      parameters: [
+        {
+          name: "id",
+          in: "path",
+          required: true,
+          example: "LD-000001",
+          description: "Numeric lead ID (e.g. 4) or lead_code (e.g. LD-000001)",
+          schema: { type: "string" },
+        },
+      ],
+      responseExample: {
+        success: true,
+        lead: {
+          id: 4,
+          lead_code: "LD-000001",
+          name: "Rohan Deshmukh",
+          phone: "+91 9820112345",
+          status: "New",
+        },
+      },
     },
   },
   "/api/leads/import": {
@@ -281,6 +321,9 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       tag: "Lead Actions & Timeline",
       summary: "Get chronological lead timeline activities",
       parameters: [p("id", "integer")],
+      responseExample: [
+        { id: 12, lead_id: 4, activity_type: "call", title: "Outgoing (Talk 24s)", performed_by_name: "Super Admin" },
+      ],
     },
     post: {
       tag: "Lead Actions & Timeline",
@@ -302,6 +345,7 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       tag: "Lead Actions & Timeline",
       summary: "List recent Linkmy CallSync calls for this lead",
       parameters: [p("id", "integer")],
+      responseExample: { calls: [] },
     },
   },
   "/api/leads/{id}/disposition": {
@@ -460,6 +504,7 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     get: {
       tag: "CallSync",
       summary: "Get reconciliation alerts (unverified dispositions, unlogged calls, unknown numbers)",
+      responseExample: { unverifiedDispositions: [], unloggedCalls: [], unmatchedCalls: [] },
     },
   },
   "/api/callsync/unmatched": {
@@ -563,7 +608,11 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
 
   // ── Campaigns & Schema ────────────────────────────────────────────────────
   "/api/campaigns": {
-    get: { tag: "Campaigns & Schema", summary: "List campaigns" },
+    get: {
+      tag: "Campaigns & Schema",
+      summary: "List campaigns",
+      responseExample: [{ id: "camp_pre_seminar", name: "Pre Seminar", channel: "Meta / Instagram Ads", status: "active" }],
+    },
     post: {
       tag: "Campaigns & Schema",
       summary: "Create campaign",
@@ -1121,7 +1170,8 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     get: {
       tag: "Analytics, Users & System",
       summary: "Check policy lock status for a lead",
-      parameters: [q("lead_id", "integer", true)],
+      parameters: [q("lead_id", "integer", true, { example: 4 })],
+      responseExample: { success: true, lock: { isLocked: false, leadId: 4, leadCode: "LD-000001" } },
     },
   },
   "/api/jobs": {
@@ -1199,7 +1249,18 @@ export function buildOpenApiSpec(serverUrl?: string) {
         ...(meta.requestBody ? { requestBody: meta.requestBody } : {}),
         ...(meta.auth === false ? { security: [] } : {}),
         responses: {
-          "200": { description: "Success" },
+          "200": {
+            description: "Success",
+            ...(meta.responseExample !== undefined
+              ? {
+                  content: {
+                    "application/json": {
+                      example: meta.responseExample,
+                    },
+                  },
+                }
+              : {}),
+          },
           "400": { description: "Bad Request" },
           "401": { description: "Unauthorized" },
           "403": { description: "Forbidden" },

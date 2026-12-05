@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { getDatabase } from "@/lib/db/database";
 
 export const dynamic = "force-dynamic";
 
@@ -9,15 +10,24 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = await params;
-    const leadId = Number(id);
-    if (!leadId || isNaN(leadId)) {
-      return NextResponse.json({ error: "Invalid lead ID" }, { status: 400 });
-    }
-
     const { session, errorResponse } = AuthService.requireAuth(request);
     if (errorResponse) {
       return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+    }
+
+    const { id } = await params;
+    const rawId = decodeURIComponent(String(id || "")).trim();
+    let leadId = Number(rawId);
+
+    if (!leadId || isNaN(leadId)) {
+      const db = getDatabase();
+      const row = db
+        .prepare("SELECT id FROM leads WHERE UPPER(lead_code) = UPPER(?) LIMIT 1")
+        .get(rawId) as { id: number } | undefined;
+      if (!row) {
+        return NextResponse.json({ error: "Invalid lead ID or lead_code not found" }, { status: 400 });
+      }
+      leadId = row.id;
     }
 
     const currentUser = session.user;
