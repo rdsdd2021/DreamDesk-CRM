@@ -50,6 +50,14 @@ type SessionEntry =
       timestamp: string;
     }
   | {
+      kind: "outcome_session";
+      key: string;
+      dispAct: LeadActivity;
+      stageAct?: LeadActivity;
+      callbackAct?: LeadActivity;
+      timestamp: string;
+    }
+  | {
       kind: "system_stack";
       key: string;
       items: LeadActivity[];
@@ -71,14 +79,28 @@ function parseMeta(raw: any): Record<string, any> | null {
   }
 }
 
+function toUtcDate(iso: string): Date {
+  const s = String(iso || "").trim();
+  if (!s) return new Date(NaN);
+  // SQLite CURRENT_TIMESTAMP "YYYY-MM-DD HH:MM:SS" is UTC without 'Z'
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    return new Date(s.replace(" ", "T") + "Z");
+  }
+  return new Date(s);
+}
+
+function toUtcMs(iso: string): number {
+  return toUtcDate(iso).getTime();
+}
+
 function formatClock(iso: string): string {
-  const d = new Date(iso);
+  const d = toUtcDate(iso);
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
 function formatDateLabel(iso: string): string {
-  const d = new Date(iso);
+  const d = toUtcDate(iso);
   if (Number.isNaN(d.getTime())) return "Earlier";
   const today = new Date();
   const yesterday = new Date(Date.now() - 86400000);
@@ -104,7 +126,32 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
   const usedIds = new Set<number>();
   const entries: SessionEntry[] = [];
   const windowMs = 2 * 60 * 60 * 1000; // ±2 hours fallback
-  const foldMs = 10 * 1000; // ±10 seconds for stage_change & callback_scheduled
+  const foldMs = 15 * 1000; // ±15 seconds for stage_change & callback_scheduled
+
+  const collectDispSideEffects = (dispAct: LeadActivity) => {
+    let stageAct: LeadActivity | undefined;
+    let callbackAct: LeadActivity | undefined;
+    const dispMs = toUtcMs(dispAct.created_at);
+    if (!Number.isNaN(dispMs)) {
+      for (let j = 0; j < items.length; j++) {
+        const cand = items[j];
+        if (usedIds.has(cand.id)) continue;
+        if (cand.activity_type !== "stage_change" && cand.activity_type !== "callback_scheduled") {
+          continue;
+        }
+        const candMs = toUtcMs(cand.created_at);
+        if (Number.isNaN(candMs) || Math.abs(candMs - dispMs) > foldMs) continue;
+        if (cand.activity_type === "stage_change" && !stageAct) {
+          stageAct = cand;
+          usedIds.add(cand.id);
+        } else if (cand.activity_type === "callback_scheduled" && !callbackAct) {
+          callbackAct = cand;
+          usedIds.add(cand.id);
+        }
+      }
+    }
+    return { stageAct, callbackAct };
+  };
 
   for (let i = 0; i < items.length; i++) {
     const act = items[i];
@@ -114,7 +161,7 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
     if (act.activity_type === "call") {
       const cMeta = parseMeta(act.metadata);
       const callLogId = cMeta?.call_log_id ? Number(cMeta.call_log_id) : null;
-      const actMs = new Date(act.created_at).getTime();
+      const actMs = toUtcMs(act.created_at);
 
       let matchedDisp: LeadActivity | undefined;
 
@@ -140,7 +187,7 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
           const dMeta = parseMeta(cand.metadata);
           if (dMeta?.call_log_id && callLogId && Number(dMeta.call_log_id) !== callLogId) continue;
           if (dMeta?.call_log_id && !callLogId) continue;
-          const candMs = new Date(cand.created_at).getTime();
+          const candMs = toUtcMs(cand.created_at);
           if (Number.isNaN(candMs)) continue;
           const diff = Math.abs(candMs - actMs);
           if (diff <= windowMs && diff < bestDiff) {
@@ -152,28 +199,11 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
 
       let stageAct: LeadActivity | undefined;
       let callbackAct: LeadActivity | undefined;
-
       if (matchedDisp) {
         usedIds.add(matchedDisp.id);
-        const dispMs = new Date(matchedDisp.created_at).getTime();
-        if (!Number.isNaN(dispMs)) {
-          for (let j = 0; j < items.length; j++) {
-            const cand = items[j];
-            if (usedIds.has(cand.id)) continue;
-            if (cand.activity_type !== "stage_change" && cand.activity_type !== "callback_scheduled") {
-              continue;
-            }
-            const candMs = new Date(cand.created_at).getTime();
-            if (Number.isNaN(candMs) || Math.abs(candMs - dispMs) > foldMs) continue;
-            if (cand.activity_type === "stage_change" && !stageAct) {
-              stageAct = cand;
-              usedIds.add(cand.id);
-            } else if (cand.activity_type === "callback_scheduled" && !callbackAct) {
-              callbackAct = cand;
-              usedIds.add(cand.id);
-            }
-          }
-        }
+        const side = collectDispSideEffects(matchedDisp);
+        stageAct = side.stageAct;
+        callbackAct = side.callbackAct;
       }
 
       usedIds.add(act.id);
@@ -182,6 +212,21 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
         key: `cs_${act.id}`,
         callAct: act,
         dispAct: matchedDisp,
+        stageAct,
+        callbackAct,
+        timestamp: act.created_at,
+      });
+      continue;
+    }
+
+    // Standalone disposition: still fold its simultaneous stage_change & callback_scheduled
+    if (act.activity_type === "disposition") {
+      usedIds.add(act.id);
+      const { stageAct, callbackAct } = collectDispSideEffects(act);
+      entries.push({
+        kind: "outcome_session",
+        key: `os_${act.id}`,
+        dispAct: act,
         stageAct,
         callbackAct,
         timestamp: act.created_at,
@@ -570,6 +615,68 @@ export function LeadTimeline({
                             {stageAct?.description && <div className="text-muted-foreground">{stageAct.description}</div>}
                             {callbackAct?.description && <div className="text-muted-foreground">{callbackAct.description}</div>}
                             {cMeta.note && <div>Phone Note: {cMeta.note}</div>}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  if (entry.kind === "outcome_session") {
+                    const { dispAct, stageAct, callbackAct } = entry;
+                    const dMeta = parseMeta(dispAct.metadata);
+                    const isExpanded = expandedKeys.has(entry.key);
+                    return (
+                      <div
+                        key={entry.key}
+                        onClick={() => toggleExpand(entry.key)}
+                        className="relative rounded-xl border border-border/80 bg-card/80 px-2.5 py-2 space-y-1 cursor-pointer hover:bg-muted/20"
+                      >
+                        <span className="absolute -left-[22px] top-3 w-2.5 h-2.5 rounded-full bg-primary ring-4 ring-background" />
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <span className="text-[11px] font-semibold text-foreground">{dispAct.title}</span>
+                            {dispAct.new_value && (
+                              <Badge className="text-[9px] h-4 px-1.5 py-0 bg-primary/15 text-primary border border-primary/30">
+                                {dispAct.new_value}
+                              </Badge>
+                            )}
+                            {dMeta && <VerificationPill status={dMeta.call_verified} />}
+                          </div>
+                          <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                            {formatClock(entry.timestamp)}
+                          </span>
+                        </div>
+                        <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                          {dispAct.performed_by_name && <span>{dispAct.performed_by_name}</span>}
+                          {stageAct?.new_value && (
+                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
+                              <ArrowRight className="w-2.5 h-2.5" />
+                              <span>
+                                {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
+                              </span>
+                            </Badge>
+                          )}
+                          {callbackAct?.new_value && (
+                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                              <CalendarClock className="w-2.5 h-2.5" />
+                              <span>
+                                Callback:{" "}
+                                {new Date(callbackAct.new_value).toLocaleString("en-IN", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </span>
+                            </Badge>
+                          )}
+                        </div>
+                        {isExpanded && (dispAct.description || stageAct?.description || callbackAct?.description) && (
+                          <div className="rounded-lg bg-muted/30 border border-border/50 p-2 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-1">
+                            {dispAct.description && <div>{dispAct.description}</div>}
+                            {stageAct?.description && <div className="text-muted-foreground">{stageAct.description}</div>}
+                            {callbackAct?.description && <div className="text-muted-foreground">{callbackAct.description}</div>}
                           </div>
                         )}
                       </div>

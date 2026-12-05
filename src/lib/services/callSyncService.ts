@@ -47,6 +47,18 @@ function getIstDateString(offsetDays = 0): string {
 }
 
 /**
+ * Parses either ISO-8601 (with Z/offset) or SQLite UTC CURRENT_TIMESTAMP ("YYYY-MM-DD HH:MM:SS") into UTC ms.
+ */
+function parseUtcMs(raw?: string | null): number {
+  const s = String(raw || "").trim();
+  if (!s) return NaN;
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)) {
+    return new Date(s.replace(" ", "T") + "Z").getTime();
+  }
+  return new Date(s).getTime();
+}
+
+/**
  * Parses Linkmy IST date strings like "2026-12-05 13:51:36" or "03 Dec 2026, 02:48 PM" into ISO-8601 UTC.
  */
 function parseIstToIso(raw?: string | null): string {
@@ -760,18 +772,25 @@ export class CallSyncService {
       } catch {}
       if (meta.call_verified === true && meta.call_log_id) continue;
 
-      const dispMs = new Date(d.created_at).getTime();
+      const dispMs = parseUtcMs(d.created_at);
       if (Number.isNaN(dispMs)) continue;
 
       const explicitMatch = meta.call_log_id
         ? calls.find((c) => Number(c.id) === Number(meta.call_log_id))
         : undefined;
-      const match =
-        explicitMatch ||
-        calls.find((c) => {
-          const cMs = new Date(c.call_timestamp).getTime();
-          return !Number.isNaN(cMs) && Math.abs(cMs - dispMs) <= windowMs;
-        });
+      let match = explicitMatch;
+      if (!match) {
+        let bestDiff = Infinity;
+        for (const c of calls) {
+          const cMs = parseUtcMs(c.call_timestamp);
+          if (Number.isNaN(cMs)) continue;
+          const diff = Math.abs(cMs - dispMs);
+          if (diff <= windowMs && diff < bestDiff) {
+            bestDiff = diff;
+            match = c;
+          }
+        }
+      }
 
       if (match) {
         meta.call_verified = true;
@@ -1090,7 +1109,7 @@ export class CallSyncService {
       try {
         const cfg = this.getRawSettings();
         if (!cfg.is_enabled || !cfg.company_key) return;
-        const lastMs = cfg.last_synced_at ? new Date(cfg.last_synced_at).getTime() : 0;
+        const lastMs = cfg.last_synced_at ? parseUtcMs(cfg.last_synced_at) : 0;
         if (Date.now() - lastMs < cfg.sync_interval_seconds * 1000) return;
         await this.syncNow({ from: getIstDateString(0), to: getIstDateString(0) });
       } catch {
