@@ -258,9 +258,7 @@ export function EnhancedLeadDrawer({
     }
   };
 
-  // Live Calling Timer & On-Demand Intent State
-  const [isCalling, setIsCalling] = useState(false);
-  const [callDuration, setCallDuration] = useState(0);
+  // On-Demand Dialer & Unmask State
   const [isDialing, setIsDialing] = useState(false);
   const [unmaskedPhone, setUnmaskedPhone] = useState<string | null>(null);
   const [isUnmasking, setIsUnmasking] = useState(false);
@@ -282,20 +280,6 @@ export function EnhancedLeadDrawer({
     setDuplicateContactNotice(null);
   }, [lead?.id]);
 
-  useEffect(() => {
-    let interval: any = null;
-    if (isCalling) {
-      interval = setInterval(() => {
-        setCallDuration((c) => c + 1);
-      }, 1000);
-    } else {
-      setCallDuration(0);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [isCalling]);
-
   const handleStartCall = async (contactId?: string) => {
     if (!lead?.id) return;
     try {
@@ -308,9 +292,7 @@ export function EnhancedLeadDrawer({
         }
       );
       if (error) throw new Error(error.message);
-      setIsCalling(true);
       setCallOutcomePending(true);
-      setCallDuration(0);
       if (data?.dialUri) {
         window.location.href = data.dialUri;
       }
@@ -436,23 +418,10 @@ export function EnhancedLeadDrawer({
     }
   };
 
-  const handleEndCall = () => {
-    const mins = Math.floor(callDuration / 60);
-    const secs = callDuration % 60;
-    const durStr = `${mins}m ${secs.toString().padStart(2, "0")}s`;
-    setIsCalling(false);
-    setCallOutcomePending(true);
-    setCallNotes((prev) =>
-      prev ? `[Call Duration: ${durStr}]\n${prev}` : `[Call Duration: ${durStr}] `
-    );
-    // Switch to overview tab so telecaller has the 4 outcome tiles immediately available
-    setActiveTab("overview");
-  };
-
   // Navigation Gatekeeper Lock:
-  // Blocks stepper navigation if a call is active, call outcome is pending, a disposition is selected, or call notes have been typed.
+  // Blocks stepper navigation if call outcome is pending, a disposition is selected, or call notes have been typed.
   const isNavigationLocked = Boolean(
-    isCalling || callOutcomePending || selectedDispId || (callNotes.trim().length > 0)
+    callOutcomePending || selectedDispId || (callNotes.trim().length > 0)
   );
 
   const handleAttemptClose = () => {
@@ -1095,9 +1064,9 @@ export function EnhancedLeadDrawer({
                       type="button"
                       size="sm"
                       onClick={() => handleStartCall()}
-                      disabled={isCalling || isDialing}
+                      disabled={isDialing}
                       aria-label="Call student"
-                      title={isCalling ? "In Call" : "Call Student"}
+                      title="Call Student"
                       className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs gap-1.5 cursor-pointer"
                     >
                       {isDialing ? (
@@ -1106,7 +1075,7 @@ export function EnhancedLeadDrawer({
                         <PhoneCall className="w-4 h-4" />
                       )}
                       <span className="hidden sm:inline text-xs font-semibold">
-                        {isCalling ? "In Call" : "Call"}
+                        Call
                       </span>
                     </Button>
                     <Button
@@ -1221,28 +1190,6 @@ export function EnhancedLeadDrawer({
                 className="h-6 px-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
               >
                 View
-              </Button>
-            </div>
-          )}
-
-          {/* Active Call Live Stopwatch Banner */}
-          {isCalling && (
-            <div className="mt-3.5 p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between shadow-sm animate-pulse">
-              <div className="flex items-center gap-2.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
-                <span className="w-3 h-3 rounded-full bg-rose-500 animate-ping" />
-                <span className="font-medium">Call Active:</span>
-                <span className="font-mono text-base font-bold tabular-nums">
-                  {Math.floor(callDuration / 60)}:{(callDuration % 60).toString().padStart(2, "0")}
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={handleEndCall}
-                className="h-8 text-xs font-semibold gap-1.5 px-3 rounded-lg shadow-2xs"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-                <span>End Call & Log Outcome</span>
               </Button>
             </div>
           )}
@@ -1915,7 +1862,7 @@ export function EnhancedLeadDrawer({
                               type="button"
                               size="sm"
                               onClick={() => handleStartCall(cnt.id)}
-                              disabled={isDialing || isCalling}
+                              disabled={isDialing}
                               className="min-h-[38px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer"
                             >
                               <PhoneCall className="w-3.5 h-3.5" />

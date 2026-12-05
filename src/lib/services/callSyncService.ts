@@ -611,10 +611,129 @@ export class CallSyncService {
       SyncService.publish("system", "callsync_updated");
     }
 
+    this.reconcileAllPendingDispositions();
+
     return { synced, matched, unmatched };
   }
 
-  static hasRecentCallForLead(leadId: number, windowMinutes = 60): boolean {
+  /**
+   * Reconciles dispositions against callsync_logs using a ±15 minute window
+   * to account for Linkmy phone app's 5-minute sync delay:
+   * - Matching call within ±15m -> call_verified = true
+   * - No matching call & older than 15m -> call_verified = false
+   */
+  static reconcileDispositionsForLead(leadId: number) {
+    const db = getDatabase();
+    const disps = db
+      .prepare(
+        `SELECT id, metadata, created_at FROM lead_activities
+         WHERE lead_id = ? AND activity_type = 'disposition'
+         ORDER BY id DESC LIMIT 20`
+      )
+      .all(leadId) as { id: number; metadata?: string | null; created_at: string }[];
+
+    const calls = db
+      .prepare(`SELECT id, call_timestamp FROM callsync_logs WHERE lead_id = ?`)
+      .all(leadId) as { id: number; call_timestamp: string }[];
+
+    const nowMs = Date.now();
+    const windowMs = 15 * 60 * 1000;
+
+    for (const d of disps) {
+      let meta: Record<string, any> = {};
+      try {
+        meta = d.metadata ? JSON.parse(d.metadata) : {};
+      } catch {}
+      if (meta.call_verified === true) continue;
+
+      const dispMs = new Date(d.created_at).getTime();
+      if (Number.isNaN(dispMs)) continue;
+
+      const match = calls.find((c) => {
+        const cMs = new Date(c.call_timestamp).getTime();
+        return !Number.isNaN(cMs) && Math.abs(cMs - dispMs) <= windowMs;
+      });
+
+      if (match) {
+        meta.call_verified = true;
+        meta.call_log_id = match.id;
+        db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
+      } else if (nowMs - dispMs > windowMs && meta.call_verified === "pending") {
+        meta.call_verified = false;
+        db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
+      }
+    }
+  }
+
+  static reconcileAllPendingDispositions() {
+    const db = getDatabase();
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT lead_id FROM lead_activities
+         WHERE activity_type = 'disposition'
+           AND (metadata LIKE '%"call_verified":"pending"%' OR metadata LIKE '%"call_verified":false%')
+         LIMIT 200`
+      )
+      .all() as { lead_id: number }[];
+    for (const r of rows) {
+      this.reconcileDispositionsForLead(r.lead_id);
+    }
+  }
+
+  static getReconciliationSummary(userScope: { userId: string; role: string; canViewAllLeads: boolean }) {
+    this.reconcileAllPendingDispositions();
+    const db = getDatabase();
+    const userFilterSql = userScope.canViewAllLeads ? "" : "AND la.performed_by_id = ?";
+    const userFilterCallSql = userScope.canViewAllLeads ? "" : "AND cs.user_id = ?";
+    const params = userScope.canViewAllLeads ? [] : [userScope.userId];
+
+    // Scenario 1: Dispositions flagged unverified (older than 15m with no call in ±15m)
+    const unverifiedDispositions = db
+      .prepare(
+        `SELECT la.id, la.lead_id, la.title, la.new_value, la.performed_by_name, la.created_at,
+                l.lead_code, l.name AS lead_name, l.phone
+         FROM lead_activities la
+         JOIN leads l ON la.lead_id = l.id
+         WHERE la.activity_type = 'disposition'
+           AND la.metadata LIKE '%"call_verified":false%'
+           ${userFilterSql}
+         ORDER BY la.created_at DESC
+         LIMIT 50`
+      )
+      .all(...params);
+
+    // Scenario 2: Synced calls with no disposition within ±15m
+    const unloggedCalls = db
+      .prepare(
+        `SELECT cs.id, cs.lead_id, cs.call_type, cs.duration_sec, cs.ring_sec, cs.contact_number,
+                cs.matched_label, cs.call_time_ist, cs.call_timestamp, cs.caller_name,
+                l.lead_code, l.name AS lead_name, u.name AS mapped_user_name
+         FROM callsync_logs cs
+         JOIN leads l ON cs.lead_id = l.id
+         LEFT JOIN users u ON cs.user_id = u.id
+         WHERE cs.lead_id IS NOT NULL
+           ${userFilterCallSql}
+           AND NOT EXISTS (
+             SELECT 1 FROM lead_activities la
+             WHERE la.lead_id = cs.lead_id
+               AND la.activity_type = 'disposition'
+               AND ABS(strftime('%s', la.created_at) - strftime('%s', cs.call_timestamp)) <= 900
+           )
+         ORDER BY cs.call_timestamp DESC
+         LIMIT 50`
+      )
+      .all(...params);
+
+    const unmatchedCalls = this.listUnmatchedCalls(userScope, 100);
+
+    return {
+      unverifiedDispositions,
+      unloggedCalls,
+      unmatchedCalls,
+    };
+  }
+
+  static hasRecentCallForLead(leadId: number, windowMinutes = 15): boolean {
     const db = getDatabase();
     const cutoff = new Date(Date.now() - windowMinutes * 60 * 1000).toISOString();
     const row = db
@@ -762,6 +881,7 @@ export class CallSyncService {
       });
     }
 
+    this.reconcileDispositionsForLead(leadId);
     SyncService.publish("system", `lead_callsync:${leadId}`);
     return { linkedCalls: matchingCalls.length, leadId };
   }

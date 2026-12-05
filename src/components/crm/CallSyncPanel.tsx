@@ -40,6 +40,9 @@ export function CallSyncPanel({
 
   const [callers, setCallers] = useState<any[]>([]);
   const [unmatched, setUnmatched] = useState<any[]>([]);
+  const [unloggedCalls, setUnloggedCalls] = useState<any[]>([]);
+  const [unverifiedDisps, setUnverifiedDisps] = useState<any[]>([]);
+  const [reconTab, setReconTab] = useState<"unmatched" | "unlogged" | "unverified">("unmatched");
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
@@ -68,14 +71,16 @@ export function CallSyncPanel({
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const promises: Promise<any>[] = [fetch("/api/callsync/unmatched", { cache: "no-store" })];
+      const promises: Promise<any>[] = [fetch("/api/callsync/reconciliation", { cache: "no-store" })];
       if (canManageTeam) {
         promises.push(fetch("/api/callsync/settings", { cache: "no-store" }));
       }
-      const [unmRes, setRes] = await Promise.all(promises);
-      if (unmRes?.ok) {
-        const uData = await unmRes.json();
-        setUnmatched(uData.calls || []);
+      const [recRes, setRes] = await Promise.all(promises);
+      if (recRes?.ok) {
+        const rData = await recRes.json();
+        setUnmatched(rData.unmatchedCalls || []);
+        setUnloggedCalls(rData.unloggedCalls || []);
+        setUnverifiedDisps(rData.unverifiedDispositions || []);
       }
       if (setRes?.ok) {
         const sData = await setRes.json();
@@ -425,11 +430,28 @@ export function CallSyncPanel({
             </div>
           )}
 
-          {/* Unmatched Calls (Role-Scoped) */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="font-semibold text-foreground">
-                Unmatched Calls ({unmatched.length}) — Link as Alternate Number or Create Lead
+          {/* 3-Scenario Call Reconciliation Tabs (Role-Scoped) */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: "unmatched", label: `Unmatched Numbers (${unmatched.length})` },
+                  { id: "unlogged", label: `Unlogged Calls (${unloggedCalls.length})` },
+                  { id: "unverified", label: `Unverified Dispositions (${unverifiedDisps.length})` },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setReconTab(t.id as any)}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                      reconTab === t.id
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
               <Button type="button" size="sm" variant="ghost" onClick={loadData} disabled={loading} className="h-7 text-[11px] gap-1">
                 <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
@@ -437,7 +459,63 @@ export function CallSyncPanel({
               </Button>
             </div>
 
-            {unmatched.length === 0 ? (
+            {reconTab === "unlogged" && (
+              unloggedCalls.length === 0 ? (
+                <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
+                  All synced calls have matching dispositions within ±15 minutes.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                  {unloggedCalls.map((c) => (
+                    <div key={c.id} className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-foreground">{c.lead_code} · {c.lead_name || "Unnamed"}</span>
+                          <Badge variant="outline" className="text-[10px] capitalize">{c.call_type}</Badge>
+                          <Badge variant="outline" className="text-[10px]">{c.duration_sec}s</Badge>
+                          {c.matched_label && <Badge variant="secondary" className="text-[10px]">{c.matched_label}</Badge>}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          {c.contact_number} · Caller: {c.mapped_user_name || c.caller_name} · {c.call_time_ist}
+                        </div>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300">
+                        Pending Disposition
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+
+            {reconTab === "unverified" && (
+              unverifiedDisps.length === 0 ? (
+                <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
+                  No unverified dispositions (all dispositions matched a call within ±15m or are within the 5m sync grace window).
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                  {unverifiedDisps.map((d) => (
+                    <div key={d.id} className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-bold text-foreground">{d.lead_code} · {d.lead_name || "Unnamed"}</span>
+                          {d.new_value && <Badge variant="outline" className="text-[10px]">{d.new_value}</Badge>}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          Logged by {d.performed_by_name} · {new Date(d.created_at).toLocaleString()}
+                        </div>
+                      </div>
+                      <Badge variant="outline" className="text-[10px] border-rose-500/40 text-rose-700 dark:text-rose-300">
+                        No Call in ±15m
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )
+            )}
+
+            {reconTab === "unmatched" && (unmatched.length === 0 ? (
               <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
                 No unmatched calls right now.
               </div>
@@ -541,7 +619,7 @@ export function CallSyncPanel({
                   </div>
                 ))}
               </div>
-            )}
+            ))}
           </div>
         </div>
       )}

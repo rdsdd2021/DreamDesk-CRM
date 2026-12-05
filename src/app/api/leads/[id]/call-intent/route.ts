@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { CallSyncService } from "@/lib/services/callSyncService";
+import { getDefaultCountryCode } from "@/lib/db/database";
 import { maskPhoneNumber, cleanPhoneDigits } from "@/lib/utils/phoneMasker";
 
 export const dynamic = "force-dynamic";
@@ -66,24 +68,28 @@ export async function POST(
     const rawDigits = cleanPhoneDigits(targetPhone);
     const maskedPhone = maskPhoneNumber(targetPhone);
 
-    // Format dial URI: If starts with + (e.g. +91), keep the +
+    // Format dial URI using configured default country code
+    const defaultCc = getDefaultCountryCode();
     let dialNumber = rawDigits;
     if (targetPhone.trim().startsWith("+")) {
       dialNumber = `+${rawDigits}`;
     } else if (rawDigits.length === 10) {
-      // Default to +91 if 10-digit Indian mobile
-      dialNumber = `+91${rawDigits}`;
+      const ccDigits = defaultCc.replace(/[^0-9]/g, "") || "91";
+      dialNumber = `+${ccDigits}${rawDigits}`;
     }
 
-    // Automatically record an outbound call attempt in the compliance audit trail
-    LeadsService.logLeadActivity({
-      lead_id: leadId,
-      activity_type: "call_attempt",
-      title: `Outbound Call Initiated (${targetLabel})`,
-      description: `Dialer intent activated on ${targetLabel} number by ${currentUser.name} (${currentUser.role})`,
-      new_value: maskedPhone,
-      performed_by_name: currentUser.name || "Counselor",
-    });
+    // Only log call_attempt when Linkmy CallSync is NOT enabled (to avoid duplicate entries)
+    const csCfg = CallSyncService.getRawSettings();
+    if (!csCfg.is_enabled || !csCfg.company_key) {
+      LeadsService.logLeadActivity({
+        lead_id: leadId,
+        activity_type: "call_attempt",
+        title: `Outbound Call Initiated (${targetLabel})`,
+        description: `Dialer intent activated on ${targetLabel} number by ${currentUser.name} (${currentUser.role})`,
+        new_value: maskedPhone,
+        performed_by_name: currentUser.name || "Counselor",
+      });
+    }
 
     return NextResponse.json({
       success: true,

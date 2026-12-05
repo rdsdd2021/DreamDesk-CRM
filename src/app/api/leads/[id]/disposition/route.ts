@@ -37,13 +37,13 @@ export async function POST(
     const body = await request.json();
     const { disposition_id, sub_disposition_id, notes, callback_at, status, call_outcome } = body;
 
-    let callVerified: boolean | null = null;
+    let callVerified: true | "pending" | null = null;
     const csCfg = CallSyncService.getRawSettings();
     if (csCfg.is_enabled && csCfg.company_key) {
       await CallSyncService.syncNow({
         onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
       }).catch(() => null);
-      callVerified = CallSyncService.hasRecentCallForLead(leadId, 60);
+      callVerified = CallSyncService.hasRecentCallForLead(leadId, 15) ? true : "pending";
     }
 
     const updatedLead = LeadsService.updateLeadDisposition(
@@ -57,7 +57,7 @@ export async function POST(
       call_outcome !== undefined ? call_outcome : null
     );
 
-    if (callVerified === false) {
+    if (callVerified !== null) {
       try {
         const db = getDatabase();
         const latestDisp = db
@@ -72,7 +72,7 @@ export async function POST(
           try {
             meta = latestDisp.metadata ? JSON.parse(latestDisp.metadata) : {};
           } catch {}
-          meta.call_verified = false;
+          meta.call_verified = callVerified;
           db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
             JSON.stringify(meta),
             latestDisp.id
