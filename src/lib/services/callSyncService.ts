@@ -46,12 +46,29 @@ function getIstDateString(offsetDays = 0): string {
 }
 
 /**
- * Parses Linkmy IST date strings like "03 Dec 2026, 02:48 PM" into ISO-8601 UTC.
+ * Parses Linkmy IST date strings like "2026-12-05 13:51:36" or "03 Dec 2026, 02:48 PM" into ISO-8601 UTC.
  */
 function parseIstToIso(raw?: string | null): string {
   const str = String(raw || "").trim();
   if (!str) return new Date().toISOString();
 
+  // Format 1 (actual API output): "YYYY-MM-DD HH:mm:ss" in IST
+  const isoLike = str.match(/^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (isoLike) {
+    const utcMs =
+      Date.UTC(
+        Number(isoLike[1]),
+        Number(isoLike[2]) - 1,
+        Number(isoLike[3]),
+        Number(isoLike[4]),
+        Number(isoLike[5]),
+        Number(isoLike[6] || 0)
+      ) -
+      5.5 * 3600 * 1000;
+    return new Date(utcMs).toISOString();
+  }
+
+  // Format 2: "03 Dec 2026, 02:48 PM" in IST
   const m = str.match(/^(\d{1,2})\s+([A-Za-z]{3})\s+(\d{4}),?\s+(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
   if (m) {
     const months: Record<string, number> = {
@@ -424,6 +441,28 @@ export class CallSyncService {
 
     const fromDate = options?.from || getIstDateString(-1);
     const toDate = options?.to || getIstDateString(0);
+
+    // Chunk ranges > 30 days into 30-day windows to avoid Linkmy timeouts
+    const startMs = new Date(`${fromDate}T00:00:00Z`).getTime();
+    const endMs = new Date(`${toDate}T00:00:00Z`).getTime();
+    if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs - startMs > 30 * 86400 * 1000) {
+      let totalSynced = 0;
+      let totalMatched = 0;
+      let totalUnmatched = 0;
+      let curMs = startMs;
+      while (curMs <= endMs) {
+        const chunkEndMs = Math.min(endMs, curMs + 29 * 86400 * 1000);
+        const cFrom = new Date(curMs).toISOString().slice(0, 10);
+        const cTo = new Date(chunkEndMs).toISOString().slice(0, 10);
+        const res = await this.syncNow({ from: cFrom, to: cTo, onlyUserId: options?.onlyUserId });
+        totalSynced += res.synced;
+        totalMatched += res.matched;
+        totalUnmatched += res.unmatched;
+        curMs = chunkEndMs + 86400 * 1000;
+      }
+      return { synced: totalSynced, matched: totalMatched, unmatched: totalUnmatched };
+    }
+
     const db = getDatabase();
 
     const summary = await this.fetchReport(fromDate, toDate);

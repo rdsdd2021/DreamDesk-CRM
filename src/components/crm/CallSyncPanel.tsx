@@ -46,6 +46,13 @@ export function CallSyncPanel({
   const [savingMap, setSavingMap] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  // Historical Backfill range
+  const [backfillFrom, setBackfillFrom] = useState(() => {
+    const d = new Date(Date.now() - 7 * 86400 * 1000);
+    return d.toISOString().slice(0, 10);
+  });
+  const [backfillTo, setBackfillTo] = useState(() => new Date().toISOString().slice(0, 10));
+
   // Link-to-lead inline state
   const [linkingCallId, setLinkingCallId] = useState<number | null>(null);
   const [leadQuery, setLeadQuery] = useState("");
@@ -143,10 +150,14 @@ export function CallSyncPanel({
     }
   };
 
-  const handleSyncNow = async () => {
+  const handleSyncNow = async (customFrom?: string, customTo?: string) => {
     setSyncing(true);
     try {
-      const res = await fetch("/api/callsync/sync", { method: "POST" });
+      const res = await fetch("/api/callsync/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(customFrom && customTo ? { from: customFrom, to: customTo } : {}),
+      });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sync failed");
       showNotice(
@@ -277,11 +288,60 @@ export function CallSyncPanel({
                     size="sm"
                     variant="outline"
                     disabled={syncing}
-                    onClick={handleSyncNow}
+                    onClick={() => handleSyncNow()}
                     className="h-7 text-[11px] gap-1"
                   >
                     <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
                     <span>{syncing ? "Syncing..." : "Sync Calls Now"}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {/* Historical Backfill Bar */}
+              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/50">
+                <span className="text-[11px] font-medium text-muted-foreground">Backfill History:</span>
+                {[7, 30, 90].map((days) => (
+                  <Button
+                    key={days}
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={syncing}
+                    onClick={() => {
+                      const to = new Date().toISOString().slice(0, 10);
+                      const from = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
+                      setBackfillFrom(from);
+                      setBackfillTo(to);
+                      handleSyncNow(from, to);
+                    }}
+                    className="h-7 text-[11px] px-2"
+                  >
+                    Last {days}d
+                  </Button>
+                ))}
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <Input
+                    type="date"
+                    value={backfillFrom}
+                    onChange={(e) => setBackfillFrom(e.target.value)}
+                    className="h-7 text-[11px] w-32"
+                  />
+                  <span className="text-[11px] text-muted-foreground">→</span>
+                  <Input
+                    type="date"
+                    value={backfillTo}
+                    onChange={(e) => setBackfillTo(e.target.value)}
+                    className="h-7 text-[11px] w-32"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={syncing}
+                    onClick={() => handleSyncNow(backfillFrom, backfillTo)}
+                    className="h-7 text-[11px]"
+                  >
+                    Sync Range
                   </Button>
                 </div>
               </div>
