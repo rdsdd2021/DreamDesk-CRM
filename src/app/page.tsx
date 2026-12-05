@@ -55,6 +55,7 @@ import { ActivityWorkspace } from "@/components/crm/ActivityWorkspace";
 import { PoliciesWorkspace } from "@/components/crm/PoliciesWorkspace";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { SystemDiagnosticsDrawer } from "@/components/crm/SystemDiagnosticsDrawer";
+import { ApiKeysDialog } from "@/components/crm/ApiKeysDialog";
 import { GlobalAiCopilotDrawer } from "@/components/crm/GlobalAiCopilotDrawer";
 import { GlobalErrorBoundary } from "@/components/ui/GlobalErrorBoundary";
 import { WorkspaceErrorBoundary } from "@/components/ui/WorkspaceErrorBoundary";
@@ -236,6 +237,7 @@ export default function CRMPage() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isCommandCenterOpen, setIsCommandCenterOpen] = useState(false);
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
+  const [isApiKeysOpen, setIsApiKeysOpen] = useState(false);
   const [isAiCopilotOpen, setIsAiCopilotOpen] = useState(false);
   const [orgName, setOrgName] = useState<string>("DreamDesk CRM");
 
@@ -1654,6 +1656,7 @@ export default function CRMPage() {
         allowedViews={permissions?.allowedViews}
         onLogout={handleLogout}
         onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
+        onOpenApiKeys={() => setIsApiKeysOpen(true)}
         orgName={orgName}
       />
 
@@ -2357,6 +2360,10 @@ export default function CRMPage() {
               setIsMobileNavOpen(false);
               setIsDiagnosticsOpen(true);
             }}
+            onOpenApiKeys={() => {
+              setIsMobileNavOpen(false);
+              setIsApiKeysOpen(true);
+            }}
             isMobileDrawer={true}
             onCloseMobileDrawer={() => setIsMobileNavOpen(false)}
           />
@@ -2379,6 +2386,12 @@ export default function CRMPage() {
       <SystemDiagnosticsDrawer
         isOpen={isDiagnosticsOpen}
         onClose={() => setIsDiagnosticsOpen(false)}
+      />
+
+      {/* External API Keys Management Modal */}
+      <ApiKeysDialog
+        open={isApiKeysOpen}
+        onOpenChange={setIsApiKeysOpen}
       />
 
       {/* Global CRM-Wide AI Copilot Drawer */}

@@ -25,6 +25,8 @@ import {
   Smartphone,
   Download,
   Megaphone,
+  KeyRound,
+  BookOpen,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { User } from "@/types/crm";
@@ -41,6 +43,7 @@ interface AppSidebarProps {
   allowedViews?: string[];
   onLogout?: () => void;
   onOpenDiagnostics?: () => void;
+  onOpenApiKeys?: () => void;
   isMobileDrawer?: boolean;
   onCloseMobileDrawer?: () => void;
   orgName?: string;
@@ -58,6 +61,7 @@ export function AppSidebar({
   allowedViews,
   onLogout,
   onOpenDiagnostics,
+  onOpenApiKeys,
   isMobileDrawer = false,
   onCloseMobileDrawer,
   orgName,
@@ -264,6 +268,31 @@ export function AppSidebar({
 
       {/* Bottom User Profile & Performance Widget */}
       <div className="p-3 border-t border-border/60 bg-muted/20 space-y-2">
+        {currentUser?.role === "admin" && !isCollapsed && (
+          <div className="flex items-center gap-1.5">
+            {onOpenApiKeys && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={onOpenApiKeys}
+                className="flex-1 h-7 px-2 text-[11px] gap-1 justify-center bg-card"
+              >
+                <KeyRound className="w-3 h-3 text-primary" />
+                <span>API Keys</span>
+              </Button>
+            )}
+            <a
+              href="/api/docs"
+              target="_blank"
+              rel="noreferrer"
+              className="flex-1 h-7 px-2 text-[11px] gap-1 inline-flex items-center justify-center rounded-md border border-border bg-card hover:bg-accent hover:text-accent-foreground font-medium transition-colors"
+            >
+              <BookOpen className="w-3 h-3 text-primary" />
+              <span>API Docs</span>
+            </a>
+          </div>
+        )}
         {currentUser && (
           !isCollapsed ? (
             <div className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-card border border-border/70">

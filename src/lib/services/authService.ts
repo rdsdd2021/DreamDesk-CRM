@@ -160,36 +160,7 @@ export class AuthService {
     return { sessionId, expiresAt };
   }
 
-  static getSession(sessionId: string): AuthSession | null {
-    if (!sessionId) return null;
-    const db = getDatabase();
-
-    const row = db.prepare(`
-      SELECT 
-        s.id as session_id,
-        s.expires_at,
-        u.id,
-        u.name,
-        u.email,
-        u.role,
-        u.status,
-        u.avatar_color,
-        u.last_login_at,
-        u.last_login_ip,
-        u.last_login_location,
-        u.deactivated_at,
-        u.deactivated_by,
-        u.team_lead_id,
-        u.max_leads_cap,
-        u.permissions_override,
-        u.created_at
-      FROM sessions s
-      JOIN users u ON s.user_id = u.id
-      WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.status = 'active'
-    `).get(sessionId) as any;
-
-    if (!row) return null;
-
+  private static buildAuthSessionFromRow(row: any): AuthSession {
     const role = (row.role as UserRole) || "counselor";
     const basePermissions = ROLE_PERMISSIONS[role] || ROLE_PERMISSIONS.counselor;
     let parsedOverride: Record<string, boolean> | null = null;
@@ -226,6 +197,80 @@ export class AuthService {
       expiresAt: row.expires_at,
       permissions,
     };
+  }
+
+  static getSession(sessionId: string): AuthSession | null {
+    if (!sessionId) return null;
+    const db = getDatabase();
+
+    const row = db.prepare(`
+      SELECT 
+        s.id as session_id,
+        s.expires_at,
+        u.id,
+        u.name,
+        u.email,
+        u.role,
+        u.status,
+        u.avatar_color,
+        u.last_login_at,
+        u.last_login_ip,
+        u.last_login_location,
+        u.deactivated_at,
+        u.deactivated_by,
+        u.team_lead_id,
+        u.max_leads_cap,
+        u.permissions_override,
+        u.created_at
+      FROM sessions s
+      JOIN users u ON s.user_id = u.id
+      WHERE s.id = ? AND s.expires_at > CURRENT_TIMESTAMP AND u.status = 'active'
+    `).get(sessionId) as any;
+
+    if (!row) return null;
+    return this.buildAuthSessionFromRow(row);
+  }
+
+  static getSessionFromApiKey(rawKey: string): AuthSession | null {
+    const trimmed = String(rawKey || "").trim();
+    if (!trimmed) return null;
+    const keyHash = crypto.createHash("sha256").update(trimmed).digest("hex");
+    const db = getDatabase();
+
+    const row = db.prepare(`
+      SELECT 
+        k.id as api_key_id,
+        u.id,
+        u.name,
+        u.email,
+        u.role,
+        u.status,
+        u.avatar_color,
+        u.last_login_at,
+        u.last_login_ip,
+        u.last_login_location,
+        u.deactivated_at,
+        u.deactivated_by,
+        u.team_lead_id,
+        u.max_leads_cap,
+        u.permissions_override,
+        u.created_at
+      FROM api_keys k
+      JOIN users u ON k.user_id = u.id
+      WHERE k.key_hash = ? AND k.is_active = 1 AND u.status = 'active'
+    `).get(keyHash) as any;
+
+    if (!row) return null;
+
+    try {
+      db.prepare("UPDATE api_keys SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?").run(row.api_key_id);
+    } catch {}
+
+    return this.buildAuthSessionFromRow({
+      ...row,
+      session_id: `apikey:${row.api_key_id}`,
+      expires_at: "2099-12-31T23:59:59.000Z",
+    });
   }
 
   static deleteSession(sessionId: string): void {
@@ -543,19 +588,43 @@ export class AuthService {
   }
 
   /**
-   * Helper to extract and validate session from an incoming NextRequest.
+   * Helper to extract and validate session from an incoming NextRequest (cookie or API key header).
    */
-  static getSessionFromRequest(request: { cookies: { get: (name: string) => { value?: string } | undefined } }): AuthSession | null {
+  static getSessionFromRequest(request: {
+    cookies: { get: (name: string) => { value?: string } | undefined };
+    headers?: { get: (name: string) => string | null };
+  }): AuthSession | null {
     const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    if (!sessionId) return null;
-    return this.getSession(sessionId);
+    if (sessionId) {
+      const cookieSession = this.getSession(sessionId);
+      if (cookieSession) return cookieSession;
+    }
+
+    if (request.headers) {
+      const authHeader = request.headers.get("authorization") || "";
+      if (authHeader.toLowerCase().startsWith("bearer ")) {
+        const token = authHeader.slice(7).trim();
+        const apiKeySession = this.getSessionFromApiKey(token);
+        if (apiKeySession) return apiKeySession;
+      }
+      const xApiKey = request.headers.get("x-api-key");
+      if (xApiKey) {
+        const apiKeySession = this.getSessionFromApiKey(xApiKey);
+        if (apiKeySession) return apiKeySession;
+      }
+    }
+
+    return null;
   }
 
   /**
    * Enforces authentication and optional role permission on an incoming request.
    */
   static requireAuth(
-    request: { cookies: { get: (name: string) => { value?: string } | undefined } },
+    request: {
+      cookies: { get: (name: string) => { value?: string } | undefined };
+      headers?: { get: (name: string) => string | null };
+    },
     requiredPermission?: keyof RolePermissions
   ): { session: AuthSession; errorResponse?: null } | { session?: null; errorResponse: { error: string; status: number } } {
     const session = this.getSessionFromRequest(request);
