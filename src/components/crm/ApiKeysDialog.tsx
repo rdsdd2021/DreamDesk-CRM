@@ -5,7 +5,18 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { KeyRound, Webhook, Plus, Copy, Check, Trash2, ExternalLink, Send } from "lucide-react";
+import {
+  KeyRound,
+  Webhook,
+  Plus,
+  Copy,
+  Check,
+  Trash2,
+  ExternalLink,
+  Send,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
 
 interface ApiKeyItem {
   id: string;
@@ -19,23 +30,53 @@ interface ApiKeyItem {
   created_at: string;
 }
 
+interface DeliveryLogItem {
+  id: number;
+  event: string;
+  status: number;
+  attempt: number;
+  payload_preview?: string | null;
+  response_preview?: string | null;
+  created_at: string;
+}
+
 interface WebhookItem {
   id: string;
   name: string;
   url: string;
   events: string[];
+  payload_mode: "rich" | "full_360" | "custom";
+  payload_sections: string[];
   is_active: number;
   last_status?: number | null;
   last_triggered_at?: string | null;
   created_at: string;
+  recent_deliveries?: DeliveryLogItem[];
 }
 
 const AVAILABLE_EVENTS = [
   { id: "lead.created", label: "Lead Created" },
   { id: "lead.updated", label: "Lead Updated" },
   { id: "lead.deleted", label: "Lead Deleted" },
+  { id: "lead.assigned", label: "Lead Assigned" },
   { id: "disposition.logged", label: "Disposition Logged" },
+  { id: "stage.changed", label: "Stage Changed" },
+  { id: "callback.scheduled", label: "Callback Scheduled" },
   { id: "call.synced", label: "Call Synced" },
+  { id: "whatsapp.received", label: "WhatsApp Received" },
+];
+
+const PAYLOAD_SECTIONS = [
+  { id: "lead", label: "Lead Profile & Attributes" },
+  { id: "event", label: "Raw Event Data" },
+  { id: "disposition", label: "Disposition & Notes" },
+  { id: "call", label: "Matched Call & Recording" },
+  { id: "assigned_user", label: "Assigned Caller" },
+  { id: "campaign", label: "Campaign" },
+  { id: "activities", label: "Timeline History (25)" },
+  { id: "calls", label: "All Calls (25)" },
+  { id: "tasks", label: "Follow-up Tasks" },
+  { id: "whatsapp", label: "WhatsApp Messages" },
 ];
 
 interface ApiKeysDialogProps {
@@ -60,9 +101,24 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
   const [hookName, setHookName] = useState("");
   const [hookUrl, setHookUrl] = useState("");
   const [hookSecret, setHookSecret] = useState("");
-  const [hookEvents, setHookEvents] = useState<string[]>(["lead.created", "disposition.logged", "call.synced"]);
+  const [hookEvents, setHookEvents] = useState<string[]>([
+    "lead.created",
+    "disposition.logged",
+    "stage.changed",
+    "call.synced",
+  ]);
+  const [payloadMode, setPayloadMode] = useState<"rich" | "full_360" | "custom">("rich");
+  const [payloadSections, setPayloadSections] = useState<string[]>([
+    "lead",
+    "event",
+    "disposition",
+    "call",
+    "assigned_user",
+    "campaign",
+  ]);
   const [creatingHook, setCreatingHook] = useState(false);
   const [testingHookId, setTestingHookId] = useState<string | null>(null);
+  const [expandedLogsId, setExpandedLogsId] = useState<string | null>(null);
 
   const loadKeys = async () => {
     setLoadingKeys(true);
@@ -134,6 +190,10 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
     setHookEvents((prev) => (prev.includes(ev) ? prev.filter((x) => x !== ev) : [...prev, ev]));
   };
 
+  const toggleSection = (sec: string) => {
+    setPayloadSections((prev) => (prev.includes(sec) ? prev.filter((x) => x !== sec) : [...prev, sec]));
+  };
+
   const handleCreateWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hookName.trim() || !hookUrl.trim()) return;
@@ -147,6 +207,8 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
           url: hookUrl.trim(),
           secret: hookSecret.trim() || undefined,
           events: hookEvents.length > 0 ? hookEvents : ["*"],
+          payload_mode: payloadMode,
+          payload_sections: payloadSections,
         }),
       });
       if (res.ok) {
@@ -181,7 +243,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl w-[calc(100%-1.5rem)] rounded-2xl p-0 overflow-hidden">
+      <DialogContent className="max-w-2xl w-[calc(100%-1.5rem)] rounded-2xl p-0 overflow-hidden">
         <DialogHeader className="px-5 py-4 border-b border-border/60 bg-muted/30 text-left space-y-2.5">
           <div className="flex items-center justify-between gap-2 pr-6">
             <DialogTitle className="text-base font-bold flex items-center gap-2">
@@ -203,7 +265,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
             </a>
           </div>
           <DialogDescription className="text-xs text-muted-foreground">
-            Connect n8n, Zapier, Make, or custom backends using API keys and real-time webhook events.
+            Connect n8n, Zapier, Make, or custom backends using API keys and customizable real-time webhook payloads.
           </DialogDescription>
 
           <div className="flex items-center gap-1.5 pt-0.5">
@@ -234,7 +296,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
           </div>
         </DialogHeader>
 
-        <div className="p-5 space-y-4 max-h-[72vh] overflow-y-auto">
+        <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
           {tab === "keys" ? (
             <>
               <form onSubmit={handleCreateKey} className="flex gap-2">
@@ -321,7 +383,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
             </>
           ) : (
             <>
-              <form onSubmit={handleCreateWebhook} className="space-y-2.5 rounded-xl border border-border/70 bg-muted/20 p-3">
+              <form onSubmit={handleCreateWebhook} className="space-y-3 rounded-xl border border-border/70 bg-muted/20 p-3.5">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <Input
                     value={hookName}
@@ -339,9 +401,60 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                 <Input
                   value={hookUrl}
                   onChange={(e) => setHookUrl(e.target.value)}
-                  placeholder="https://your-n8n.com/webhook/dreamdesk"
+                  placeholder="https://automate.assistt.in/webhook/dreamdesk"
                   className="h-8 text-xs bg-background font-mono"
                 />
+
+                <div className="space-y-1">
+                  <div className="text-[10px] font-semibold text-muted-foreground">Payload Format:</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {[
+                      { id: "rich", label: "Rich Full-Lead", desc: "Lead + Disposition + Call + Owner" },
+                      { id: "full_360", label: "Full 360° Bundle", desc: "+ Timeline, Tasks & WhatsApp" },
+                      { id: "custom", label: "Custom Sections", desc: "Pick exact sections" },
+                    ].map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setPayloadMode(m.id as any)}
+                        className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          payloadMode === m.id
+                            ? "border-primary bg-primary/10 text-foreground"
+                            : "border-border/70 bg-background text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold">{m.label}</div>
+                        <div className="text-[9px] opacity-80">{m.desc}</div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {payloadMode === "custom" && (
+                  <div className="space-y-1">
+                    <div className="text-[10px] font-semibold text-muted-foreground">Include Sections:</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PAYLOAD_SECTIONS.map((sec) => {
+                        const active = payloadSections.includes(sec.id);
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            onClick={() => toggleSection(sec.id)}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer ${
+                              active
+                                ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                : "border-border/70 bg-background text-muted-foreground"
+                            }`}
+                          >
+                            {sec.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1">
                   <div className="text-[10px] font-semibold text-muted-foreground">Subscribe to Events:</div>
                   <div className="flex flex-wrap gap-1.5">
@@ -364,6 +477,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                     })}
                   </div>
                 </div>
+
                 <div className="flex justify-end">
                   <Button
                     type="submit"
@@ -391,6 +505,8 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                   <div className="space-y-2">
                     {webhooks.map((w) => {
                       const okStatus = typeof w.last_status === "number" && w.last_status >= 200 && w.last_status < 300;
+                      const logsOpen = expandedLogsId === w.id;
+                      const deliveries = w.recent_deliveries || [];
                       return (
                         <div
                           key={w.id}
@@ -400,6 +516,9 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-xs font-semibold text-foreground">{w.name}</span>
+                                <Badge variant="outline" className="text-[9px] h-4 px-1.5 font-mono">
+                                  {w.payload_mode === "full_360" ? "360° Bundle" : w.payload_mode === "custom" ? "Custom" : "Rich"}
+                                </Badge>
                                 {w.last_status !== null && w.last_status !== undefined && (
                                   <Badge
                                     variant="outline"
@@ -430,6 +549,17 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                               <Button
                                 type="button"
                                 variant="ghost"
+                                size="sm"
+                                onClick={() => setExpandedLogsId(logsOpen ? null : w.id)}
+                                className="h-7 px-1.5 text-[10px] gap-0.5 text-muted-foreground"
+                                title="Delivery logs"
+                              >
+                                <span>Logs ({deliveries.length})</span>
+                                {logsOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
                                 size="icon"
                                 onClick={() => handleDeleteWebhook(w.id)}
                                 className="h-7 w-7 text-muted-foreground hover:text-rose-600"
@@ -451,6 +581,33 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                               </span>
                             )}
                           </div>
+
+                          {logsOpen && (
+                            <div className="mt-2 pt-2 border-t border-border/50 space-y-1.5 max-h-48 overflow-y-auto">
+                              {deliveries.length === 0 ? (
+                                <div className="text-[10px] text-muted-foreground">No deliveries recorded yet.</div>
+                              ) : (
+                                deliveries.map((d) => (
+                                  <div
+                                    key={d.id}
+                                    className="rounded border border-border/50 bg-muted/30 p-2 text-[10px] space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-mono font-semibold">
+                                        {d.event} · HTTP {d.status} (Attempt {d.attempt})
+                                      </span>
+                                      <span className="text-muted-foreground font-mono">{d.created_at}</span>
+                                    </div>
+                                    {d.payload_preview && (
+                                      <pre className="text-[9px] font-mono text-muted-foreground whitespace-pre-wrap break-all max-h-20 overflow-y-auto">
+                                        {d.payload_preview}
+                                      </pre>
+                                    )}
+                                  </div>
+                                ))
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

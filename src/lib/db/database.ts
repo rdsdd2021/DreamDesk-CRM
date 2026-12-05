@@ -472,7 +472,7 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
   `);
 
-  // 11b-3. Outbound Webhooks
+  // 11b-3. Outbound Webhooks & Delivery Logs
   db.exec(`
     CREATE TABLE IF NOT EXISTS outbound_webhooks (
       id TEXT PRIMARY KEY,
@@ -480,12 +480,33 @@ function initializeSchema(db: Database.Database) {
       url TEXT NOT NULL,
       secret TEXT,
       events TEXT NOT NULL DEFAULT '[]',
+      payload_mode TEXT NOT NULL DEFAULT 'rich',
+      payload_sections TEXT NOT NULL DEFAULT '["lead","event","disposition","call","assigned_user","campaign"]',
       is_active INTEGER NOT NULL DEFAULT 1,
       last_status INTEGER,
       last_triggered_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      webhook_id TEXT NOT NULL REFERENCES outbound_webhooks(id) ON DELETE CASCADE,
+      event TEXT NOT NULL,
+      status INTEGER NOT NULL,
+      attempt INTEGER NOT NULL DEFAULT 1,
+      payload_preview TEXT,
+      response_preview TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_wh ON webhook_deliveries(webhook_id, id DESC);
   `);
+  try {
+    db.exec("ALTER TABLE outbound_webhooks ADD COLUMN payload_mode TEXT NOT NULL DEFAULT 'rich'");
+  } catch {}
+  try {
+    db.exec(
+      "ALTER TABLE outbound_webhooks ADD COLUMN payload_sections TEXT NOT NULL DEFAULT '[\"lead\",\"event\",\"disposition\",\"call\",\"assigned_user\",\"campaign\"]'"
+    );
+  } catch {}
 
   // 11c. Broadcast Notifications & Recipient Audit Log
   db.exec(`

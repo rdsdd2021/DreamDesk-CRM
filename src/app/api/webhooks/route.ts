@@ -1,7 +1,10 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
+import { WebhookService, WebhookPayloadMode } from "@/lib/services/webhookService";
 import { getDatabase } from "@/lib/db/database";
+
+const DEFAULT_SECTIONS = ["lead", "event", "disposition", "call", "assigned_user", "campaign"];
 
 export async function GET(request: NextRequest) {
   const { session, errorResponse } = AuthService.requireAuth(request);
@@ -13,22 +16,37 @@ export async function GET(request: NextRequest) {
   }
 
   const db = getDatabase();
-  const webhooks = db
+  const rows = db
     .prepare(
-      `SELECT id, name, url, events, is_active, last_status, last_triggered_at, created_at
+      `SELECT id, name, url, events, payload_mode, payload_sections, is_active, last_status, last_triggered_at, created_at
        FROM outbound_webhooks ORDER BY created_at DESC`
     )
-    .all()
-    .map((w: any) => ({
-      ...w,
-      events: (() => {
-        try {
-          return JSON.parse(w.events || "[]");
-        } catch {
-          return [];
-        }
-      })(),
-    }));
+    .all() as any[];
+
+  const deliveriesStmt = db.prepare(
+    `SELECT id, event, status, attempt, payload_preview, response_preview, created_at
+     FROM webhook_deliveries WHERE webhook_id = ? ORDER BY id DESC LIMIT 20`
+  );
+
+  const webhooks = rows.map((w) => ({
+    ...w,
+    payload_mode: w.payload_mode || "rich",
+    payload_sections: (() => {
+      try {
+        return JSON.parse(w.payload_sections || "[]");
+      } catch {
+        return DEFAULT_SECTIONS;
+      }
+    })(),
+    events: (() => {
+      try {
+        return JSON.parse(w.events || "[]");
+      } catch {
+        return [];
+      }
+    })(),
+    recent_deliveries: deliveriesStmt.all(w.id),
+  }));
 
   return NextResponse.json({ webhooks });
 }
@@ -47,6 +65,13 @@ export async function POST(request: NextRequest) {
   const url = String(body.url || "").trim();
   const events = Array.isArray(body.events) && body.events.length > 0 ? body.events : ["*"];
   const secret = body.secret ? String(body.secret) : null;
+  const payloadMode: WebhookPayloadMode = ["rich", "full_360", "custom"].includes(body.payload_mode)
+    ? body.payload_mode
+    : "rich";
+  const payloadSections =
+    Array.isArray(body.payload_sections) && body.payload_sections.length > 0
+      ? body.payload_sections
+      : DEFAULT_SECTIONS;
 
   if (!name || !url) {
     return NextResponse.json({ error: "Fields 'name' and 'url' are required" }, { status: 400 });
@@ -55,13 +80,21 @@ export async function POST(request: NextRequest) {
   const id = `wh_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
   const db = getDatabase();
   db.prepare(
-    `INSERT INTO outbound_webhooks (id, name, url, secret, events, is_active)
-     VALUES (?, ?, ?, ?, ?, 1)`
-  ).run(id, name, url, secret, JSON.stringify(events));
+    `INSERT INTO outbound_webhooks (id, name, url, secret, events, payload_mode, payload_sections, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1)`
+  ).run(id, name, url, secret, JSON.stringify(events), payloadMode, JSON.stringify(payloadSections));
 
   return NextResponse.json({
     success: true,
-    webhook: { id, name, url, events, is_active: 1 },
+    webhook: {
+      id,
+      name,
+      url,
+      events,
+      payload_mode: payloadMode,
+      payload_sections: payloadSections,
+      is_active: 1,
+    },
   });
 }
 
@@ -99,52 +132,31 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Field 'id' is required" }, { status: 400 });
   }
 
-  const db = getDatabase();
-  const hook = db
-    .prepare("SELECT id, name, url, secret FROM outbound_webhooks WHERE id = ?")
-    .get(id) as { id: string; name: string; url: string; secret?: string | null } | undefined;
+  if (body.action === "update") {
+    const db = getDatabase();
+    const payloadMode: WebhookPayloadMode = ["rich", "full_360", "custom"].includes(body.payload_mode)
+      ? body.payload_mode
+      : "rich";
+    const payloadSections =
+      Array.isArray(body.payload_sections) && body.payload_sections.length > 0
+        ? body.payload_sections
+        : DEFAULT_SECTIONS;
+    db.prepare("UPDATE outbound_webhooks SET payload_mode = ?, payload_sections = ? WHERE id = ?").run(
+      payloadMode,
+      JSON.stringify(payloadSections),
+      id
+    );
+    return NextResponse.json({ success: true });
+  }
 
-  if (!hook) {
+  const result = await WebhookService.sendTestPing(id, session.user.name);
+  if (!result) {
     return NextResponse.json({ error: "Webhook not found" }, { status: 404 });
   }
 
-  const payloadStr = JSON.stringify({
-    event: "webhook.test",
-    timestamp: new Date().toISOString(),
-    data: {
-      webhook_id: hook.id,
-      webhook_name: hook.name,
-      triggered_by: session.user.name,
-      message: "Test ping from DreamDesk CRM",
-    },
+  return NextResponse.json({
+    success: result.status >= 200 && result.status < 300,
+    status: result.status,
+    payload: result.payload,
   });
-
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    "X-DreamDesk-Event": "webhook.test",
-  };
-  if (hook.secret) {
-    const sig = crypto.createHmac("sha256", hook.secret).update(payloadStr).digest("hex");
-    headers["X-DreamDesk-Signature"] = `sha256=${sig}`;
-  }
-
-  let status = 0;
-  try {
-    const res = await fetch(hook.url, {
-      method: "POST",
-      headers,
-      body: payloadStr,
-      signal: AbortSignal.timeout(8000),
-    });
-    status = res.status;
-  } catch {
-    status = 0;
-  }
-
-  db.prepare("UPDATE outbound_webhooks SET last_status = ?, last_triggered_at = CURRENT_TIMESTAMP WHERE id = ?").run(
-    status,
-    hook.id
-  );
-
-  return NextResponse.json({ success: status >= 200 && status < 300, status });
 }

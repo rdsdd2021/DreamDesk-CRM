@@ -3,6 +3,7 @@ import path from "path";
 import { getDatabase, getDefaultCountryCode } from "@/lib/db/database";
 import { PushNotificationService } from "@/lib/services/pushNotificationService";
 import { SyncService } from "@/lib/services/syncService";
+import { WebhookService } from "@/lib/services/webhookService";
 import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
 import { maskPhoneNumber } from "@/lib/utils/phoneMasker";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
@@ -1337,6 +1338,16 @@ export class WhatsappService {
               ) VALUES (?, ?, ?, 'inbound', ?, ?, ?, 'delivered', ?)`
             ).run(conv.id, msgId, matchedLead?.id || conv.lead_id || null, msgType, bodyText, mediaUrl, now);
 
+            WebhookService.dispatch("whatsapp.received", {
+              lead_id: matchedLead?.id || conv.lead_id || null,
+              conversation_id: conv.id,
+              phone: rawPhone,
+              contact_name: contactName || null,
+              message_type: msgType,
+              body: bodyText,
+              media_url: mediaUrl || null,
+            });
+
             const targetUser = matchedLead?.assigned_to || conv.assigned_to;
             if (targetUser) {
               const senderLabel = contactName || matchedLead?.name || rawPhone;
@@ -1521,6 +1532,15 @@ export class WhatsappService {
       );
 
       if (direction === "inbound") {
+        WebhookService.dispatch("whatsapp.received", {
+          lead_id: matchedLead?.id || conv.lead_id || null,
+          conversation_id: conv.id,
+          phone: rawPhone,
+          contact_name: contactName || null,
+          message_type: msgType,
+          body: bodyText || (msgType === "text" ? "[WhatsApp Message]" : ""),
+          media_url: mediaUrl || null,
+        });
         const targetUser = matchedLead?.assigned_to || conv.assigned_to;
         if (targetUser) {
           const senderLabel = contactName || matchedLead?.name || rawPhone;

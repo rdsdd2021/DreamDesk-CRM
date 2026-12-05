@@ -131,9 +131,30 @@ export async function POST(
       sub_disposition_id: sub_disposition_id || null,
       call_outcome: call_outcome || null,
       call_log_id: resolvedCallLogId,
+      notes: notes || null,
+      callback_at: callback_at || null,
+      previous_status: lead.status,
       status: updatedLead?.status,
       actor: session.user.name,
     });
+
+    if (updatedLead?.status && updatedLead.status !== lead.status) {
+      WebhookService.dispatch("stage.changed", {
+        lead_id: leadId,
+        old_status: lead.status,
+        new_status: updatedLead.status,
+        actor: session.user.name,
+      });
+    }
+
+    if (callback_at) {
+      WebhookService.dispatch("callback.scheduled", {
+        lead_id: leadId,
+        callback_at,
+        notes: notes || null,
+        actor: session.user.name,
+      });
+    }
 
     return NextResponse.json({
       ...updatedLead,

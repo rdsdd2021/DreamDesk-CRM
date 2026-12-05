@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { WebhookService } from "@/lib/services/webhookService";
 import { JobsService } from "@/lib/services/jobsService";
 import { logServerError } from "@/lib/db/database";
 import { BulkAssignRequest } from "@/types/crm";
@@ -80,6 +81,14 @@ export async function POST(request: NextRequest) {
     }
 
     const result = LeadsService.bulkAssign(body, currentUser);
+    WebhookService.dispatch("lead.assigned", {
+      mode: body.mode,
+      assigned_to: (body as any).target_user_id || null,
+      assigned_count: (result as any)?.assignedCount ?? 0,
+      lead_id: Array.isArray(body.lead_ids) && body.lead_ids.length === 1 ? body.lead_ids[0] : null,
+      lead_ids: body.lead_ids || [],
+      actor: currentUser?.name,
+    });
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("Bulk assign error:", error);
