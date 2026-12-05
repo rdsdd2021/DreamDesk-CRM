@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { User } from "@/types/crm";
+import { CallSyncPanel } from "@/components/crm/CallSyncPanel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -247,6 +248,12 @@ export function TeamWorkspace({
 
   return (
     <div className="space-y-3 max-w-7xl mx-auto pb-8">
+      <CallSyncPanel
+        users={users}
+        isAdmin={currentUser?.role === "admin"}
+        canManageTeam={canManageTeam}
+        onRefreshLeads={onUserAdded}
+      />
       {/* Header */}
       <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>

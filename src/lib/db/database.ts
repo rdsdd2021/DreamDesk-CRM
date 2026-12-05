@@ -566,6 +566,50 @@ function initializeSchema(db: Database.Database) {
       guide_dismissed INTEGER NOT NULL DEFAULT 0,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS callsync_settings (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      api_url TEXT NOT NULL DEFAULT 'https://linkmy.in/backend/company_report.php',
+      company_key TEXT,
+      is_enabled INTEGER NOT NULL DEFAULT 0,
+      sync_interval_seconds INTEGER NOT NULL DEFAULT 30,
+      last_synced_at DATETIME,
+      last_sync_status TEXT,
+      last_sync_count INTEGER NOT NULL DEFAULT 0,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS callsync_caller_map (
+      caller_id INTEGER PRIMARY KEY,
+      caller_name TEXT,
+      employee_id TEXT,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS callsync_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      call_hash TEXT NOT NULL UNIQUE,
+      caller_id INTEGER NOT NULL,
+      caller_name TEXT,
+      user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+      lead_id INTEGER REFERENCES leads(id) ON DELETE SET NULL,
+      matched_label TEXT,
+      contact_number TEXT NOT NULL,
+      phone_digits TEXT NOT NULL,
+      call_type TEXT NOT NULL,
+      call_time_ist TEXT NOT NULL,
+      call_timestamp DATETIME NOT NULL,
+      duration_sec INTEGER NOT NULL DEFAULT 0,
+      ring_sec INTEGER,
+      note TEXT,
+      attempt_summary TEXT,
+      recording_url TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_lead ON callsync_logs(lead_id, call_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_digits ON callsync_logs(phone_digits);
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_user ON callsync_logs(user_id, call_timestamp DESC);
   `);
 
   // 12. Operational & Team Work Tasks (One-time, Recurring, Timed, Linked)

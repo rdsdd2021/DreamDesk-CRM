@@ -1,0 +1,490 @@
+"use client";
+
+import React, { useCallback, useEffect, useState } from "react";
+import { User } from "@/types/crm";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  PhoneCall,
+  RefreshCw,
+  Save,
+  Loader2,
+  UserPlus,
+  Link2,
+  CheckCircle2,
+  Search,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+
+interface CallSyncPanelProps {
+  users: User[];
+  isAdmin: boolean;
+  canManageTeam: boolean;
+  onRefreshLeads?: () => void;
+}
+
+export function CallSyncPanel({
+  users,
+  isAdmin,
+  canManageTeam,
+  onRefreshLeads,
+}: CallSyncPanelProps) {
+  const [open, setOpen] = useState(false);
+  const [companyKey, setCompanyKey] = useState("");
+  const [hasKey, setHasKey] = useState(false);
+  const [isEnabled, setIsEnabled] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [lastSyncStatus, setLastSyncStatus] = useState<string | null>(null);
+
+  const [callers, setCallers] = useState<any[]>([]);
+  const [unmatched, setUnmatched] = useState<any[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [savingKey, setSavingKey] = useState(false);
+  const [savingMap, setSavingMap] = useState(false);
+  const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Link-to-lead inline state
+  const [linkingCallId, setLinkingCallId] = useState<number | null>(null);
+  const [leadQuery, setLeadQuery] = useState("");
+  const [leadResults, setLeadResults] = useState<any[]>([]);
+  const [linkLabel, setLinkLabel] = useState("Guardian");
+  const [searchingLeads, setSearchingLeads] = useState(false);
+
+  const showNotice = (type: "success" | "error", text: string) => {
+    setNotice({ type, text });
+    setTimeout(() => setNotice((p) => (p?.text === text ? null : p)), 4000);
+  };
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const promises: Promise<any>[] = [fetch("/api/callsync/unmatched", { cache: "no-store" })];
+      if (canManageTeam) {
+        promises.push(fetch("/api/callsync/settings", { cache: "no-store" }));
+      }
+      const [unmRes, setRes] = await Promise.all(promises);
+      if (unmRes?.ok) {
+        const uData = await unmRes.json();
+        setUnmatched(uData.calls || []);
+      }
+      if (setRes?.ok) {
+        const sData = await setRes.json();
+        if (sData?.settings) {
+          setHasKey(Boolean(sData.settings.has_company_key));
+          setIsEnabled(Boolean(sData.settings.is_enabled));
+          setLastSyncedAt(sData.settings.last_synced_at || null);
+          setLastSyncStatus(sData.settings.last_sync_status || null);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoading(false);
+    }
+  }, [canManageTeam]);
+
+  useEffect(() => {
+    if (open) loadData();
+  }, [open, loadData]);
+
+  const handleSaveAndTest = async () => {
+    setSavingKey(true);
+    try {
+      const saveRes = await fetch("/api/callsync/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(companyKey.trim() ? { company_key: companyKey.trim() } : {}),
+          is_enabled: isEnabled,
+          sync_interval_seconds: 30,
+        }),
+      });
+      const saveData = await saveRes.json();
+      if (!saveRes.ok) throw new Error(saveData.error || "Failed to save settings");
+      setCompanyKey("");
+      setHasKey(Boolean(saveData.settings?.has_company_key));
+
+      const testRes = await fetch("/api/callsync/settings", { method: "PUT" });
+      const testData = await testRes.json();
+      if (!testRes.ok || !testData.ok) throw new Error(testData.message || "Connection test failed");
+      setCallers(testData.callers || []);
+      showNotice("success", testData.message);
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to connect to Linkmy");
+    } finally {
+      setSavingKey(false);
+    }
+  };
+
+  const handleSaveMappings = async () => {
+    setSavingMap(true);
+    try {
+      const res = await fetch("/api/callsync/callers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mappings: callers.map((c) => ({
+            caller_id: c.caller_id,
+            caller_name: c.name,
+            employee_id: c.employee_id,
+            user_id: c.user_id || null,
+          })),
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to save caller mappings");
+      showNotice("success", "Caller mappings saved.");
+    } catch (err: any) {
+      showNotice("error", err?.message || "Save failed");
+    } finally {
+      setSavingMap(false);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    setSyncing(true);
+    try {
+      const res = await fetch("/api/callsync/sync", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Sync failed");
+      showNotice(
+        "success",
+        `Synced ${data.synced || 0} new call(s) (${data.matched || 0} matched, ${data.unmatched || 0} unmatched).`
+      );
+      await loadData();
+      onRefreshLeads?.();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const searchLeadsForLink = async (q: string) => {
+    setLeadQuery(q);
+    if (q.trim().length < 2) {
+      setLeadResults([]);
+      return;
+    }
+    setSearchingLeads(true);
+    try {
+      const res = await fetch(`/api/leads?search=${encodeURIComponent(q.trim())}&limit=6&skipFacets=1`);
+      if (res.ok) {
+        const data = await res.json();
+        setLeadResults(data.leads || []);
+      }
+    } finally {
+      setSearchingLeads(false);
+    }
+  };
+
+  const handleLinkToLead = async (callId: number, leadId: number) => {
+    try {
+      const res = await fetch("/api/callsync/unmatched", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId, leadId, label: linkLabel }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Link failed");
+      showNotice("success", `Linked ${data.linkedCalls} call(s) & saved as ${linkLabel} number.`);
+      setLinkingCallId(null);
+      setLeadQuery("");
+      setLeadResults([]);
+      await loadData();
+      onRefreshLeads?.();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to link call");
+    }
+  };
+
+  const handleCreateLead = async (callId: number) => {
+    try {
+      const res = await fetch("/api/callsync/unmatched", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ callId, action: "create_lead" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to create lead");
+      showNotice("success", `Created Lead ${data.leadCode} (${data.linkedCalls} call(s) linked).`);
+      await loadData();
+      onRefreshLeads?.();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to create lead");
+    }
+  };
+
+  return (
+    <div className="bg-card border border-border/80 rounded-xl shadow-2xs overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+            <PhoneCall className="w-3.5 h-3.5" />
+          </div>
+          <span className="text-xs sm:text-sm font-bold text-foreground">
+            Linkmy CallSync (Phone Call Logs &amp; Recordings)
+          </span>
+          {isEnabled && (
+            <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 border-emerald-500/30">
+              Auto-Sync 30s
+            </Badge>
+          )}
+          {unmatched.length > 0 && (
+            <Badge variant="secondary" className="text-[10px]">
+              {unmatched.length} Unmatched
+            </Badge>
+          )}
+        </div>
+        {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
+      </button>
+
+      {open && (
+        <div className="p-4 border-t border-border/60 space-y-4 text-xs">
+          {notice && (
+            <div
+              className={`rounded-lg border px-3 py-2 font-medium ${
+                notice.type === "error"
+                  ? "border-destructive/40 bg-destructive/10 text-destructive"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+              }`}
+            >
+              {notice.text}
+            </div>
+          )}
+
+          {/* Admin Configuration & Caller Mapping */}
+          {canManageTeam && (
+            <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-foreground">
+                  Linkmy API Configuration {hasKey ? "(Key Saved)" : ""}
+                </div>
+                <div className="flex items-center gap-2">
+                  {lastSyncStatus && (
+                    <span className="text-[11px] text-muted-foreground">
+                      {lastSyncStatus} {lastSyncedAt ? `· ${new Date(lastSyncedAt).toLocaleTimeString()}` : ""}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={syncing}
+                    onClick={handleSyncNow}
+                    className="h-7 text-[11px] gap-1"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+                    <span>{syncing ? "Syncing..." : "Sync Calls Now"}</span>
+                  </Button>
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className="text-[11px] font-medium text-muted-foreground">
+                      Linkmy Report Key (X-Company-Key)
+                    </label>
+                    <Input
+                      type="password"
+                      value={companyKey}
+                      onChange={(e) => setCompanyKey(e.target.value)}
+                      placeholder={hasKey ? "Leave blank to keep existing key" : "Paste X-Company-Key from Linkmy Dashboard"}
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isEnabled}
+                        onChange={(e) => setIsEnabled(e.target.checked)}
+                      />
+                      Auto-sync (30s)
+                    </label>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={savingKey}
+                      onClick={handleSaveAndTest}
+                      className="h-8 text-xs gap-1"
+                    >
+                      {savingKey ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                      <span>Save &amp; Test</span>
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {callers.length > 0 && isAdmin && (
+                <div className="space-y-2 pt-2 border-t border-border/50">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-foreground">Map Linkmy Callers → CRM Counselors</span>
+                    <Button type="button" size="sm" onClick={handleSaveMappings} disabled={savingMap} className="h-7 text-[11px] gap-1">
+                      <Save className="w-3 h-3" />
+                      <span>{savingMap ? "Saving..." : "Save Mappings"}</span>
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {callers.map((c) => (
+                      <div key={c.caller_id} className="flex items-center justify-between gap-2 bg-background border border-border/60 rounded-lg p-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold truncate">{c.name}</div>
+                          <div className="text-[10px] text-muted-foreground">
+                            ID #{c.caller_id} {c.employee_id ? `· ${c.employee_id}` : ""} {c.is_online ? "· Online" : ""}
+                          </div>
+                        </div>
+                        <select
+                          value={c.user_id || ""}
+                          onChange={(e) =>
+                            setCallers((prev) =>
+                              prev.map((x) => (x.caller_id === c.caller_id ? { ...x, user_id: e.target.value || null } : x))
+                            )
+                          }
+                          className="h-7 rounded border border-input bg-background px-2 text-[11px] max-w-[150px]"
+                        >
+                          <option value="">Unmapped</option>
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Unmatched Calls (Role-Scoped) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="font-semibold text-foreground">
+                Unmatched Calls ({unmatched.length}) — Link as Alternate Number or Create Lead
+              </div>
+              <Button type="button" size="sm" variant="ghost" onClick={loadData} disabled={loading} className="h-7 text-[11px] gap-1">
+                <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
+                <span>Refresh</span>
+              </Button>
+            </div>
+
+            {unmatched.length === 0 ? (
+              <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
+                No unmatched calls right now.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                {unmatched.map((c) => (
+                  <div key={c.id} className="rounded-lg border border-border/70 bg-background p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-mono font-bold text-foreground">{c.contact_number}</span>
+                          <Badge variant="outline" className="text-[10px] capitalize">
+                            {c.call_type}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px]">
+                            {c.duration_sec}s
+                          </Badge>
+                          {c.ring_sec !== null && c.ring_sec !== undefined && (
+                            <Badge variant="outline" className="text-[10px]">
+                              Ring {c.ring_sec}s
+                            </Badge>
+                          )}
+                        </div>
+                        <div className="text-[10px] text-muted-foreground">
+                          Caller: {c.mapped_user_name || c.caller_name || `#${c.caller_id}`} · {c.call_time_ist}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setLinkingCallId(linkingCallId === c.id ? null : c.id)}
+                          className="h-7 text-[11px] gap-1"
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>Link to Lead</span>
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => handleCreateLead(c.id)}
+                          className="h-7 text-[11px] gap-1"
+                        >
+                          <UserPlus className="w-3 h-3" />
+                          <span>Create Lead</span>
+                        </Button>
+                      </div>
+                    </div>
+
+                    {linkingCallId === c.id && (
+                      <div className="rounded-md bg-muted/30 border border-border/60 p-2 space-y-2">
+                        <div className="flex gap-2">
+                          <div className="relative flex-1">
+                            <Search className="w-3 h-3 absolute left-2 top-2 text-muted-foreground" />
+                            <Input
+                              value={leadQuery}
+                              onChange={(e) => searchLeadsForLink(e.target.value)}
+                              placeholder="Search lead by name, code, or phone..."
+                              className="h-7 pl-6 text-[11px]"
+                            />
+                          </div>
+                          <select
+                            value={linkLabel}
+                            onChange={(e) => setLinkLabel(e.target.value)}
+                            className="h-7 rounded border border-input bg-background px-2 text-[11px]"
+                          >
+                            <option value="Guardian">Guardian</option>
+                            <option value="Father">Father</option>
+                            <option value="Mother">Mother</option>
+                            <option value="Alternate">Alternate</option>
+                          </select>
+                        </div>
+                        {searchingLeads && <div className="text-[10px] text-muted-foreground">Searching...</div>}
+                        {leadResults.length > 0 && (
+                          <div className="space-y-1">
+                            {leadResults.map((l) => (
+                              <div
+                                key={l.id}
+                                className="flex items-center justify-between gap-2 bg-background border border-border/50 rounded px-2 py-1 text-[11px]"
+                              >
+                                <span className="truncate">
+                                  <strong>{l.lead_code}</strong> · {l.name || "Unnamed"} ({l.phone})
+                                </span>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => handleLinkToLead(c.id, l.id)}
+                                  className="h-6 text-[10px] px-2"
+                                >
+                                  Save as {linkLabel}
+                                </Button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

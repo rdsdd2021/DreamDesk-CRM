@@ -28,6 +28,7 @@ import {
   Printer,
 } from "lucide-react";
 import { WorkTasksBoard } from "@/components/crm/WorkTasksBoard";
+import { CallSyncPanel } from "@/components/crm/CallSyncPanel";
 import { WorkTasksPrintReport } from "@/components/crm/WorkTasksPrintReport";
 import { DailyCheckinBanner } from "@/components/crm/DailyCheckinBanner";
 
@@ -348,6 +349,11 @@ export function TasksWorkspace({
       <div className="print:hidden">
         <DailyCheckinBanner />
       </div>
+      {roleMode === "counselor" && (
+        <div className="print:hidden">
+          <CallSyncPanel users={users} isAdmin={false} canManageTeam={false} />
+        </div>
+      )}
 
       {/* Redesigned 2-Tab Mode Switcher: Calling Tasks vs Daily & Team Tasks */}
       <div className="print:hidden flex items-center justify-between gap-3 flex-wrap">

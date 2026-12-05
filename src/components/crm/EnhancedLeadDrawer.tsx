@@ -546,6 +546,12 @@ export function EnhancedLeadDrawer({
       setUnmaskedPhone(null);
       fetchActivities(lead.id);
       fetchLockStatus(lead.id);
+      fetch("/api/callsync/sync", { method: "POST" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.synced > 0) fetchActivities(lead.id);
+        })
+        .catch(() => {});
     }
   }, [lead?.id, lead?.campaign_id, lead?.disposition_id, lead?.sub_disposition_id, lead?.tags]);
 
@@ -1295,6 +1301,16 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 1: OVERVIEW */}
             <TabsContent value="overview" className="space-y-4 pt-3 m-0">
+              {lead.pending_call_disposition && (
+                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-300">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span>
+                    <strong>Pending Disposition:</strong> A {lead.pending_call_disposition.call_type} call (
+                    {lead.pending_call_disposition.duration_sec}s on{" "}
+                    {lead.pending_call_disposition.matched_label || "Primary"}) was synced with no disposition saved after it.
+                  </span>
+                </div>
+              )}
               {/* Quick Academic Snapshot (shown right before Rapid Logger) */}
               {(lead.raw_attributes?.stream || lead.raw_attributes?.course || lead.raw_attributes?.school || lead.raw_attributes?.city || lead.raw_attributes?.score) && (
                 <div className="bg-card border border-border/80 rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-2xs">

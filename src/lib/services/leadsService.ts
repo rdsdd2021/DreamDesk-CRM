@@ -1,4 +1,5 @@
 import { getDatabase, withDbRetry, logServerError, getDefaultCountryCode } from "@/lib/db/database";
+import { CallSyncService } from "@/lib/services/callSyncService";
 import {
   Lead,
   LeadAlternateContact,
@@ -170,6 +171,8 @@ export class LeadsService {
       for (const a of alts) allPhonesForCheck.push(a.phone);
     }
     const waStatusMap = WhatsappCheckerService.getStatusesBulk(allPhonesForCheck);
+    CallSyncService.ensureAutoSyncStarted();
+    const pendingDispMap = CallSyncService.getPendingDispositionMap(rawRows.map((r) => r.id));
     const defaultCc = getDefaultCountryCode();
     const ccDigits = defaultCc.replace(/[^0-9]/g, "") || "91";
     const lookupWaStatus = (raw?: string | null) => {
@@ -200,6 +203,7 @@ export class LeadsService {
         whatsapp_phone: shouldMaskPhone && row.whatsapp_phone ? maskPhoneNumber(row.whatsapp_phone) : row.whatsapp_phone,
         whatsapp_status: effectiveLeadWaStatus,
         alternate_contacts: maskedAlts,
+        pending_call_disposition: pendingDispMap.get(row.id) || null,
       email: row.email,
       status: row.status,
       assigned_to: row.assigned_to,
@@ -3268,6 +3272,7 @@ export class LeadsService {
       phone: shouldMaskPhone ? maskPhoneNumber(row.phone) : row.phone,
       phone_label: row.phone_label || "Primary",
       alternate_contacts: this.parseAlternateContacts(row.alternate_contacts, shouldMaskPhone),
+      pending_call_disposition: CallSyncService.getPendingDispositionMap([row.id]).get(row.id) || null,
       email: row.email,
       status: row.status,
       assigned_to: row.assigned_to,

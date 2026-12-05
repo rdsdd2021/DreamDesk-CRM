@@ -121,6 +121,15 @@ export interface Lead {
   whatsapp_phone?: string | null;
   whatsapp_status?: WhatsAppNumberStatus;
   alternate_contacts?: LeadAlternateContact[];
+  pending_call_disposition?: {
+    call_id: number;
+    call_type: string;
+    duration_sec: number;
+    ring_sec?: number | null;
+    call_timestamp: string;
+    matched_label?: string | null;
+    contact_number?: string | null;
+  } | null;
   email: string | null;
   status: string;
   assigned_to: string | null;

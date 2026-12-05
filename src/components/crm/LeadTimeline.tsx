@@ -941,6 +941,14 @@ export function LeadTimeline({
                   const meta = getActivityMeta(act.activity_type);
                   const isExpanded = densityMode === "detailed" || expandedItemIds.has(act.id);
                   const hasDetails = Boolean(act.description || act.old_value || act.new_value || act.metadata);
+                  let parsedMeta: Record<string, any> | null = null;
+                  if (act.metadata) {
+                    try {
+                      parsedMeta = typeof act.metadata === "string" ? JSON.parse(act.metadata) : act.metadata;
+                    } catch {}
+                  }
+                  const isCallSync = parsedMeta?.source === "linkmy_callsync";
+                  const isUnverifiedDisposition = parsedMeta?.call_verified === false;
 
                   return (
                     <div
@@ -973,6 +981,19 @@ export function LeadTimeline({
                                 <span className="text-xs font-semibold text-foreground truncate">
                                   {act.title}
                                 </span>
+                                {isUnverifiedDisposition && (
+                                  <Badge
+                                    variant="outline"
+                                    className="text-[9px] h-4 px-1.5 py-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                  >
+                                    Unverified — No Call Log
+                                  </Badge>
+                                )}
+                                {isCallSync && parsedMeta?.matched_label && (
+                                  <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 font-mono">
+                                    {parsedMeta.matched_label}
+                                  </Badge>
+                                )}
                                 {act.performed_by_name && (
                                   <span className="text-[10px] text-muted-foreground truncate">
                                     by <strong className="text-foreground/80">{act.performed_by_name}</strong>
@@ -1027,6 +1048,14 @@ export function LeadTimeline({
                                   <Badge variant="outline" className="text-[9px] h-4 px-1 py-0 font-mono capitalize">
                                     {meta.tagLabel}
                                   </Badge>
+                                  {isUnverifiedDisposition && (
+                                    <Badge
+                                      variant="outline"
+                                      className="text-[9px] h-4 px-1.5 py-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                                    >
+                                      Unverified — No Call Log
+                                    </Badge>
+                                  )}
                                 </div>
                                 <div className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1.5">
                                   <span>Logged by <strong>{act.performed_by_name || "System"}</strong></span>
@@ -1070,6 +1099,40 @@ export function LeadTimeline({
                           {act.description && (
                             <div className="mt-2 text-xs text-foreground/90 whitespace-pre-wrap bg-muted/20 p-2.5 rounded-lg border border-border/50 font-normal leading-relaxed">
                               {act.description}
+                            </div>
+                          )}
+
+                          {/* Linkmy CallSync Rich Details & Recording Player */}
+                          {isCallSync && parsedMeta && (
+                            <div className="mt-2 rounded-lg border border-border/60 bg-muted/20 p-2.5 space-y-2">
+                              <div className="flex flex-wrap gap-1.5 text-[10px]">
+                                <Badge variant="outline" className="capitalize">
+                                  {parsedMeta.call_type || "call"}
+                                </Badge>
+                                <Badge variant="outline">
+                                  Duration: {parsedMeta.duration_sec ?? 0}s
+                                </Badge>
+                                {parsedMeta.ring_sec !== null && parsedMeta.ring_sec !== undefined && (
+                                  <Badge variant="outline">Ring: {parsedMeta.ring_sec}s</Badge>
+                                )}
+                                {parsedMeta.contact_number && (
+                                  <Badge variant="outline" className="font-mono">
+                                    {parsedMeta.contact_number} ({parsedMeta.matched_label || "Primary"})
+                                  </Badge>
+                                )}
+                                {parsedMeta.attempt_summary && (
+                                  <Badge variant="outline">{parsedMeta.attempt_summary}</Badge>
+                                )}
+                              </div>
+                              {parsedMeta.recording_url && (
+                                <audio
+                                  controls
+                                  preload="none"
+                                  src={parsedMeta.recording_url}
+                                  className="w-full h-8"
+                                  onClick={(e) => e.stopPropagation()}
+                                />
+                              )}
                             </div>
                           )}
                         </div>
