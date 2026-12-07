@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { PolicyService } from "@/lib/services/policyService";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,10 @@ export const dynamic = "force-dynamic";
  * Evaluates whether a lead has an active counselor ownership lock.
  */
 export async function GET(req: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(req);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const { searchParams } = new URL(req.url);
     const leadIdParam = searchParams.get("lead_id");

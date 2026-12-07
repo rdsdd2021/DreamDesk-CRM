@@ -1,10 +1,15 @@
 // DreamDesk CRM - Real-time Sync & Server-Sent Events (SSE) Endpoint
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { SyncService, SyncEvent } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("mode");
   const since = searchParams.get("since");
@@ -74,6 +79,10 @@ export async function GET(request: NextRequest) {
 
 // POST endpoint to trigger manual or test sync broadcasts
 export async function POST(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const { type = "system", action = "MANUAL_SYNC", details = {} } = body;

@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export async function GET(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const includeCounts = request.nextUrl.searchParams.get("include_counts") === "1";
     const meta = LeadsService.getSchemaMeta(includeCounts);
@@ -12,6 +17,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     if (!body.key_name || !body.display_label) {
@@ -42,6 +51,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     const { key_name, updates } = body;
@@ -58,6 +71,10 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const searchParams = request.nextUrl.searchParams;
     const key = searchParams.get("key");

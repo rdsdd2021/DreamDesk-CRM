@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export const dynamic = "force-dynamic";
@@ -7,11 +8,24 @@ export async function PATCH(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const { session, errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
+
   try {
     const { id } = await context.params;
-    const leadId = parseInt(id, 10);
-    if (isNaN(leadId)) {
+    const leadId = LeadsService.resolveLeadId(id);
+    if (!leadId) {
       return NextResponse.json({ error: "Invalid lead ID" }, { status: 400 });
+    }
+
+    const lead = LeadsService.getLeadById(leadId);
+    if (!lead) {
+      return NextResponse.json({ error: "Lead not found" }, { status: 404 });
+    }
+    if (!session.permissions.canViewAllLeads && lead.assigned_to !== session.user.id) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
     }
 
     const body = await request.json();
@@ -19,8 +33,7 @@ export async function PATCH(
 
     if (!Array.isArray(tags)) {
       if (typeof tag === "string" && tag.trim()) {
-        const lead = LeadsService.getLeadById(leadId);
-        const curTags = lead?.tags || [];
+        const curTags = lead.tags || [];
         if (action === "remove") {
           tags = curTags.filter((t) => t.toLowerCase() !== tag.trim().toLowerCase());
         } else {

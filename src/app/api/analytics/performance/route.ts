@@ -1,9 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const data = LeadsService.getPerformanceMetrics();
     return NextResponse.json(data);

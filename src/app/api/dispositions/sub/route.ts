@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export async function POST(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     if (!body.disposition_id || !body.name) {
@@ -29,6 +34,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const id = request.nextUrl.searchParams.get("id");
     if (!id) {

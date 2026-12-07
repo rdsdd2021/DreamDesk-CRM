@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const campaigns = LeadsService.getCampaigns();
     return NextResponse.json(campaigns);
@@ -15,6 +20,10 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     if (!body.name || !body.channel) {
@@ -44,6 +53,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     const { id, ...updates } = body;
@@ -64,6 +77,10 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const id = request.nextUrl.searchParams.get("id");
     if (!id) {

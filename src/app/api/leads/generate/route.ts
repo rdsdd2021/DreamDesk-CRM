@@ -1,7 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export async function POST(request: NextRequest) {
+  const { session, errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
+  if (session.user.role !== "admin") {
+    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
+  }
   if (process.env.NODE_ENV === "production") {
     return NextResponse.json(
       { error: "Synthetic lead generation is disabled in production environments." },

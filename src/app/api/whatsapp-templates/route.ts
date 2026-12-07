@@ -1,9 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(req);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const templates = LeadsService.getWhatsAppTemplates();
     return NextResponse.json(templates);
@@ -14,6 +19,10 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(req);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await req.json();
     if (!body.name || !body.template_body) {
@@ -32,6 +41,10 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(req);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await req.json();
     if (!body.id || !body.name || !body.template_body) {
@@ -59,6 +72,10 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(req);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");

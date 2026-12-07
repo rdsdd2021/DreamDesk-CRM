@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 
 export async function GET(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const campaignId = request.nextUrl.searchParams.get("campaign_id") || undefined;
     const dispositions = LeadsService.getDispositions(campaignId);
@@ -16,6 +21,10 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     if (!body.name || !body.category) {
@@ -47,6 +56,10 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const body = await request.json();
     const { id, ...updates } = body;
@@ -67,6 +80,10 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const id = request.nextUrl.searchParams.get("id");
     if (!id) {
