@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
   PhoneCall,
+  PhoneMissed,
   RefreshCw,
   Save,
   Loader2,
@@ -16,6 +17,9 @@ import {
   Search,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
+  X,
+  AlertTriangle,
 } from "lucide-react";
 
 interface CallSyncPanelProps {
@@ -23,6 +27,7 @@ interface CallSyncPanelProps {
   isAdmin: boolean;
   canManageTeam: boolean;
   onRefreshLeads?: () => void;
+  onOpenLead?: (leadId: number) => void;
 }
 
 export function CallSyncPanel({
@@ -30,6 +35,7 @@ export function CallSyncPanel({
   isAdmin,
   canManageTeam,
   onRefreshLeads,
+  onOpenLead,
 }: CallSyncPanelProps) {
   const [open, setOpen] = useState(false);
   const [companyKey, setCompanyKey] = useState("");
@@ -42,12 +48,20 @@ export function CallSyncPanel({
   const [unmatched, setUnmatched] = useState<any[]>([]);
   const [unloggedCalls, setUnloggedCalls] = useState<any[]>([]);
   const [unverifiedDisps, setUnverifiedDisps] = useState<any[]>([]);
-  const [reconTab, setReconTab] = useState<"unmatched" | "unlogged" | "unverified">("unmatched");
+  const [mismatchedDisps, setMismatchedDisps] = useState<any[]>([]);
+  const [missedInbound, setMissedInbound] = useState<any[]>([]);
+  const [reconTab, setReconTab] = useState<"unmatched" | "unlogged" | "unverified" | "missed_inbound">("unmatched");
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [savingKey, setSavingKey] = useState(false);
   const [savingMap, setSavingMap] = useState(false);
+  const [resolvingKey, setResolvingKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Inline Re-link to Call picker state (for Unverified / Mismatched Dispositions)
+  const [relinkDispId, setRelinkDispId] = useState<number | null>(null);
+  const [relinkCalls, setRelinkCalls] = useState<any[]>([]);
+  const [loadingRelinkCalls, setLoadingRelinkCalls] = useState(false);
 
   // Historical Backfill range
   const [backfillFrom, setBackfillFrom] = useState(() => {
@@ -81,6 +95,8 @@ export function CallSyncPanel({
         setUnmatched(rData.unmatchedCalls || []);
         setUnloggedCalls(rData.unloggedCalls || []);
         setUnverifiedDisps(rData.unverifiedDispositions || []);
+        setMismatchedDisps(rData.mismatchedDispositions || []);
+        setMissedInbound(rData.missedInboundCalls || []);
       }
       if (setRes?.ok) {
         const sData = await setRes.json();
@@ -99,8 +115,8 @@ export function CallSyncPanel({
   }, [canManageTeam]);
 
   useEffect(() => {
-    if (open) loadData();
-  }, [open, loadData]);
+    loadData();
+  }, [loadData, open]);
 
   const handleSaveAndTest = async () => {
     setSavingKey(true);
@@ -233,6 +249,120 @@ export function CallSyncPanel({
     }
   };
 
+  const handleOpenLead = (leadId: number) => {
+    if (!leadId) return;
+    if (onOpenLead) {
+      onOpenLead(leadId);
+      return;
+    }
+    if (typeof window !== "undefined") {
+      sessionStorage.setItem("dreamdesk_active_lead_id", String(leadId));
+      window.location.href = "/";
+    }
+  };
+
+  const handleResolve = async (
+    key: string,
+    payload: {
+      action:
+        | "mark_unlogged_rnr"
+        | "dismiss_unlogged_call"
+        | "confirm_other_phone"
+        | "convert_to_rnr"
+        | "relink_call";
+      callLogId?: number;
+      activityId?: number;
+    },
+    successMsg: string
+  ) => {
+    setResolvingKey(key);
+    try {
+      const res = await fetch("/api/callsync/reconcile/resolve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to resolve item");
+      showNotice("success", successMsg);
+      if (payload.action === "relink_call") {
+        setRelinkDispId(null);
+        setRelinkCalls([]);
+      }
+      await loadData();
+      onRefreshLeads?.();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Action failed");
+    } finally {
+      setResolvingKey(null);
+    }
+  };
+
+  const toggleRelinkPicker = async (dispId: number, leadId: number) => {
+    if (relinkDispId === dispId) {
+      setRelinkDispId(null);
+      setRelinkCalls([]);
+      return;
+    }
+    setRelinkDispId(dispId);
+    setRelinkCalls([]);
+    setLoadingRelinkCalls(true);
+    try {
+      const res = await fetch(`/api/leads/${leadId}/calls`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setRelinkCalls(data.calls || []);
+      }
+    } catch {
+      // ignore
+    } finally {
+      setLoadingRelinkCalls(false);
+    }
+  };
+
+  const getDispReasonMeta = (d: any) => {
+    const flag = d.verification_flag || d.call_mismatch;
+    if (flag === "mismatch_unanswered" || flag === "no_answer_connected_outcome") {
+      return {
+        label: "Call Not Answered",
+        badgeClass: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+        cardClass: "border-rose-500/30 bg-rose-500/5",
+      };
+    }
+    if (flag === "mismatch_short_call") {
+      return {
+        label: "Short Call",
+        badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        cardClass: "border-amber-500/30 bg-amber-500/5",
+      };
+    }
+    if (flag === "mismatch_connected_rnr" || flag === "answered_unreachable_outcome") {
+      return {
+        label: "Call Connected",
+        badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+        cardClass: "border-amber-500/30 bg-amber-500/5",
+      };
+    }
+    return {
+      label: d.reason || "No Call in ±20m",
+      badgeClass: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+      cardClass: "border-rose-500/30 bg-rose-500/5",
+    };
+  };
+
+  // Merge unverifiedDisps and mismatchedDisps, deduplicated by activity id
+  const combinedUnverified = React.useMemo(() => {
+    const map = new Map<number, any>();
+    for (const d of mismatchedDisps) map.set(Number(d.id), d);
+    for (const d of unverifiedDisps) {
+      if (!map.has(Number(d.id))) map.set(Number(d.id), d);
+    }
+    return Array.from(map.values());
+  }, [unverifiedDisps, mismatchedDisps]);
+
+  const totalActionable =
+    unmatched.length + unloggedCalls.length + combinedUnverified.length + missedInbound.length;
+
   return (
     <div className="bg-card border border-border/80 rounded-xl shadow-2xs overflow-hidden">
       <button
@@ -252,9 +382,12 @@ export function CallSyncPanel({
               Auto-Sync 30s
             </Badge>
           )}
-          {unmatched.length > 0 && (
-            <Badge variant="secondary" className="text-[10px]">
-              {unmatched.length} Unmatched
+          {totalActionable > 0 && (
+            <Badge
+              variant="secondary"
+              className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
+            >
+              {totalActionable} Needs Review
             </Badge>
           )}
         </div>
@@ -430,14 +563,15 @@ export function CallSyncPanel({
             </div>
           )}
 
-          {/* 3-Scenario Call Reconciliation Tabs (Role-Scoped) */}
+          {/* Call Reconciliation Tabs (Role-Scoped) */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
                   { id: "unmatched", label: `Unmatched Numbers (${unmatched.length})` },
                   { id: "unlogged", label: `Unlogged Calls (${unloggedCalls.length})` },
-                  { id: "unverified", label: `Unverified Dispositions (${unverifiedDisps.length})` },
+                  { id: "unverified", label: `Unverified / Mismatched (${combinedUnverified.length})` },
+                  { id: "missed_inbound", label: `Missed Inbound (${missedInbound.length})` },
                 ].map((t) => (
                   <button
                     key={t.id}
@@ -462,55 +596,326 @@ export function CallSyncPanel({
             {reconTab === "unlogged" && (
               unloggedCalls.length === 0 ? (
                 <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
-                  All synced calls have matching dispositions within ±15 minutes.
+                  All synced calls have matching dispositions within ±20 minutes.
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                  {unloggedCalls.map((c) => (
-                    <div key={c.id} className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-foreground">{c.lead_code} · {c.lead_name || "Unnamed"}</span>
-                          <Badge variant="outline" className="text-[10px] capitalize">{c.call_type}</Badge>
-                          <Badge variant="outline" className="text-[10px]">{c.duration_sec}s</Badge>
-                          {c.matched_label && <Badge variant="secondary" className="text-[10px]">{c.matched_label}</Badge>}
+                  {unloggedCalls.map((c) => {
+                    const busyRnr = resolvingKey === `unlogged_rnr_${c.id}`;
+                    const busyDismiss = resolvingKey === `unlogged_dismiss_${c.id}`;
+                    const busyAny = busyRnr || busyDismiss;
+                    return (
+                      <div key={c.id} className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-foreground">{c.lead_code} · {c.lead_name || "Unnamed"}</span>
+                            <Badge variant="outline" className="text-[10px] capitalize">{c.call_type}</Badge>
+                            <Badge variant="outline" className="text-[10px] font-mono">{c.duration_sec}s</Badge>
+                            {c.matched_label && <Badge variant="secondary" className="text-[10px]">{c.matched_label}</Badge>}
+                          </div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {c.contact_number} · Caller: {c.mapped_user_name || c.caller_name} · {c.call_time_ist}
+                          </div>
                         </div>
-                        <div className="text-[10px] text-muted-foreground">
-                          {c.contact_number} · Caller: {c.mapped_user_name || c.caller_name} · {c.call_time_ist}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={busyAny}
+                            onClick={() =>
+                              handleResolve(
+                                `unlogged_rnr_${c.id}`,
+                                { action: "mark_unlogged_rnr", callLogId: c.id },
+                                `Marked call on ${c.lead_code} as RNR.`
+                              )
+                            }
+                            className="h-7 text-[11px] gap-1 border-orange-500/40 text-orange-700 dark:text-orange-300 hover:bg-orange-500/10"
+                          >
+                            {busyRnr ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneMissed className="w-3 h-3" />}
+                            <span>Mark as RNR</span>
+                          </Button>
+                          {c.lead_id && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenLead(Number(c.lead_id))}
+                              className="h-7 text-[11px] gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Open Lead</span>
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyAny}
+                            onClick={() =>
+                              handleResolve(
+                                `unlogged_dismiss_${c.id}`,
+                                { action: "dismiss_unlogged_call", callLogId: c.id },
+                                `Dismissed unlogged call on ${c.lead_code}.`
+                              )
+                            }
+                            className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                          >
+                            {busyDismiss ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
+                            <span>Dismiss</span>
+                          </Button>
                         </div>
                       </div>
-                      <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-300">
-                        Pending Disposition
-                      </Badge>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             )}
 
             {reconTab === "unverified" && (
-              unverifiedDisps.length === 0 ? (
+              combinedUnverified.length === 0 ? (
                 <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
-                  No unverified dispositions (all dispositions matched a call within ±15m or are within the 5m sync grace window).
+                  No unverified or mismatched dispositions right now.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-80 overflow-y-auto pr-1">
+                  {combinedUnverified.map((d) => {
+                    const reasonMeta = getDispReasonMeta(d);
+                    const busyValid = resolvingKey === `disp_valid_${d.id}`;
+                    const busyRnr = resolvingKey === `disp_rnr_${d.id}`;
+                    const busyRelink = resolvingKey?.startsWith(`disp_relink_${d.id}_`);
+                    const busyAny = busyValid || busyRnr || Boolean(busyRelink);
+                    const isPickerOpen = relinkDispId === d.id;
+
+                    return (
+                      <div key={d.id} className={`rounded-lg border px-3 py-2 space-y-2 ${reasonMeta.cardClass}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-foreground">{d.lead_code} · {d.lead_name || "Unnamed"}</span>
+                              {d.new_value && <Badge variant="outline" className="text-[10px]">{d.new_value}</Badge>}
+                              <Badge variant="outline" className={`text-[10px] gap-1 ${reasonMeta.badgeClass}`}>
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                <span>{reasonMeta.label}</span>
+                              </Badge>
+                            </div>
+                            <div className="text-[10px] text-muted-foreground">
+                              Logged by {d.performed_by_name} · {new Date(d.created_at).toLocaleString()}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busyAny}
+                              onClick={() =>
+                                handleResolve(
+                                  `disp_valid_${d.id}`,
+                                  { action: "confirm_other_phone", activityId: d.id },
+                                  `Confirmed ${d.lead_code} disposition as valid.`
+                                )
+                              }
+                              className="h-7 text-[11px] gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                            >
+                              {busyValid ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                              <span>Confirm Valid</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busyAny}
+                              onClick={() =>
+                                handleResolve(
+                                  `disp_rnr_${d.id}`,
+                                  { action: "convert_to_rnr", activityId: d.id },
+                                  `Converted ${d.lead_code} disposition to RNR.`
+                                )
+                              }
+                              className="h-7 text-[11px] gap-1 border-orange-500/40 text-orange-700 dark:text-orange-300 hover:bg-orange-500/10"
+                            >
+                              {busyRnr ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneMissed className="w-3 h-3" />}
+                              <span>Mark as RNR</span>
+                            </Button>
+                            {d.lead_id && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={busyAny}
+                                onClick={() => toggleRelinkPicker(d.id, Number(d.lead_id))}
+                                className="h-7 text-[11px] gap-1"
+                              >
+                                <Link2 className="w-3 h-3" />
+                                <span>Re-link to Call</span>
+                              </Button>
+                            )}
+                            {d.lead_id && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => handleOpenLead(Number(d.lead_id))}
+                                className="h-7 text-[11px] gap-1 px-2"
+                                title="Open Lead"
+                              >
+                                <ExternalLink className="w-3 h-3" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+
+                        {isPickerOpen && (
+                          <div className="rounded-md bg-background/90 border border-border/70 p-2 space-y-1.5">
+                            <div className="flex items-center justify-between text-[10px] font-semibold text-muted-foreground">
+                              <span>Select a synced call on {d.lead_code} to re-link:</span>
+                              <button
+                                type="button"
+                                onClick={() => setRelinkDispId(null)}
+                                className="hover:text-foreground cursor-pointer"
+                              >
+                                Close
+                              </button>
+                            </div>
+                            {loadingRelinkCalls ? (
+                              <div className="text-[10px] text-muted-foreground flex items-center gap-1 py-1">
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                                <span>Loading recent calls...</span>
+                              </div>
+                            ) : relinkCalls.length === 0 ? (
+                              <div className="text-[10px] text-muted-foreground py-1">
+                                No recent synced calls found for this lead.
+                              </div>
+                            ) : (
+                              <div className="space-y-1 max-h-40 overflow-y-auto">
+                                {relinkCalls.map((call) => {
+                                  const key = `disp_relink_${d.id}_${call.id}`;
+                                  return (
+                                    <div
+                                      key={call.id}
+                                      className="flex items-center justify-between gap-2 rounded border border-border/60 bg-muted/20 px-2 py-1 text-[11px]"
+                                    >
+                                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                        <Badge variant="outline" className="text-[9px] capitalize">{call.call_type}</Badge>
+                                        <span className="font-mono font-semibold">{call.duration_sec}s</span>
+                                        <span className="text-muted-foreground truncate">
+                                          {call.caller_name} · {call.call_time_ist || new Date(call.call_timestamp).toLocaleString()}
+                                        </span>
+                                      </div>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={resolvingKey === key}
+                                        onClick={() =>
+                                          handleResolve(
+                                            key,
+                                            { action: "relink_call", activityId: d.id, callLogId: call.id },
+                                            `Re-linked ${d.lead_code} disposition to ${call.duration_sec}s call.`
+                                          )
+                                        }
+                                        className="h-6 text-[10px] px-2 shrink-0"
+                                      >
+                                        {resolvingKey === key ? <Loader2 className="w-3 h-3 animate-spin" /> : "Link"}
+                                      </Button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            )}
+
+            {reconTab === "missed_inbound" && (
+              missedInbound.length === 0 ? (
+                <div className="text-[11px] text-muted-foreground py-3 text-center border border-dashed border-border/70 rounded-lg">
+                  No missed inbound calls needing follow-up.
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-                  {unverifiedDisps.map((d) => (
-                    <div key={d.id} className="rounded-lg border border-rose-500/30 bg-rose-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                      <div className="space-y-0.5">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-foreground">{d.lead_code} · {d.lead_name || "Unnamed"}</span>
-                          {d.new_value && <Badge variant="outline" className="text-[10px]">{d.new_value}</Badge>}
+                  {missedInbound.map((c) => {
+                    const busyRnr = resolvingKey === `missed_rnr_${c.id}`;
+                    const busyDismiss = resolvingKey === `missed_dismiss_${c.id}`;
+                    const busyAny = busyRnr || busyDismiss;
+                    return (
+                      <div key={c.id} className="rounded-lg border border-orange-500/30 bg-orange-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-foreground">
+                              {c.lead_code ? `${c.lead_code} · ${c.lead_name || "Unnamed"}` : c.contact_number}
+                            </span>
+                            <Badge variant="outline" className="text-[10px] capitalize border-orange-500/40 text-orange-700 dark:text-orange-300">
+                              {c.call_type || "Inbound Missed"}
+                            </Badge>
+                            <Badge variant="outline" className="text-[10px] font-mono">{c.duration_sec}s</Badge>
+                            {c.ring_sec !== null && c.ring_sec !== undefined && (
+                              <Badge variant="outline" className="text-[10px]">Ring {c.ring_sec}s</Badge>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-muted-foreground">
+                            {c.contact_number} · Caller: {c.mapped_user_name || c.caller_name || `#${c.caller_id}`} · {c.call_time_ist}
+                          </div>
                         </div>
-                        <div className="text-[10px] text-muted-foreground">
-                          Logged by {d.performed_by_name} · {new Date(d.created_at).toLocaleString()}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {c.lead_id && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busyAny}
+                              onClick={() =>
+                                handleResolve(
+                                  `missed_rnr_${c.id}`,
+                                  { action: "mark_unlogged_rnr", callLogId: c.id },
+                                  `Marked missed inbound call on ${c.lead_code} as RNR.`
+                                )
+                              }
+                              className="h-7 text-[11px] gap-1 border-orange-500/40 text-orange-700 dark:text-orange-300 hover:bg-orange-500/10"
+                            >
+                              {busyRnr ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneMissed className="w-3 h-3" />}
+                              <span>Mark as RNR</span>
+                            </Button>
+                          )}
+                          {c.lead_id && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => handleOpenLead(Number(c.lead_id))}
+                              className="h-7 text-[11px] gap-1"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Open Lead</span>
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            disabled={busyAny}
+                            onClick={() =>
+                              handleResolve(
+                                `missed_dismiss_${c.id}`,
+                                { action: "dismiss_unlogged_call", callLogId: c.id },
+                                "Dismissed missed inbound call."
+                              )
+                            }
+                            className="h-7 text-[11px] gap-1 text-muted-foreground hover:text-foreground"
+                          >
+                            {busyDismiss ? <Loader2 className="w-3 h-3 animate-spin" /> : <X className="w-3 h-3" />}
+                            <span>Dismiss</span>
+                          </Button>
                         </div>
                       </div>
-                      <Badge variant="outline" className="text-[10px] border-rose-500/40 text-rose-700 dark:text-rose-300">
-                        No Call in ±15m
-                      </Badge>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             )}

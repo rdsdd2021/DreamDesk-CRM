@@ -137,6 +137,21 @@ function buildCallTitle(callType: string, durationSec: number, ringSec?: number 
 }
 
 export class CallSyncService {
+  static readonly MIN_CONNECTED_SEC = 5;
+  static readonly SYNC_GRACE_MS = 15 * 60 * 1000;
+  static readonly MATCH_WINDOW_MS = 20 * 60 * 1000;
+  private static isAutoProcessing = false;
+
+  private static ensureDismissedTable(db: ReturnType<typeof getDatabase>) {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS callsync_dismissed_calls (
+        call_log_id INTEGER PRIMARY KEY,
+        dismissed_by TEXT,
+        dismissed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+  }
+
   static getRawSettings() {
     const db = getDatabase();
     const row = db.prepare("SELECT * FROM callsync_settings WHERE id = 1").get() as any;
@@ -484,8 +499,7 @@ export class CallSyncService {
 
     db.prepare(
       `UPDATE leads
-       SET attempt_count = COALESCE(attempt_count, 0) + 1,
-           last_attempt_at = CASE
+       SET last_attempt_at = CASE
              WHEN last_attempt_at IS NULL OR last_attempt_at < ? THEN ?
              ELSE last_attempt_at
            END
@@ -506,7 +520,7 @@ export class CallSyncService {
   }) {
     const db = getDatabase();
     const directionLabel =
-      params.callType === "IN" ? "received an incoming call from" : "called";
+      params.callType.toLowerCase().includes("in") ? "received an incoming call from" : "called";
     const outcomeLabel =
       params.durationSec > 0 ? `connected (${params.durationSec}s)` : "attempted (not connected)";
     const linkUrl = `/leads?leadId=${params.leadId}`;
@@ -751,15 +765,54 @@ export class CallSyncService {
     }
 
     this.reconcileAllPendingDispositions();
+    if (!options?.onlyUserId) {
+      this.autoProcessUnloggedCalls();
+    }
 
     return { synced, matched, unmatched };
   }
 
+  private static computeVerificationFlag(isUnreachable: boolean, durationSec: number):
+    | null
+    | "mismatch_unanswered"
+    | "mismatch_short_call"
+    | "mismatch_connected_rnr" {
+    const dur = Number(durationSec || 0);
+    if (!isUnreachable) {
+      if (dur === 0) return "mismatch_unanswered";
+      if (dur < this.MIN_CONNECTED_SEC) return "mismatch_short_call";
+      return null;
+    }
+    if (dur >= this.MIN_CONNECTED_SEC) return "mismatch_connected_rnr";
+    return null;
+  }
+
+  private static backfillCallActivityLink(db: ReturnType<typeof getDatabase>, leadId: number, callTimestamp: string, callId: number) {
+    const callAct = db
+      .prepare(
+        `SELECT id, metadata FROM lead_activities
+         WHERE lead_id = ? AND activity_type = 'call' AND created_at = ?
+         ORDER BY id DESC LIMIT 1`
+      )
+      .get(leadId, callTimestamp) as { id: number; metadata?: string | null } | undefined;
+    if (callAct) {
+      let cMeta: Record<string, any> = {};
+      try {
+        cMeta = callAct.metadata ? JSON.parse(callAct.metadata) : {};
+      } catch {}
+      if (!cMeta.call_log_id) {
+        cMeta.call_log_id = callId;
+        db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
+          JSON.stringify(cMeta),
+          callAct.id
+        );
+      }
+    }
+  }
+
   /**
-   * Reconciles dispositions against callsync_logs using a ±15 minute window
-   * to account for Linkmy phone app's 5-minute sync delay:
-   * - Matching call within ±15m -> call_verified = true
-   * - No matching call & older than 15m -> call_verified = false
+   * Reconciles dispositions against callsync_logs using a ±20 minute match window
+   * and a 15 minute sync grace period for Linkmy phone app sync delay.
    */
   static reconcileDispositionsForLead(leadId: number) {
     const db = getDatabase();
@@ -787,7 +840,6 @@ export class CallSyncService {
     }[];
 
     const nowMs = Date.now();
-    const windowMs = 2 * 60 * 60 * 1000;
 
     // Track already-claimed call_log_ids so two outcomes don't claim the same call
     const claimedCallIds = new Set<number>();
@@ -804,32 +856,75 @@ export class CallSyncService {
       try {
         meta = d.metadata ? JSON.parse(d.metadata) : {};
       } catch {}
-      if (meta.call_verified === true && meta.call_log_id) continue;
+      if (meta.call_verified === "exempt") continue;
 
       const dispMs = parseUtcMs(d.created_at);
       if (Number.isNaN(dispMs)) continue;
+
+      const isUnreachable = d.activity_type === "call_attempt" || meta.is_unreachable === true;
+
+      // Allow upgrading provisional 0..4s links when an unlogged >=5s call arrives in [dispMs - 5m, dispMs + 2m]
+      if (meta.call_verified === true && meta.call_log_id) {
+        const isProvisionalMismatch =
+          !isUnreachable &&
+          (meta.verification_flag === "mismatch_unanswered" || meta.verification_flag === "mismatch_short_call");
+        if (!isProvisionalMismatch) continue;
+
+        let upgradeCall: (typeof calls)[number] | undefined;
+        let upgradeScore = -Infinity;
+        for (const c of calls) {
+          if (claimedCallIds.has(Number(c.id))) continue;
+          if (Number(c.duration_sec || 0) < this.MIN_CONNECTED_SEC) continue;
+          const cMs = parseUtcMs(c.call_timestamp);
+          if (Number.isNaN(cMs)) continue;
+          if (cMs < dispMs - 5 * 60 * 1000 || cMs > dispMs + 2 * 60 * 1000) continue;
+
+          let score = -(Math.abs(cMs - dispMs) / 60000);
+          if (c.user_id && d.performed_by_id && c.user_id === d.performed_by_id) score += 50;
+          if (score > upgradeScore) {
+            upgradeScore = score;
+            upgradeCall = c;
+          }
+        }
+
+        if (upgradeCall) {
+          claimedCallIds.delete(Number(meta.call_log_id));
+          claimedCallIds.add(Number(upgradeCall.id));
+          meta.call_log_id = upgradeCall.id;
+          meta.call_verified = true;
+          meta.verification_flag = null;
+          db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
+          this.backfillCallActivityLink(db, leadId, upgradeCall.call_timestamp, upgradeCall.id);
+        }
+        continue;
+      }
 
       const explicitMatch = meta.call_log_id
         ? calls.find((c) => Number(c.id) === Number(meta.call_log_id))
         : undefined;
       let match = explicitMatch;
       if (!match) {
-        const isUnreachable = d.activity_type === "call_attempt" || meta.is_unreachable === true;
         let bestScore = -Infinity;
         for (const c of calls) {
           if (claimedCallIds.has(Number(c.id))) continue;
           const cMs = parseUtcMs(c.call_timestamp);
           if (Number.isNaN(cMs)) continue;
           const diffMs = Math.abs(cMs - dispMs);
-          if (diffMs > windowMs) continue;
+          if (diffMs > this.MATCH_WINDOW_MS) continue;
 
           let score = -(diffMs / 60000); // -1 pt per minute
           if (c.user_id && d.performed_by_id && c.user_id === d.performed_by_id) {
             score += 50;
           }
-          const callConnected = Number(c.duration_sec || 0) > 0;
-          if ((isUnreachable && !callConnected) || (!isUnreachable && callConnected)) {
-            score += 30;
+          const dur = Number(c.duration_sec || 0);
+          if (isUnreachable) {
+            if (dur === 0) score += 35;
+            else if (dur < this.MIN_CONNECTED_SEC) score += 20;
+            else score -= 10;
+          } else {
+            if (dur >= this.MIN_CONNECTED_SEC) score += 40;
+            else if (dur > 0) score += 10;
+            else score -= 10;
           }
           if (cMs <= dispMs + 2 * 60 * 1000) {
             score += 15;
@@ -845,30 +940,10 @@ export class CallSyncService {
         claimedCallIds.add(Number(match.id));
         meta.call_verified = true;
         meta.call_log_id = match.id;
+        meta.verification_flag = this.computeVerificationFlag(isUnreachable, match.duration_sec);
         db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
-
-        // Also backfill call_log_id onto matching call activity if missing
-        const callAct = db
-          .prepare(
-            `SELECT id, metadata FROM lead_activities
-             WHERE lead_id = ? AND activity_type = 'call' AND created_at = ?
-             ORDER BY id DESC LIMIT 1`
-          )
-          .get(leadId, match.call_timestamp) as { id: number; metadata?: string | null } | undefined;
-        if (callAct) {
-          let cMeta: Record<string, any> = {};
-          try {
-            cMeta = callAct.metadata ? JSON.parse(callAct.metadata) : {};
-          } catch {}
-          if (!cMeta.call_log_id) {
-            cMeta.call_log_id = match.id;
-            db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
-              JSON.stringify(cMeta),
-              callAct.id
-            );
-          }
-        }
-      } else if (nowMs - dispMs > windowMs && meta.call_verified === "pending") {
+        this.backfillCallActivityLink(db, leadId, match.call_timestamp, match.id);
+      } else if (nowMs - dispMs > this.SYNC_GRACE_MS && (meta.call_verified === "pending" || meta.call_verified === undefined)) {
         meta.call_verified = false;
         db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
       }
@@ -879,14 +954,24 @@ export class CallSyncService {
     const db = getDatabase();
     const rows = db
       .prepare(
-        `SELECT DISTINCT lead_id FROM lead_activities
+        `SELECT lead_id FROM lead_activities
          WHERE activity_type IN ('disposition', 'call_attempt')
+           AND (
+             metadata IS NULL
+             OR (
+               metadata NOT LIKE '%"call_verified":"exempt"%'
+               AND metadata NOT LIKE '%"call_verified":false%'
+             )
+           )
            AND (
              metadata IS NULL
              OR metadata NOT LIKE '%"call_log_id":%'
              OR metadata LIKE '%"call_verified":"pending"%'
-             OR metadata LIKE '%"call_verified":false%'
+             OR metadata LIKE '%"verification_flag":"mismatch_unanswered"%'
+             OR metadata LIKE '%"verification_flag":"mismatch_short_call"%'
            )
+         GROUP BY lead_id
+         ORDER BY MAX(id) DESC
          LIMIT 200`
       )
       .all() as { lead_id: number }[];
@@ -895,21 +980,255 @@ export class CallSyncService {
     }
   }
 
+  static autoProcessUnloggedCalls() {
+    if (this.isAutoProcessing) return { autoLoggedRnr: 0, clearedCooldowns: 0 };
+    this.isAutoProcessing = true;
+    try {
+      const db = getDatabase();
+      this.ensureDismissedTable(db);
+
+      const cutoff24hIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const cutoff15mIso = new Date(Date.now() - this.SYNC_GRACE_MS).toISOString();
+      let autoLoggedRnr = 0;
+      let clearedCooldowns = 0;
+
+      db.transaction(() => {
+        // 1. Clear cooldown_until on >=5s inbound answered calls
+        const inboundAnswered = db
+          .prepare(
+            `SELECT cs.lead_id, MAX(cs.call_timestamp) AS latest_call_ts
+             FROM callsync_logs cs
+             JOIN leads l ON l.id = cs.lead_id
+             WHERE cs.lead_id IS NOT NULL
+               AND l.cooldown_until IS NOT NULL
+               AND cs.duration_sec >= ?
+               AND LOWER(cs.call_type) LIKE '%in%'
+               AND cs.call_timestamp >= ?
+             GROUP BY cs.lead_id`
+          )
+          .all(this.MIN_CONNECTED_SEC, cutoff24hIso) as { lead_id: number; latest_call_ts: string }[];
+
+        const clearCooldownStmt = db.prepare(
+          `UPDATE leads SET cooldown_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cooldown_until IS NOT NULL`
+        );
+        for (const row of inboundAnswered) {
+          const res = clearCooldownStmt.run(row.lead_id);
+          if (res.changes > 0) clearedCooldowns++;
+        }
+
+        // 2. Auto-RNR for unlogged 0s calls with burst coalescing + stage guard
+        let maxAttempts = 3;
+        let cooldownHours = 3;
+        try {
+          const retryPolicyRow = db
+            .prepare("SELECT config FROM crm_policies WHERE id = 'dialer_retry_policy' AND is_enabled = 1")
+            .get() as { config: string } | undefined;
+          if (retryPolicyRow?.config) {
+            const parsed = JSON.parse(retryPolicyRow.config);
+            if (parsed.max_attempts) maxAttempts = Number(parsed.max_attempts);
+            if (parsed.cooldown_hours) cooldownHours = Number(parsed.cooldown_hours);
+          }
+        } catch {}
+
+        const rnrDisp = db.prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' LIMIT 1").get() as
+          | { id: string; name: string }
+          | undefined;
+
+        const zeroCalls = db
+          .prepare(
+            `SELECT cs.id, cs.lead_id, cs.user_id, cs.caller_name, cs.call_type, cs.call_timestamp,
+                    u.name AS crm_user_name,
+                    l.status AS lead_status, l.callback_at, l.attempt_count, l.last_attempt_at
+             FROM callsync_logs cs
+             JOIN leads l ON l.id = cs.lead_id
+             LEFT JOIN users u ON cs.user_id = u.id
+             LEFT JOIN callsync_dismissed_calls cdc ON cdc.call_log_id = cs.id
+             WHERE cs.lead_id IS NOT NULL
+               AND cdc.call_log_id IS NULL
+               AND cs.duration_sec = 0
+               AND LOWER(cs.call_type) NOT LIKE '%in%'
+               AND LOWER(cs.call_type) NOT LIKE '%miss%'
+               AND LOWER(cs.call_type) NOT LIKE '%reject%'
+               AND cs.call_timestamp >= ?
+               AND cs.call_timestamp <= ?
+               AND NOT EXISTS (
+                 SELECT 1 FROM lead_activities la
+                 WHERE la.lead_id = cs.lead_id
+                   AND la.activity_type IN ('disposition', 'call_attempt')
+                   AND (
+                     ABS(strftime('%s', la.created_at) - strftime('%s', cs.call_timestamp)) <= 1200
+                     OR la.metadata LIKE '%"call_log_id":' || cs.id || '%'
+                   )
+               )
+               AND NOT EXISTS (
+                 SELECT 1 FROM callsync_logs cs2
+                 WHERE cs2.lead_id = cs.lead_id
+                   AND cs2.duration_sec > 0
+                   AND ABS(strftime('%s', cs2.call_timestamp) - strftime('%s', cs.call_timestamp)) <= 1200
+               )
+             ORDER BY cs.lead_id ASC, cs.call_timestamp DESC, cs.id DESC`
+          )
+          .all(cutoff24hIso, cutoff15mIso) as any[];
+
+        const protectedStages = new Set(["admitted", "interested", "not interested", "lost", "unreachable"]);
+        const nowMs = Date.now();
+
+        // Group by lead_id and coalesce 0s bursts within 20 minutes
+        const byLead = new Map<number, any[]>();
+        for (const c of zeroCalls) {
+          const list = byLead.get(c.lead_id) || [];
+          list.push(c);
+          byLead.set(c.lead_id, list);
+        }
+
+        for (const [leadId, calls] of byLead.entries()) {
+          const first = calls[0];
+          const statusNorm = String(first.lead_status || "").trim().toLowerCase();
+          if (protectedStages.has(statusNorm)) continue;
+
+          if (first.callback_at) {
+            const cbMs = parseUtcMs(first.callback_at);
+            if (!Number.isNaN(cbMs) && cbMs > nowMs) continue;
+          }
+
+          // Build bursts (calls are sorted DESC by call_timestamp)
+          const bursts: any[][] = [];
+          for (const c of calls) {
+            const cMs = parseUtcMs(c.call_timestamp);
+            if (Number.isNaN(cMs)) continue;
+            const lastBurst = bursts[bursts.length - 1];
+            if (!lastBurst) {
+              bursts.push([c]);
+            } else {
+              const prevMs = parseUtcMs(lastBurst[lastBurst.length - 1].call_timestamp);
+              if (Math.abs(prevMs - cMs) <= this.MATCH_WINDOW_MS) {
+                lastBurst.push(c);
+              } else {
+                bursts.push([c]);
+              }
+            }
+          }
+
+          let currentAttemptCount = Number(first.attempt_count || 0);
+          let currentStatus = String(first.lead_status || "New");
+
+          // Process oldest burst first so attempt_count increments chronologically
+          for (const burst of bursts.reverse()) {
+            if (protectedStages.has(currentStatus.trim().toLowerCase())) break;
+
+            const latestCall = burst[0];
+            const burstIds = burst.map((b) => b.id);
+            const callMs = parseUtcMs(latestCall.call_timestamp);
+            currentAttemptCount += 1;
+            const cooldownUntil =
+              currentAttemptCount >= maxAttempts
+                ? null
+                : new Date(Math.max(callMs, nowMs) + cooldownHours * 3600 * 1000).toISOString();
+            const nextStatus = currentAttemptCount >= maxAttempts ? "Unreachable" : currentStatus;
+            const callerDisplayName = latestCall.crm_user_name || latestCall.caller_name || "CallSync";
+
+            db.prepare(
+              `UPDATE leads
+               SET disposition_id = COALESCE(?, disposition_id),
+                   attempt_count = ?,
+                   cooldown_until = ?,
+                   call_outcome = 'unreachable',
+                   status = ?,
+                   last_attempt_at = CASE
+                     WHEN last_attempt_at IS NULL OR last_attempt_at < ? THEN ?
+                     ELSE last_attempt_at
+                   END,
+                   updated_at = CURRENT_TIMESTAMP
+               WHERE id = ?`
+            ).run(
+              rnrDisp?.id || null,
+              currentAttemptCount,
+              cooldownUntil,
+              nextStatus,
+              latestCall.call_timestamp,
+              latestCall.call_timestamp,
+              leadId
+            );
+
+            const metadata = JSON.stringify({
+              auto_rnr: true,
+              auto_logged: true,
+              is_unreachable: true,
+              call_verified: true,
+              call_log_id: latestCall.id,
+              verification_flag: null,
+              attempt_count: currentAttemptCount,
+              max_attempts: maxAttempts,
+              cooldown_until: cooldownUntil,
+              coalesced_call_ids: burstIds,
+            });
+
+            db.prepare(
+              `INSERT INTO lead_activities (
+                lead_id, activity_type, title, description, new_value, metadata,
+                performed_by_id, performed_by_name, performed_by_role, created_at
+              ) VALUES (?, 'call_attempt', ?, ?, ?, ?, ?, ?, 'telecaller', ?)`
+            ).run(
+              leadId,
+              `Attempt #${currentAttemptCount}: ${rnrDisp?.name || "RNR"} (Auto-Synced)`,
+              `Auto-logged from CallSync (${burstIds.length} unanswered 0s call${burstIds.length > 1 ? "s" : ""}). Attempt #${currentAttemptCount}/${maxAttempts}.`,
+              rnrDisp?.name || "RNR",
+              metadata,
+              latestCall.user_id || null,
+              callerDisplayName,
+              latestCall.call_timestamp
+            );
+
+            if (nextStatus !== currentStatus) {
+              db.prepare(
+                `INSERT INTO lead_activities (
+                  lead_id, activity_type, title, description, old_value, new_value,
+                  performed_by_id, performed_by_name, performed_by_role, created_at
+                ) VALUES (?, 'stage_change', ?, ?, ?, ?, ?, ?, 'telecaller', ?)`
+              ).run(
+                leadId,
+                `Stage Changed: ${currentStatus} → ${nextStatus}`,
+                `Lead automatically marked "${nextStatus}" after ${currentAttemptCount} unanswered attempts.`,
+                currentStatus,
+                nextStatus,
+                latestCall.user_id || null,
+                callerDisplayName,
+                latestCall.call_timestamp
+              );
+              currentStatus = nextStatus;
+            }
+
+            autoLoggedRnr++;
+          }
+        }
+      })();
+
+      if (autoLoggedRnr > 0 || clearedCooldowns > 0) {
+        SyncService.publish("system", "callsync_updated");
+      }
+      return { autoLoggedRnr, clearedCooldowns };
+    } finally {
+      this.isAutoProcessing = false;
+    }
+  }
+
   static getReconciliationSummary(userScope: { userId: string; role: string; canViewAllLeads: boolean }) {
     this.reconcileAllPendingDispositions();
     const db = getDatabase();
+    this.ensureDismissedTable(db);
     const userFilterSql = userScope.canViewAllLeads ? "" : "AND la.performed_by_id = ?";
     const userFilterCallSql = userScope.canViewAllLeads ? "" : "AND cs.user_id = ?";
     const params = userScope.canViewAllLeads ? [] : [userScope.userId];
+    const windowSec = Math.floor(this.MATCH_WINDOW_MS / 1000);
 
-    // Scenario 1: Dispositions flagged unverified (older than 15m with no call in ±15m)
+    // Scenario 1: Dispositions / call_attempts flagged unverified (older than 15m with no call in ±20m)
     const unverifiedDispositions = db
       .prepare(
-        `SELECT la.id, la.lead_id, la.title, la.new_value, la.performed_by_name, la.created_at,
+        `SELECT la.id, la.lead_id, la.activity_type, la.title, la.new_value, la.performed_by_name, la.created_at,
                 l.lead_code, l.name AS lead_name, l.phone
          FROM lead_activities la
          JOIN leads l ON la.lead_id = l.id
-         WHERE la.activity_type = 'disposition'
+         WHERE la.activity_type IN ('disposition', 'call_attempt')
            AND la.metadata LIKE '%"call_verified":false%'
            ${userFilterSql}
          ORDER BY la.created_at DESC
@@ -917,7 +1236,53 @@ export class CallSyncService {
       )
       .all(...params);
 
-    // Scenario 2: Synced calls with no disposition within ±15m
+    // Scenario 1b: Mismatched Dispositions (connected outcome on 0..4s call, or RNR on >=5s call)
+    const rawMismatched = db
+      .prepare(
+        `SELECT la.id, la.lead_id, la.activity_type, la.title, la.new_value, la.metadata,
+                la.performed_by_name, la.created_at,
+                l.lead_code, l.name AS lead_name, l.phone
+         FROM lead_activities la
+         JOIN leads l ON la.lead_id = l.id
+         WHERE la.activity_type IN ('disposition', 'call_attempt')
+           AND la.metadata LIKE '%"verification_flag":"mismatch_%'
+           AND la.metadata NOT LIKE '%"call_verified":"exempt"%'
+           AND la.metadata NOT LIKE '%"call_verified":false%'
+           ${userFilterSql}
+         ORDER BY la.created_at DESC
+         LIMIT 50`
+      )
+      .all(...params) as any[];
+
+    const mismatchedDispositions = rawMismatched.map((row) => {
+      let meta: Record<string, any> = {};
+      try {
+        meta = row.metadata ? JSON.parse(row.metadata) : {};
+      } catch {}
+      const linkedCall = meta.call_log_id
+        ? (db
+            .prepare("SELECT duration_sec, call_type, call_timestamp FROM callsync_logs WHERE id = ?")
+            .get(Number(meta.call_log_id)) as { duration_sec: number; call_type: string; call_timestamp: string } | undefined)
+        : undefined;
+      return {
+        id: row.id,
+        lead_id: row.lead_id,
+        activity_type: row.activity_type,
+        title: row.title,
+        new_value: row.new_value,
+        performed_by_name: row.performed_by_name,
+        created_at: row.created_at,
+        lead_code: row.lead_code,
+        lead_name: row.lead_name,
+        phone: row.phone,
+        verification_flag: meta.verification_flag || null,
+        call_log_id: meta.call_log_id || null,
+        call_duration_sec: linkedCall?.duration_sec ?? null,
+        call_type: linkedCall?.call_type ?? null,
+      };
+    });
+
+    // Scenario 2: Synced calls with no disposition/call_attempt within ±20m (excluding 0s missed inbound calls)
     const unloggedCalls = db
       .prepare(
         `SELECT cs.id, cs.lead_id, cs.call_type, cs.duration_sec, cs.ring_sec, cs.contact_number,
@@ -926,26 +1291,390 @@ export class CallSyncService {
          FROM callsync_logs cs
          JOIN leads l ON cs.lead_id = l.id
          LEFT JOIN users u ON cs.user_id = u.id
+         LEFT JOIN callsync_dismissed_calls cdc ON cdc.call_log_id = cs.id
          WHERE cs.lead_id IS NOT NULL
+           AND cdc.call_log_id IS NULL
+           AND NOT (cs.duration_sec = 0 AND (LOWER(cs.call_type) LIKE '%in%' OR LOWER(cs.call_type) LIKE '%miss%'))
            ${userFilterCallSql}
            AND NOT EXISTS (
              SELECT 1 FROM lead_activities la
              WHERE la.lead_id = cs.lead_id
-               AND la.activity_type = 'disposition'
-               AND ABS(strftime('%s', la.created_at) - strftime('%s', cs.call_timestamp)) <= 900
+               AND la.activity_type IN ('disposition', 'call_attempt')
+               AND (
+                 ABS(strftime('%s', la.created_at) - strftime('%s', cs.call_timestamp)) <= ?
+                 OR la.metadata LIKE '%"call_log_id":' || cs.id || '%'
+               )
            )
          ORDER BY cs.call_timestamp DESC
          LIMIT 50`
       )
-      .all(...params);
+      .all(...(userScope.canViewAllLeads ? [windowSec] : [userScope.userId, windowSec]));
+
+    // Scenario 2b: Missed Inbound Calls (0s inbound/missed calls with no disposition/call_attempt within ±20m)
+    const missedInboundCalls = db
+      .prepare(
+        `SELECT cs.id, cs.lead_id, cs.call_type, cs.duration_sec, cs.ring_sec, cs.contact_number,
+                cs.matched_label, cs.call_time_ist, cs.call_timestamp, cs.caller_name,
+                l.lead_code, l.name AS lead_name, u.name AS mapped_user_name
+         FROM callsync_logs cs
+         JOIN leads l ON cs.lead_id = l.id
+         LEFT JOIN users u ON cs.user_id = u.id
+         LEFT JOIN callsync_dismissed_calls cdc ON cdc.call_log_id = cs.id
+         WHERE cs.lead_id IS NOT NULL
+           AND cdc.call_log_id IS NULL
+           AND cs.duration_sec = 0
+           AND (LOWER(cs.call_type) LIKE '%in%' OR LOWER(cs.call_type) LIKE '%miss%')
+           ${userFilterCallSql}
+           AND NOT EXISTS (
+             SELECT 1 FROM lead_activities la
+             WHERE la.lead_id = cs.lead_id
+               AND la.activity_type IN ('disposition', 'call_attempt')
+               AND (
+                 ABS(strftime('%s', la.created_at) - strftime('%s', cs.call_timestamp)) <= ?
+                 OR la.metadata LIKE '%"call_log_id":' || cs.id || '%'
+               )
+           )
+         ORDER BY cs.call_timestamp DESC
+         LIMIT 50`
+      )
+      .all(...(userScope.canViewAllLeads ? [windowSec] : [userScope.userId, windowSec]));
 
     const unmatchedCalls = this.listUnmatchedCalls(userScope, 100);
 
     return {
       unverifiedDispositions,
+      mismatchedDispositions,
       unloggedCalls,
+      missedInboundCalls,
       unmatchedCalls,
     };
+  }
+
+  static resolveReconciliationItem(
+    params: {
+      action:
+        | "confirm_other_phone"
+        | "convert_to_rnr"
+        | "relink_call"
+        | "mark_unlogged_rnr"
+        | "dismiss_unlogged_call";
+      activityId?: number;
+      callLogId?: number;
+      otherPhoneChannel?: string;
+      notes?: string;
+    },
+    currentUser: User
+  ) {
+    const db = getDatabase();
+    this.ensureDismissedTable(db);
+
+    if (params.action === "confirm_other_phone") {
+      if (!params.activityId) throw new Error("activityId is required");
+      const la = db.prepare("SELECT id, lead_id, metadata FROM lead_activities WHERE id = ?").get(params.activityId) as
+        | { id: number; lead_id: number; metadata?: string | null }
+        | undefined;
+      if (!la) throw new Error("Activity not found");
+
+      let meta: Record<string, any> = {};
+      try {
+        meta = la.metadata ? JSON.parse(la.metadata) : {};
+      } catch {}
+      meta.call_verified = "exempt";
+      meta.verification_flag = null;
+      meta.call_source = meta.call_source && meta.call_source !== "callsync" ? meta.call_source : "other_phone";
+      if (params.otherPhoneChannel) {
+        meta.other_phone_channel = params.otherPhoneChannel;
+      }
+      meta.resolved_by = currentUser.name;
+      meta.resolved_at = new Date().toISOString();
+
+      db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), la.id);
+      SyncService.publish("system", "callsync_updated");
+      return { ok: true, action: params.action, activityId: la.id, leadId: la.lead_id };
+    }
+
+    if (params.action === "convert_to_rnr") {
+      if (!params.activityId) throw new Error("activityId is required");
+      const la = db
+        .prepare("SELECT id, lead_id, new_value, metadata, created_at FROM lead_activities WHERE id = ?")
+        .get(params.activityId) as
+        | { id: number; lead_id: number; new_value?: string | null; metadata?: string | null; created_at: string }
+        | undefined;
+      if (!la) throw new Error("Activity not found");
+
+      const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(la.lead_id) as any;
+      if (!lead) throw new Error("Lead not found");
+
+      let maxAttempts = 3;
+      let cooldownHours = 3;
+      try {
+        const retryPolicyRow = db
+          .prepare("SELECT config FROM crm_policies WHERE id = 'dialer_retry_policy' AND is_enabled = 1")
+          .get() as { config: string } | undefined;
+        if (retryPolicyRow?.config) {
+          const parsed = JSON.parse(retryPolicyRow.config);
+          if (parsed.max_attempts) maxAttempts = Number(parsed.max_attempts);
+          if (parsed.cooldown_hours) cooldownHours = Number(parsed.cooldown_hours);
+        }
+      } catch {}
+
+      const rnrDisp = db.prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' LIMIT 1").get() as
+        | { id: string; name: string }
+        | undefined;
+
+      // Find any stage_change created alongside this disposition so we can revert cleanly
+      const stageChangeAct = db
+        .prepare(
+          `SELECT id, old_value, new_value FROM lead_activities
+           WHERE lead_id = ? AND activity_type = 'stage_change'
+             AND ABS(strftime('%s', created_at) - strftime('%s', ?)) <= 30
+           ORDER BY id DESC LIMIT 1`
+        )
+        .get(la.lead_id, la.created_at) as { id: number; old_value?: string | null; new_value?: string | null } | undefined;
+
+      const revertedStatus =
+        stageChangeAct?.old_value || (lead.status === "Contacted" ? "New" : lead.status || "New");
+
+      const nextAttemptCount = Number(lead.attempt_count || 0) + 1;
+      const cooldownUntil =
+        nextAttemptCount >= maxAttempts
+          ? null
+          : new Date(Date.now() + cooldownHours * 3600 * 1000).toISOString();
+      const finalStatus = nextAttemptCount >= maxAttempts ? "Unreachable" : revertedStatus;
+
+      let meta: Record<string, any> = {};
+      try {
+        meta = la.metadata ? JSON.parse(la.metadata) : {};
+      } catch {}
+
+      meta.is_unreachable = true;
+      meta.converted_to_rnr = true;
+      meta.verification_flag = null;
+      meta.call_verified = meta.call_log_id ? true : false;
+      meta.attempt_count = nextAttemptCount;
+      meta.max_attempts = maxAttempts;
+      meta.cooldown_until = cooldownUntil;
+      meta.resolved_by = currentUser.name;
+      meta.resolved_at = new Date().toISOString();
+      delete meta.call_outcome;
+
+      db.transaction(() => {
+        db.prepare(
+          `UPDATE leads
+           SET disposition_id = ?,
+               sub_disposition_id = NULL,
+               status = ?,
+               attempt_count = ?,
+               cooldown_until = ?,
+               call_outcome = 'unreachable',
+               callback_at = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`
+        ).run(rnrDisp?.id || null, finalStatus, nextAttemptCount, cooldownUntil, la.lead_id);
+
+        if (stageChangeAct) {
+          db.prepare("DELETE FROM lead_activities WHERE id = ?").run(stageChangeAct.id);
+        }
+
+        const rnrName = rnrDisp?.name || "RNR";
+        const newTitle = `Attempt #${nextAttemptCount}: ${rnrName} (Converted from ${la.new_value || "Disposition"})`;
+        const newDesc = params.notes?.trim()
+          ? `Converted to RNR by ${currentUser.name}. ${params.notes.trim()}`
+          : `Converted to RNR by ${currentUser.name}. Attempt #${nextAttemptCount}/${maxAttempts}.`;
+
+        db.prepare(
+          `UPDATE lead_activities
+           SET activity_type = 'call_attempt',
+               title = ?,
+               description = ?,
+               new_value = ?,
+               metadata = ?
+           WHERE id = ?`
+        ).run(newTitle, newDesc, rnrName, JSON.stringify(meta), la.id);
+
+        if (finalStatus !== revertedStatus) {
+          db.prepare(
+            `INSERT INTO lead_activities (
+              lead_id, activity_type, title, description, old_value, new_value,
+              performed_by_id, performed_by_name, performed_by_role
+            ) VALUES (?, 'stage_change', ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            la.lead_id,
+            `Stage Changed: ${revertedStatus} → ${finalStatus}`,
+            `Max attempts exhausted (${nextAttemptCount}/${maxAttempts}). Lead marked as ${finalStatus}.`,
+            revertedStatus,
+            finalStatus,
+            currentUser.id,
+            currentUser.name,
+            currentUser.role
+          );
+        }
+      })();
+
+      SyncService.publish("system", "callsync_updated");
+      return { ok: true, action: params.action, activityId: la.id, leadId: la.lead_id, status: finalStatus };
+    }
+
+    if (params.action === "relink_call") {
+      if (!params.activityId || !params.callLogId) {
+        throw new Error("activityId and callLogId are required");
+      }
+      const la = db
+        .prepare("SELECT id, lead_id, activity_type, metadata FROM lead_activities WHERE id = ?")
+        .get(params.activityId) as
+        | { id: number; lead_id: number; activity_type: string; metadata?: string | null }
+        | undefined;
+      if (!la) throw new Error("Activity not found");
+
+      const call = db
+        .prepare("SELECT id, duration_sec, call_timestamp FROM callsync_logs WHERE id = ? AND lead_id = ?")
+        .get(params.callLogId, la.lead_id) as
+        | { id: number; duration_sec: number; call_timestamp: string }
+        | undefined;
+      if (!call) throw new Error("Call log not found for this lead");
+
+      let meta: Record<string, any> = {};
+      try {
+        meta = la.metadata ? JSON.parse(la.metadata) : {};
+      } catch {}
+      const isUnreachable = la.activity_type === "call_attempt" || meta.is_unreachable === true;
+      meta.call_log_id = call.id;
+      meta.call_verified = true;
+      meta.verification_flag = this.computeVerificationFlag(isUnreachable, call.duration_sec);
+      meta.resolved_by = currentUser.name;
+      meta.resolved_at = new Date().toISOString();
+
+      db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), la.id);
+      this.backfillCallActivityLink(db, la.lead_id, call.call_timestamp, call.id);
+      SyncService.publish("system", "callsync_updated");
+      return {
+        ok: true,
+        action: params.action,
+        activityId: la.id,
+        callLogId: call.id,
+        verification_flag: meta.verification_flag,
+      };
+    }
+
+    if (params.action === "mark_unlogged_rnr") {
+      if (!params.callLogId) throw new Error("callLogId is required");
+      const call = db.prepare("SELECT * FROM callsync_logs WHERE id = ?").get(params.callLogId) as any;
+      if (!call || !call.lead_id) throw new Error("Call log not found or not linked to a lead");
+
+      const lead = db.prepare("SELECT * FROM leads WHERE id = ?").get(call.lead_id) as any;
+      if (!lead) throw new Error("Lead not found");
+
+      let maxAttempts = 3;
+      let cooldownHours = 3;
+      try {
+        const retryPolicyRow = db
+          .prepare("SELECT config FROM crm_policies WHERE id = 'dialer_retry_policy' AND is_enabled = 1")
+          .get() as { config: string } | undefined;
+        if (retryPolicyRow?.config) {
+          const parsed = JSON.parse(retryPolicyRow.config);
+          if (parsed.max_attempts) maxAttempts = Number(parsed.max_attempts);
+          if (parsed.cooldown_hours) cooldownHours = Number(parsed.cooldown_hours);
+        }
+      } catch {}
+
+      const rnrDisp = db.prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' LIMIT 1").get() as
+        | { id: string; name: string }
+        | undefined;
+      const rnrName = rnrDisp?.name || "RNR";
+      const nextAttemptCount = Number(lead.attempt_count || 0) + 1;
+      const cooldownUntil =
+        nextAttemptCount >= maxAttempts
+          ? null
+          : new Date(Date.now() + cooldownHours * 3600 * 1000).toISOString();
+      const nextStatus = nextAttemptCount >= maxAttempts ? "Unreachable" : lead.status;
+      const verificationFlag = this.computeVerificationFlag(true, call.duration_sec);
+
+      db.transaction(() => {
+        db.prepare(
+          `UPDATE leads
+           SET disposition_id = COALESCE(?, disposition_id),
+               attempt_count = ?,
+               cooldown_until = ?,
+               call_outcome = 'unreachable',
+               status = ?,
+               last_attempt_at = CASE
+                 WHEN last_attempt_at IS NULL OR last_attempt_at < ? THEN ?
+                 ELSE last_attempt_at
+               END,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = ?`
+        ).run(
+          rnrDisp?.id || null,
+          nextAttemptCount,
+          cooldownUntil,
+          nextStatus,
+          call.call_timestamp,
+          call.call_timestamp,
+          lead.id
+        );
+
+        const metadata = JSON.stringify({
+          is_unreachable: true,
+          call_verified: true,
+          call_log_id: call.id,
+          verification_flag: verificationFlag,
+          attempt_count: nextAttemptCount,
+          max_attempts: maxAttempts,
+          cooldown_until: cooldownUntil,
+          resolved_by: currentUser.name,
+          resolved_at: new Date().toISOString(),
+        });
+
+        db.prepare(
+          `INSERT INTO lead_activities (
+            lead_id, activity_type, title, description, new_value, metadata,
+            performed_by_id, performed_by_name, performed_by_role, created_at
+          ) VALUES (?, 'call_attempt', ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          lead.id,
+          `Attempt #${nextAttemptCount}: ${rnrName}`,
+          params.notes?.trim() || `Marked as RNR from CallSync reconciliation by ${currentUser.name}.`,
+          rnrName,
+          metadata,
+          currentUser.id,
+          currentUser.name,
+          currentUser.role,
+          call.call_timestamp
+        );
+
+        if (nextStatus !== lead.status) {
+          db.prepare(
+            `INSERT INTO lead_activities (
+              lead_id, activity_type, title, description, old_value, new_value,
+              performed_by_id, performed_by_name, performed_by_role
+            ) VALUES (?, 'stage_change', ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            lead.id,
+            `Stage Changed: ${lead.status} → ${nextStatus}`,
+            `Max attempts exhausted (${nextAttemptCount}/${maxAttempts}). Lead marked as ${nextStatus}.`,
+            lead.status,
+            nextStatus,
+            currentUser.id,
+            currentUser.name,
+            currentUser.role
+          );
+        }
+      })();
+
+      SyncService.publish("system", "callsync_updated");
+      return { ok: true, action: params.action, callLogId: call.id, leadId: lead.id };
+    }
+
+    if (params.action === "dismiss_unlogged_call") {
+      if (!params.callLogId) throw new Error("callLogId is required");
+      db.prepare(
+        `INSERT OR IGNORE INTO callsync_dismissed_calls (call_log_id, dismissed_by) VALUES (?, ?)`
+      ).run(params.callLogId, currentUser.id);
+      SyncService.publish("system", "callsync_updated");
+      return { ok: true, action: params.action, callLogId: params.callLogId };
+    }
+
+    throw new Error(`Unsupported reconciliation action: ${params.action}`);
   }
 
   static hasRecentCallForLead(leadId: number, windowMinutes = 15): boolean {
@@ -1166,19 +1895,25 @@ export class CallSyncService {
       }
     }
 
-    return logs.map((l) => ({
-      id: l.id,
-      call_type: l.call_type,
-      duration_sec: l.duration_sec,
-      ring_sec: l.ring_sec,
-      contact_number: l.contact_number,
-      matched_label: l.matched_label,
-      caller_name: l.crm_user_name || l.caller_name || "Caller",
-      user_id: l.user_id,
-      call_timestamp: l.call_timestamp,
-      call_time_ist: l.call_time_ist,
-      is_already_logged: linkedCallIds.has(Number(l.id)),
-    }));
+    return logs.map((l) => {
+      const dur = Number(l.duration_sec || 0);
+      const duration_tier: "unanswered" | "short_drop" | "connected" =
+        dur === 0 ? "unanswered" : dur < this.MIN_CONNECTED_SEC ? "short_drop" : "connected";
+      return {
+        id: l.id,
+        call_type: l.call_type,
+        duration_sec: l.duration_sec,
+        duration_tier,
+        ring_sec: l.ring_sec,
+        contact_number: l.contact_number,
+        matched_label: l.matched_label,
+        caller_name: l.crm_user_name || l.caller_name || "Caller",
+        user_id: l.user_id,
+        call_timestamp: l.call_timestamp,
+        call_time_ist: l.call_time_ist,
+        is_already_logged: linkedCallIds.has(Number(l.id)),
+      };
+    });
   }
 
   static ensureAutoSyncStarted() {

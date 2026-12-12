@@ -27,6 +27,7 @@ import {
   Tag,
   Sparkles,
   Play,
+  Smartphone,
 } from "lucide-react";
 
 interface LeadTimelineProps {
@@ -310,41 +311,108 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
   return entries;
 }
 
-function VerificationPill({ status }: { status: any }) {
+function getVerificationState(status: any, meta?: Record<string, any> | null) {
+  const flag = meta?.verification_flag;
+  const legacyMismatch = meta?.call_mismatch;
+  const isAutoRnr = meta?.auto_rnr === true || meta?.auto_logged === true;
+  const isOtherPhone = status === "exempt" || (Boolean(meta?.call_source) && meta?.call_source !== "callsync");
+
+  if (flag === "mismatch_unanswered" || legacyMismatch === "no_answer_connected_outcome") {
+    return {
+      key: "mismatch_unanswered",
+      label: "Mismatch: Call Not Answered",
+      dotClass: "bg-rose-500",
+      iconClass: "text-rose-600",
+      badgeClass: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+      Icon: AlertTriangle,
+    };
+  }
+  if (flag === "mismatch_short_call") {
+    return {
+      key: "mismatch_short_call",
+      label: "Mismatch: Short Call",
+      dotClass: "bg-amber-500",
+      iconClass: "text-amber-500",
+      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+      Icon: AlertTriangle,
+    };
+  }
+  if (flag === "mismatch_connected_rnr" || legacyMismatch === "answered_unreachable_outcome") {
+    return {
+      key: "mismatch_connected_rnr",
+      label: "Mismatch: Call Connected",
+      dotClass: "bg-amber-500",
+      iconClass: "text-amber-500",
+      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+      Icon: AlertTriangle,
+    };
+  }
+  if (isAutoRnr) {
+    return {
+      key: "auto_rnr",
+      label: "Auto-Synced RNR",
+      dotClass: "bg-orange-500",
+      iconClass: "text-orange-500",
+      badgeClass: "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300",
+      Icon: PhoneMissed,
+    };
+  }
+  if (isOtherPhone) {
+    return {
+      key: "other_phone",
+      label: "Other Phone",
+      dotClass: "bg-teal-500",
+      iconClass: "text-teal-600",
+      badgeClass: "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300",
+      Icon: Smartphone,
+    };
+  }
   if (status === true) {
-    return (
-      <Badge
-        variant="outline"
-        className="text-[9px] h-4 px-1.5 py-0 border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 gap-0.5"
-      >
-        <CheckCircle2 className="w-2.5 h-2.5" />
-        <span>Verified</span>
-      </Badge>
-    );
+    return {
+      key: "verified",
+      label: "Verified",
+      dotClass: "bg-emerald-500",
+      iconClass: "text-emerald-600",
+      badgeClass: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+      Icon: CheckCircle2,
+    };
   }
   if (status === "pending") {
-    return (
-      <Badge
-        variant="outline"
-        className="text-[9px] h-4 px-1.5 py-0 border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300 gap-0.5"
-      >
-        <Clock className="w-2.5 h-2.5" />
-        <span>Verifying (5m)</span>
-      </Badge>
-    );
+    return {
+      key: "pending",
+      label: "Verifying (5m)",
+      dotClass: "bg-blue-500",
+      iconClass: "text-blue-500",
+      badgeClass: "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300",
+      Icon: Clock,
+    };
   }
   if (status === false) {
-    return (
-      <Badge
-        variant="outline"
-        className="text-[9px] h-4 px-1.5 py-0 border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 gap-0.5"
-      >
-        <AlertTriangle className="w-2.5 h-2.5" />
-        <span>Unverified — No Call Log</span>
-      </Badge>
-    );
+    return {
+      key: "unverified",
+      label: "Unverified — No Call Log",
+      dotClass: "bg-rose-500",
+      iconClass: "text-rose-500",
+      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+      Icon: AlertTriangle,
+    };
   }
   return null;
+}
+
+function VerificationPill({ status, meta }: { status: any; meta?: Record<string, any> | null }) {
+  const state = getVerificationState(status, meta);
+  if (!state) return null;
+  const Icon = state.Icon;
+  return (
+    <Badge
+      variant="outline"
+      className={`text-[9px] h-4 px-1.5 py-0 gap-0.5 ${state.badgeClass}`}
+    >
+      <Icon className="w-2.5 h-2.5" />
+      <span>{state.label}</span>
+    </Badge>
+  );
 }
 
 export function LeadTimeline({
@@ -559,15 +627,27 @@ export function LeadTimeline({
                       ? PhoneMissed
                       : PhoneOutgoing;
 
+                    const verState = dMeta ? getVerificationState(dMeta.call_verified, dMeta) : null;
+                    const isCrossCaller = Boolean(cMeta.cross_caller || dMeta?.cross_caller);
+                    const railDotClass = verState
+                      ? verState.key === "verified" && isCrossCaller
+                        ? "bg-indigo-500"
+                        : verState.dotClass
+                      : isCrossCaller
+                      ? "bg-indigo-500"
+                      : dur >= 5
+                      ? "bg-emerald-500"
+                      : dur > 0
+                      ? "bg-orange-500"
+                      : "bg-amber-500";
+
                     return (
                       <div
                         key={entry.key}
                         className="relative rounded-xl border border-border/80 bg-card p-3 shadow-2xs space-y-2 hover:border-border transition-colors"
                       >
                         <span
-                          className={`absolute -left-[23px] top-3.5 w-3 h-3 rounded-full ring-4 ring-background ${
-                            dur > 0 ? "bg-emerald-500" : "bg-amber-500"
-                          }`}
+                          className={`absolute -left-[23px] top-3.5 w-3 h-3 rounded-full ring-4 ring-background ${railDotClass}`}
                         />
 
                         {/* Tier 1: Primary Call & Outcome Signal */}
@@ -595,16 +675,19 @@ export function LeadTimeline({
                                 {dispAct.new_value}
                               </Badge>
                             )}
-                            {cMeta.cross_caller && (
+                            {isCrossCaller && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 py-0 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
                               >
-                                Called by {callAct.performed_by_name || cMeta.caller_name || "Colleague"}
-                                {cMeta.assigned_to_name ? ` · Assigned to ${cMeta.assigned_to_name}` : ""}
+                                <UserCheck className="w-2.5 h-2.5" />
+                                <span>
+                                  Called by {callAct.performed_by_name || cMeta.caller_name || dMeta?.caller_name || "Colleague"}
+                                  {(cMeta.assigned_to_name || dMeta?.assigned_to_name) ? ` · Assigned to ${cMeta.assigned_to_name || dMeta?.assigned_to_name}` : ""}
+                                </span>
                               </Badge>
                             )}
-                            {dMeta && <VerificationPill status={dMeta.call_verified} />}
+                            {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -702,12 +785,21 @@ export function LeadTimeline({
                   if (entry.kind === "outcome_session") {
                     const { dispAct, stageAct, callbackAct } = entry;
                     const dMeta = parseMeta(dispAct.metadata);
+                    const verState = dMeta ? getVerificationState(dMeta.call_verified, dMeta) : null;
+                    const isCrossCaller = Boolean(dMeta?.cross_caller);
+                    const outcomeDotClass = verState
+                      ? verState.key === "verified" && isCrossCaller
+                        ? "bg-indigo-500"
+                        : verState.dotClass
+                      : isCrossCaller
+                      ? "bg-indigo-500"
+                      : "bg-primary";
                     return (
                       <div
                         key={entry.key}
                         className="relative rounded-xl border border-border/80 bg-card p-3 shadow-2xs space-y-2"
                       >
-                        <span className="absolute -left-[22px] top-3.5 w-2.5 h-2.5 rounded-full bg-primary ring-4 ring-background" />
+                        <span className={`absolute -left-[22px] top-3.5 w-2.5 h-2.5 rounded-full ${outcomeDotClass} ring-4 ring-background`} />
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                             <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
@@ -717,7 +809,19 @@ export function LeadTimeline({
                                 {dispAct.new_value}
                               </Badge>
                             )}
-                            {dMeta && <VerificationPill status={dMeta.call_verified} />}
+                            {isCrossCaller && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                              >
+                                <UserCheck className="w-2.5 h-2.5" />
+                                <span>
+                                  Called by {dMeta?.caller_name || dispAct.performed_by_name || "Colleague"}
+                                  {dMeta?.assigned_to_name ? ` · Assigned to ${dMeta.assigned_to_name}` : ""}
+                                </span>
+                              </Badge>
+                            )}
+                            {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
                           </div>
                           <span className="text-[10px] font-mono text-muted-foreground shrink-0">
                             {formatClock(entry.timestamp)}
@@ -797,8 +901,15 @@ export function LeadTimeline({
                   const isExpanded = expandedKeys.has(entry.key);
                   const hasDetails = Boolean(act.description || act.old_value || act.new_value);
 
+                  const singleVerState =
+                    (act.activity_type === "disposition" || String(act.activity_type) === "call_attempt") && meta
+                      ? getVerificationState(meta.call_verified, meta)
+                      : null;
+
                   const dotColor =
-                    act.activity_type === "disposition"
+                    singleVerState
+                      ? singleVerState.dotClass
+                      : act.activity_type === "disposition"
                       ? "bg-primary"
                       : act.activity_type === "whatsapp"
                       ? "bg-emerald-500"
@@ -833,8 +944,8 @@ export function LeadTimeline({
                               {act.new_value}
                             </Badge>
                           )}
-                          {act.activity_type === "disposition" && meta && (
-                            <VerificationPill status={meta.call_verified} />
+                          {(act.activity_type === "disposition" || String(act.activity_type) === "call_attempt") && meta && (
+                            <VerificationPill status={meta.call_verified} meta={meta} />
                           )}
                         </div>
                         <span className="text-[10px] font-mono text-muted-foreground shrink-0">

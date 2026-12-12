@@ -489,11 +489,21 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       requestBody: jsonBody({
         disposition_id: { type: "string" },
         sub_disposition_id: { type: "string" },
-        call_outcome: { type: "string", enum: ["connected", "unreachable"] },
+        call_outcome: { type: "string", enum: ["connected", "answered", "unreachable"] },
         notes: { type: "string" },
         status: { type: "string" },
         callback_at: { type: "string", format: "date-time" },
         call_log_id: { type: "integer", nullable: true },
+        call_source: {
+          type: "string",
+          enum: ["callsync", "other_phone", "whatsapp", "in_person"],
+          default: "callsync",
+        },
+        other_phone_channel: {
+          type: "string",
+          enum: ["personal_sim", "whatsapp", "alternate_number", "in_person"],
+          nullable: true,
+        },
       }),
     },
     patch: {
@@ -503,11 +513,21 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       requestBody: jsonBody({
         disposition_id: { type: "string" },
         sub_disposition_id: { type: "string" },
-        call_outcome: { type: "string", enum: ["connected", "unreachable"] },
+        call_outcome: { type: "string", enum: ["connected", "answered", "unreachable"] },
         notes: { type: "string" },
         status: { type: "string" },
         callback_at: { type: "string", format: "date-time" },
         call_log_id: { type: "integer", nullable: true },
+        call_source: {
+          type: "string",
+          enum: ["callsync", "other_phone", "whatsapp", "in_person"],
+          default: "callsync",
+        },
+        other_phone_channel: {
+          type: "string",
+          enum: ["personal_sim", "whatsapp", "alternate_number", "in_person"],
+          nullable: true,
+        },
       }),
     },
   },
@@ -636,8 +656,43 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
   "/api/callsync/reconciliation": {
     get: {
       tag: "CallSync",
-      summary: "Get reconciliation alerts (unverified dispositions, unlogged calls, unknown numbers)",
-      responseExample: { unverifiedDispositions: [], unloggedCalls: [], unmatchedCalls: [] },
+      summary: "Get reconciliation alerts (unverified dispositions, mismatched dispositions, unlogged calls, missed inbound calls, unknown numbers)",
+      responseExample: {
+        unverifiedDispositions: [],
+        mismatchedDispositions: [],
+        unloggedCalls: [],
+        missedInboundCalls: [],
+        unmatchedCalls: [],
+      },
+    },
+  },
+  "/api/callsync/reconcile/resolve": {
+    post: {
+      tag: "CallSync",
+      summary: "Resolve a reconciliation item (confirm other phone, convert to RNR, re-link call, mark unlogged RNR, or dismiss)",
+      requestBody: jsonBody(
+        {
+          action: {
+            type: "string",
+            enum: [
+              "confirm_other_phone",
+              "convert_to_rnr",
+              "relink_call",
+              "mark_unlogged_rnr",
+              "dismiss_unlogged_call",
+            ],
+          },
+          activityId: { type: "integer", description: "Required for confirm_other_phone, convert_to_rnr, relink_call" },
+          callLogId: { type: "integer", description: "Required for relink_call, mark_unlogged_rnr, dismiss_unlogged_call" },
+          otherPhoneChannel: {
+            type: "string",
+            enum: ["personal_sim", "whatsapp", "alternate_number", "in_person"],
+          },
+          notes: { type: "string" },
+        },
+        ["action"]
+      ),
+      responseExample: { ok: true, action: "confirm_other_phone" },
     },
   },
   "/api/callsync/unmatched": {

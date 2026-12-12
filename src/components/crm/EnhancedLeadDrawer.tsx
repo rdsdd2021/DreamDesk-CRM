@@ -81,6 +81,11 @@ import {
   ShieldAlert,
   ShieldCheck,
   PhoneOff,
+  PhoneIncoming,
+  PhoneOutgoing,
+  Smartphone,
+  AlertTriangle,
+  Link2,
   UserX,
   XCircle,
   Flame,
@@ -195,6 +200,12 @@ export function EnhancedLeadDrawer({
   const [toastMessage, setToastMessage] = useState("Call disposition and note saved successfully!");
   const [recentCalls, setRecentCalls] = useState<any[]>([]);
   const [selectedCallLogId, setSelectedCallLogId] = useState<string>("auto");
+  const [refreshingCalls, setRefreshingCalls] = useState(false);
+  const [showCallSwitcher, setShowCallSwitcher] = useState(false);
+  const [callSource, setCallSource] = useState<"callsync" | "other_phone">("callsync");
+  const [otherPhoneChannel, setOtherPhoneChannel] = useState<
+    "personal_sim" | "whatsapp" | "alternate_number" | "in_person"
+  >("personal_sim");
 
   // Dynamic Call Outcome & Gatekeeper Navigation Lock State
   const [callOutcomePending, setCallOutcomePending] = useState(false);
@@ -230,6 +241,7 @@ export function EnhancedLeadDrawer({
   const fetchRecentCalls = async (leadId?: number) => {
     const id = leadId ?? lead?.id;
     if (!id) return;
+    setRefreshingCalls(true);
     try {
       const res = await fetch(`/api/leads/${id}/calls`);
       if (res.ok) {
@@ -238,6 +250,8 @@ export function EnhancedLeadDrawer({
       }
     } catch {
       // non-blocking
+    } finally {
+      setRefreshingCalls(false);
     }
   };
 
@@ -530,6 +544,9 @@ export function EnhancedLeadDrawer({
     if (lead.id) {
       setUnmaskedPhone(null);
       setSelectedCallLogId("auto");
+      setShowCallSwitcher(false);
+      setCallSource("callsync");
+      setOtherPhoneChannel("personal_sim");
       fetchActivities(lead.id);
       fetchLockStatus(lead.id);
       fetchRecentCalls(lead.id);
@@ -767,20 +784,101 @@ export function EnhancedLeadDrawer({
     setCallbackDate(iso);
   };
 
+  const MATCH_WINDOW_MS = 20 * 60 * 1000;
+
+  const OTHER_PHONE_CHANNELS: {
+    id: "personal_sim" | "whatsapp" | "alternate_number" | "in_person";
+    label: string;
+  }[] = [
+    { id: "personal_sim", label: "Personal SIM" },
+    { id: "whatsapp", label: "WhatsApp" },
+    { id: "alternate_number", label: "Alternate #" },
+    { id: "in_person", label: "In Person" },
+  ];
+
+  const formatCallDuration = (sec: number) => {
+    const s = Math.max(0, Math.round(sec));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+  };
+
+  const getCallDurationTier = (c: any): "unanswered" | "short_drop" | "connected" => {
+    if (
+      c?.duration_tier === "unanswered" ||
+      c?.duration_tier === "short_drop" ||
+      c?.duration_tier === "connected"
+    ) {
+      return c.duration_tier;
+    }
+    const sec = Number(c?.duration_sec || 0);
+    if (sec <= 0) return "unanswered";
+    if (sec < 5) return "short_drop";
+    return "connected";
+  };
+
+  const isCallInbound = (c: any) => {
+    const ct = String(c?.call_type || "").toLowerCase();
+    return ct.includes("in") || ct.includes("miss") || ct.includes("reject");
+  };
+
+  const unloggedRecentCallsWithin20m = recentCalls
+    .filter((c) => {
+      if (c.is_already_logged) return false;
+      if (!c.call_timestamp) return false;
+      const ms = new Date(c.call_timestamp).getTime();
+      if (!Number.isFinite(ms)) return false;
+      return Date.now() - ms <= MATCH_WINDOW_MS;
+    })
+    .sort((a, b) => new Date(b.call_timestamp).getTime() - new Date(a.call_timestamp).getTime());
+
+  // Prefer >=5s connected unlogged calls in a burst; otherwise latest unlogged call within 20m
+  const autoSelectedCall =
+    unloggedRecentCallsWithin20m.find((c) => Number(c.duration_sec || 0) >= 5) ||
+    unloggedRecentCallsWithin20m[0] ||
+    null;
+
+  const effectiveLinkedCall =
+    callSource !== "callsync" || selectedCallLogId === "none"
+      ? null
+      : selectedCallLogId === "auto"
+      ? autoSelectedCall
+      : recentCalls.find((c) => String(c.id) === selectedCallLogId) || null;
+
+  const effectiveDurationTier = effectiveLinkedCall ? getCallDurationTier(effectiveLinkedCall) : null;
+
+  const otherConnectedUnloggedCall =
+    recentCalls.find(
+      (c) =>
+        !c.is_already_logged &&
+        Number(c.duration_sec || 0) >= 5 &&
+        (!effectiveLinkedCall || String(c.id) !== String(effectiveLinkedCall.id))
+    ) || null;
+
   const handleInstantUnreachable = async (opt: { id: string; label: string; code: string }) => {
     if (!lead) return;
     setLoggingUnreachableId(opt.id);
     try {
+      const explicitOrAutoCallId =
+        callSource === "other_phone" || selectedCallLogId === "none"
+          ? undefined
+          : selectedCallLogId !== "auto"
+          ? Number(selectedCallLogId)
+          : autoSelectedCall
+          ? Number(autoSelectedCall.id)
+          : undefined;
+
       const res = await fetch(`/api/leads/${lead.id}/disposition`, {
-        method: "PATCH",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           disposition_id: opt.id,
           call_outcome: "unreachable",
           notes: callNotes.trim() ? `[${opt.label}] ${callNotes.trim()}` : `Call Attempt: ${opt.label}`,
-          ...(selectedCallLogId !== "auto" && selectedCallLogId !== "none"
-            ? { call_log_id: Number(selectedCallLogId) }
-            : {}),
+          call_source: callSource,
+          ...(callSource === "other_phone" ? { other_phone_channel: otherPhoneChannel } : {}),
+          ...(explicitOrAutoCallId ? { call_log_id: explicitOrAutoCallId } : {}),
         }),
       });
 
@@ -795,6 +893,7 @@ export function EnhancedLeadDrawer({
 
       if (lead?.id) {
         fetchActivities(lead.id);
+        fetchRecentCalls(lead.id);
       }
 
       const willAdvance = Boolean(hasNextLead && onNextLead);
@@ -867,8 +966,17 @@ export function EnhancedLeadDrawer({
 
     setSavingDisp(true);
     try {
+      const explicitOrAutoCallId =
+        callSource === "other_phone" || selectedCallLogId === "none"
+          ? undefined
+          : selectedCallLogId !== "auto"
+          ? Number(selectedCallLogId)
+          : autoSelectedCall && (isUnreach || Number(autoSelectedCall.duration_sec || 0) >= 5)
+          ? Number(autoSelectedCall.id)
+          : undefined;
+
       const res = await fetch(`/api/leads/${lead.id}/disposition`, {
-        method: "PATCH",
+        method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           disposition_id: targetDisp.id,
@@ -877,9 +985,9 @@ export function EnhancedLeadDrawer({
           notes: notesToSave || undefined,
           status: targetStatus,
           callback_at: targetDisp.requires_callback && callbackDate ? callbackDate : undefined,
-          ...(selectedCallLogId !== "auto" && selectedCallLogId !== "none"
-            ? { call_log_id: Number(selectedCallLogId) }
-            : {}),
+          call_source: callSource,
+          ...(callSource === "other_phone" ? { other_phone_channel: otherPhoneChannel } : {}),
+          ...(explicitOrAutoCallId ? { call_log_id: explicitOrAutoCallId } : {}),
         }),
       });
 
@@ -1401,13 +1509,236 @@ export function EnhancedLeadDrawer({
                   }}
                 />
 
+                {/* Latest Call Context Strip */}
+                <div
+                  className={cn(
+                    "rounded-xl border px-3 py-2 space-y-2 transition-colors",
+                    callSource === "other_phone"
+                      ? "border-teal-500/40 bg-teal-500/[0.04]"
+                      : effectiveDurationTier === "unanswered"
+                      ? "border-amber-500/40 bg-amber-500/[0.04]"
+                      : effectiveDurationTier === "short_drop"
+                      ? "border-orange-500/40 bg-orange-500/[0.04]"
+                      : effectiveDurationTier === "connected"
+                      ? "border-emerald-500/35 bg-emerald-500/[0.03]"
+                      : "border-border/70 bg-muted/30"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                      {callSource === "other_phone" ? (
+                        <>
+                          <Smartphone className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                          <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                            Other Phone / WhatsApp
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] h-5 px-1.5 bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30"
+                          >
+                            Exempt from CallSync
+                          </Badge>
+                        </>
+                      ) : effectiveLinkedCall ? (
+                        <>
+                          {isCallInbound(effectiveLinkedCall) ? (
+                            <PhoneIncoming className="w-3.5 h-3.5 text-primary shrink-0" />
+                          ) : (
+                            <PhoneOutgoing className="w-3.5 h-3.5 text-primary shrink-0" />
+                          )}
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "text-[10px] h-5 px-1.5 font-semibold",
+                              effectiveDurationTier === "unanswered"
+                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"
+                                : effectiveDurationTier === "short_drop"
+                                ? "bg-orange-500/15 text-orange-700 dark:text-orange-400 border-orange-500/30"
+                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+                            )}
+                          >
+                            {effectiveDurationTier === "unanswered"
+                              ? "No Answer · 0s"
+                              : effectiveDurationTier === "short_drop"
+                              ? `Short Drop · ${effectiveLinkedCall.duration_sec}s`
+                              : `Talk ${formatCallDuration(Number(effectiveLinkedCall.duration_sec || 0))}`}
+                          </Badge>
+                          <span className="text-xs font-medium text-foreground truncate max-w-[130px]">
+                            {effectiveLinkedCall.caller_name || "Unknown"}
+                          </span>
+                          {effectiveLinkedCall.user_id &&
+                            currentUser?.id &&
+                            effectiveLinkedCall.user_id !== currentUser.id && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-4 px-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30"
+                              >
+                                by Colleague
+                              </Badge>
+                            )}
+                          <span className="text-[11px] text-muted-foreground">
+                            {formatTimeAgo(effectiveLinkedCall.call_timestamp)}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          <span className="text-xs text-muted-foreground font-medium">
+                            Waiting for CallSync (up to 5m) or Other Phone
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1 shrink-0">
+                      {callSource === "callsync" && recentCalls.length > (effectiveLinkedCall ? 1 : 0) && (
+                        <button
+                          type="button"
+                          onClick={() => setShowCallSwitcher((prev) => !prev)}
+                          className="h-6 px-2 rounded-md border border-border/80 bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer transition-colors"
+                        >
+                          {showCallSwitcher ? "Close" : "Change"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => fetchRecentCalls(lead.id)}
+                        disabled={refreshingCalls}
+                        title="Refresh recent synced calls"
+                        className="h-6 w-6 rounded-md border border-border/80 bg-background hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors disabled:opacity-50"
+                      >
+                        <RotateCw className={cn("w-3 h-3", refreshingCalls && "animate-spin")} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCallSource((prev) => (prev === "other_phone" ? "callsync" : "other_phone"));
+                          setShowCallSwitcher(false);
+                        }}
+                        className={cn(
+                          "h-6 px-2 rounded-md border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors",
+                          callSource === "other_phone"
+                            ? "bg-teal-600 text-white border-teal-600 hover:bg-teal-700"
+                            : "bg-background border-border/80 text-muted-foreground hover:text-foreground hover:border-teal-500/40"
+                        )}
+                        title="Sticky toggle: log calls made from personal SIM, WhatsApp, or alternate phone"
+                      >
+                        <Smartphone className="w-3 h-3" />
+                        <span>Other Phone / WhatsApp</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {callSource === "callsync" && effectiveDurationTier === "short_drop" && effectiveLinkedCall && (
+                    <div className="text-[11px] text-orange-700 dark:text-orange-400 flex items-center gap-1.5 font-medium">
+                      <AlertTriangle className="w-3 h-3 shrink-0" />
+                      <span>
+                        Short connect ({effectiveLinkedCall.duration_sec}s) — accidental drop or voicemail?
+                      </span>
+                    </div>
+                  )}
+
+                  {callSource === "other_phone" && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300 mr-0.5">
+                        Channel:
+                      </span>
+                      {OTHER_PHONE_CHANNELS.map((ch) => (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => setOtherPhoneChannel(ch.id)}
+                          className={cn(
+                            "h-6 px-2 rounded-md text-[11px] font-medium border cursor-pointer transition-colors",
+                            otherPhoneChannel === ch.id
+                              ? "bg-teal-600 text-white border-teal-600"
+                              : "bg-background border-border/80 text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {ch.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {showCallSwitcher && callSource === "callsync" && recentCalls.length > 0 && (
+                    <div className="pt-1.5 border-t border-border/60 space-y-1 max-h-40 overflow-y-auto">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCallLogId("auto");
+                          setShowCallSwitcher(false);
+                        }}
+                        className={cn(
+                          "w-full text-left px-2 py-1 rounded-md text-[11px] flex items-center justify-between cursor-pointer transition-colors",
+                          selectedCallLogId === "auto"
+                            ? "bg-primary/10 text-primary font-semibold"
+                            : "hover:bg-muted text-muted-foreground"
+                        )}
+                      >
+                        <span>Auto-select latest unlogged call (within 20m)</span>
+                        {selectedCallLogId === "auto" && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                      {recentCalls.map((c) => {
+                        const tier = getCallDurationTier(c);
+                        const isPicked = selectedCallLogId === String(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCallLogId(String(c.id));
+                              setShowCallSwitcher(false);
+                            }}
+                            className={cn(
+                              "w-full text-left px-2 py-1 rounded-md text-[11px] flex items-center justify-between gap-2 cursor-pointer transition-colors",
+                              isPicked ? "bg-primary/10 text-primary font-semibold" : "hover:bg-muted text-foreground"
+                            )}
+                          >
+                            <span className="truncate">
+                              {isCallInbound(c) ? "In" : "Out"} ·{" "}
+                              {tier === "unanswered"
+                                ? "0s (No Answer)"
+                                : formatCallDuration(Number(c.duration_sec || 0))}{" "}
+                              · {c.caller_name || "Unknown"} · {formatTimeAgo(c.call_timestamp)}
+                              {c.is_already_logged ? " (Logged)" : ""}
+                            </span>
+                            {isPicked && <Check className="w-3 h-3 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCallLogId("none");
+                          setShowCallSwitcher(false);
+                        }}
+                        className={cn(
+                          "w-full text-left px-2 py-1 rounded-md text-[11px] flex items-center justify-between cursor-pointer transition-colors",
+                          selectedCallLogId === "none"
+                            ? "bg-primary/10 text-primary font-semibold"
+                            : "hover:bg-muted text-muted-foreground"
+                        )}
+                      >
+                        <span>Do not link a call</span>
+                        {selectedCallLogId === "none" && <Check className="w-3 h-3 shrink-0" />}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
                 {/* Dynamic Disposition Outcome Trays */}
                 {activeReachableDisps.length === 0 ? (
                   <div className="p-4 rounded-xl border border-dashed border-border/80 text-center text-xs text-muted-foreground">
                     No active call dispositions configured for this campaign.
                   </div>
                 ) : (
-                  <div className="space-y-2.5">
+                  <div
+                    className={cn(
+                      "space-y-2.5 transition-opacity",
+                      callSource === "callsync" && effectiveDurationTier === "unanswered" && "opacity-85"
+                    )}
+                  >
                     {/* TRAY 1: Progressing Forward */}
                     {activeReachableDisps.some((d) => d.category === "positive") && (
                       <div className="space-y-1.5">
@@ -1555,11 +1886,27 @@ export function EnhancedLeadDrawer({
                 )}
 
                 {/* Instant 1-Click Unreachable Attempts Section */}
-                <div className="space-y-1.5 pt-1 border-t border-border/60">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                <div
+                  className={cn(
+                    "space-y-1.5 transition-all",
+                    callSource === "callsync" && effectiveDurationTier === "unanswered"
+                      ? "rounded-xl border border-amber-500/50 bg-amber-500/[0.04] p-2.5"
+                      : "pt-1 border-t border-border/60",
+                    callSource === "callsync" && effectiveDurationTier === "connected" && "opacity-75"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                       <PhoneOff className="w-3 h-3 text-orange-600" />
                       <span>Instant 1-Click Unreachable</span>
+                      {callSource === "callsync" && effectiveDurationTier === "unanswered" && (
+                        <Badge
+                          variant="outline"
+                          className="text-[10px] h-4 px-1.5 normal-case tracking-normal bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/40 font-semibold"
+                        >
+                          Suggested for 0s call
+                        </Badge>
+                      )}
                     </span>
                     <span className="text-[10px] text-muted-foreground font-mono">
                       Attempt {lead.attempt_count || 0}/3 • 3h Cooldown
@@ -2192,37 +2539,148 @@ export function EnhancedLeadDrawer({
                   </div>
                 )}
 
-                {recentCalls.length > 0 && (
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                      <span>Linked Phone Call</span>
-                      <span className="text-[11px] font-normal text-muted-foreground">Auto-pairs latest call</span>
-                    </label>
-                    <select
-                      value={selectedCallLogId}
-                      onChange={(e) => setSelectedCallLogId(e.target.value)}
-                      className="w-full h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
-                    >
-                      <option value="auto">Auto-link latest unlogged call (within 2h)</option>
-                      {recentCalls.map((c) => {
-                        const dir = String(c.call_type || "OUT").toUpperCase() === "IN" ? "Incoming" : "Outgoing";
-                        const dur = Number(c.duration_sec || 0) > 0 ? `${c.duration_sec}s` : "No Answer";
-                        const t = c.call_timestamp
-                          ? new Date(c.call_timestamp).toLocaleTimeString("en-IN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "";
-                        return (
-                          <option key={c.id} value={String(c.id)}>
-                            {dir} · {dur} · {c.caller_name} · {t}
-                            {c.is_already_logged ? " (Already logged)" : ""}
-                          </option>
-                        );
-                      })}
-                      <option value="none">Standalone note (do not link call)</option>
-                    </select>
+                {/* Non-blocking Inline Guardrail when logging Connected outcome on 0s or 1-4s call */}
+                {(() => {
+                  const isSelectedDispUnreachable =
+                    selectedDispObj.category === "unreachable" ||
+                    ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(selectedDispObj.code);
+                  const showGuardrail =
+                    !isSelectedDispUnreachable &&
+                    callSource === "callsync" &&
+                    effectiveLinkedCall &&
+                    (effectiveDurationTier === "unanswered" || effectiveDurationTier === "short_drop");
+                  const rnrOpt =
+                    unreachableOptions.find((o) => o.code === "RNR") || unreachableOptions[0];
+
+                  if (!showGuardrail || !effectiveLinkedCall) return null;
+
+                  return (
+                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2.5">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <div className="space-y-0.5 text-xs">
+                          <div className="font-semibold text-amber-900 dark:text-amber-200">
+                            {effectiveDurationTier === "unanswered"
+                              ? "Linked call had 0s talk time (No Answer). Did you actually speak?"
+                              : `Short ${effectiveLinkedCall.duration_sec}s call — confirm a real conversation happened.`}
+                          </div>
+                          <div className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                            You can still save as-is, or use a 1-click option below:
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {rnrOpt && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDispId("");
+                              setSelectedSubDispId("");
+                              setCallbackDate("");
+                              handleInstantUnreachable(rnrOpt);
+                            }}
+                            className="h-7 px-2.5 rounded-lg border border-amber-500/40 bg-background hover:bg-amber-500/15 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <PhoneOff className="w-3 h-3" />
+                            <span>Switch to RNR</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCallSource("other_phone");
+                          }}
+                          className="h-7 px-2.5 rounded-lg border border-teal-500/40 bg-background hover:bg-teal-500/15 text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1 cursor-pointer transition-colors"
+                        >
+                          <Smartphone className="w-3 h-3" />
+                          <span>Spoke on Other Phone</span>
+                        </button>
+                        {otherConnectedUnloggedCall && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCallSource("callsync");
+                              setSelectedCallLogId(String(otherConnectedUnloggedCall.id));
+                            }}
+                            className="h-7 px-2.5 rounded-lg border border-emerald-500/40 bg-background hover:bg-emerald-500/15 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            <span>
+                              Link to {formatCallDuration(Number(otherConnectedUnloggedCall.duration_sec || 0))} Call
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {callSource === "other_phone" ? (
+                  <div className="rounded-xl border border-teal-500/35 bg-teal-500/[0.05] p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Spoke on Other Phone</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCallSource("callsync")}
+                        className="text-[11px] font-medium text-muted-foreground hover:text-foreground underline cursor-pointer"
+                      >
+                        Use CallSync instead
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {OTHER_PHONE_CHANNELS.map((ch) => (
+                        <button
+                          key={ch.id}
+                          type="button"
+                          onClick={() => setOtherPhoneChannel(ch.id)}
+                          className={cn(
+                            "h-7 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors",
+                            otherPhoneChannel === ch.id
+                              ? "bg-teal-600 text-white border-teal-600"
+                              : "bg-background border-border/80 text-foreground hover:bg-muted"
+                          )}
+                        >
+                          {ch.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                ) : (
+                  recentCalls.length > 0 && (
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                        <span>Linked Phone Call</span>
+                        <span className="text-[11px] font-normal text-muted-foreground">Auto-pairs latest call</span>
+                      </label>
+                      <select
+                        value={selectedCallLogId}
+                        onChange={(e) => setSelectedCallLogId(e.target.value)}
+                        className="w-full h-9 rounded-md border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                      >
+                        <option value="auto">Auto-link latest unlogged call (within 20m)</option>
+                        {recentCalls.map((c) => {
+                          const dir = isCallInbound(c) ? "Incoming" : "Outgoing";
+                          const dur = Number(c.duration_sec || 0) > 0 ? `${c.duration_sec}s` : "No Answer";
+                          const t = c.call_timestamp
+                            ? new Date(c.call_timestamp).toLocaleTimeString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })
+                            : "";
+                          return (
+                            <option key={c.id} value={String(c.id)}>
+                              {dir} · {dur} · {c.caller_name} · {t}
+                              {c.is_already_logged ? " (Already logged)" : ""}
+                            </option>
+                          );
+                        })}
+                        <option value="none">Standalone note (do not link call)</option>
+                      </select>
+                    </div>
+                  )
                 )}
 
                 {/* Notes / Remarks Field */}
