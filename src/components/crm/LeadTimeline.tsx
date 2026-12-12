@@ -120,19 +120,22 @@ function formatDur(sec: number): string {
 
 function isSystemNoise(act: LeadActivity): boolean {
   const t = String(act.activity_type || "");
-  return t === "field_update" || t === "tag";
+  if (t === "field_update" || t === "tag") return true;
+  if (String(act.title || "").startsWith("Outbound Call Initiated")) return true;
+  return false;
 }
 
 function isOutcomeActivity(act: LeadActivity): boolean {
+  if (isSystemNoise(act)) return false;
   const t = String(act.activity_type || "");
   return t === "disposition" || t === "call_attempt";
 }
 
 function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
   const usedIds = new Set<number>();
-  const entries: SessionEntry[] = [];
+  const sessionByFirstId = new Map<number, SessionEntry>();
   const windowMs = 2 * 60 * 60 * 1000; // ±2 hours fallback
-  const foldMs = 15 * 1000; // ±15 seconds for stage_change & callback_scheduled
+  const foldMs = 30 * 1000; // ±30 seconds for stage_change & callback_scheduled
 
   const collectDispSideEffects = (dispAct: LeadActivity) => {
     let stageAct: LeadActivity | undefined;
@@ -159,107 +162,116 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
     return { stageAct, callbackAct };
   };
 
+  // PASS 1: Pair every CallSync call with its matching Outcome (disposition/call_attempt) + side-effects
   for (let i = 0; i < items.length; i++) {
     const act = items[i];
+    if (usedIds.has(act.id) || act.activity_type !== "call") continue;
+
+    const cMeta = parseMeta(act.metadata);
+    const callLogId = cMeta?.call_log_id ? Number(cMeta.call_log_id) : null;
+    const actMs = toUtcMs(act.created_at);
+    const callConnected = Number(cMeta?.duration_sec || 0) > 0;
+
+    let matchedDisp: LeadActivity | undefined;
+
+    // 1. Exact call_log_id match
+    if (callLogId) {
+      for (let j = 0; j < items.length; j++) {
+        const cand = items[j];
+        if (usedIds.has(cand.id) || !isOutcomeActivity(cand)) continue;
+        const dMeta = parseMeta(cand.metadata);
+        if (dMeta?.call_log_id && Number(dMeta.call_log_id) === callLogId) {
+          matchedDisp = cand;
+          break;
+        }
+      }
+    }
+
+    // 2. Smart scoring fallback within ±2h (allows matching when call_log_id is missing on callAct)
+    if (!matchedDisp && !Number.isNaN(actMs)) {
+      let bestScore = -Infinity;
+      for (let j = 0; j < items.length; j++) {
+        const cand = items[j];
+        if (usedIds.has(cand.id) || !isOutcomeActivity(cand)) continue;
+        const dMeta = parseMeta(cand.metadata);
+        if (dMeta?.call_log_id && callLogId && Number(dMeta.call_log_id) !== callLogId) continue;
+        const candMs = toUtcMs(cand.created_at);
+        if (Number.isNaN(candMs)) continue;
+        const diffMs = Math.abs(candMs - actMs);
+        if (diffMs > windowMs) continue;
+
+        let score = -(diffMs / 60000);
+        if (act.performed_by_id && cand.performed_by_id && act.performed_by_id === cand.performed_by_id) {
+          score += 50;
+        }
+        const isUnreach = String(cand.activity_type) === "call_attempt" || dMeta?.is_unreachable === true;
+        if ((isUnreach && !callConnected) || (!isUnreach && callConnected)) {
+          score += 30;
+        }
+        if (actMs <= candMs + 2 * 60 * 1000) {
+          score += 15;
+        }
+        if (score > bestScore) {
+          bestScore = score;
+          matchedDisp = cand;
+        }
+      }
+    }
+
+    let stageAct: LeadActivity | undefined;
+    let callbackAct: LeadActivity | undefined;
+    if (matchedDisp) {
+      usedIds.add(matchedDisp.id);
+      const side = collectDispSideEffects(matchedDisp);
+      stageAct = side.stageAct;
+      callbackAct = side.callbackAct;
+    }
+
+    usedIds.add(act.id);
+    sessionByFirstId.set(act.id, {
+      kind: "call_session",
+      key: `cs_${act.id}`,
+      callAct: act,
+      dispAct: matchedDisp,
+      stageAct,
+      callbackAct,
+      timestamp: act.created_at,
+    });
+  }
+
+  // PASS 2: Standalone outcomes (disposition / call_attempt) claim their stage_change & callback_scheduled
+  for (let i = 0; i < items.length; i++) {
+    const act = items[i];
+    if (usedIds.has(act.id) || !isOutcomeActivity(act)) continue;
+    usedIds.add(act.id);
+    const { stageAct, callbackAct } = collectDispSideEffects(act);
+    sessionByFirstId.set(act.id, {
+      kind: "outcome_session",
+      key: `os_${act.id}`,
+      dispAct: act,
+      stageAct,
+      callbackAct,
+      timestamp: act.created_at,
+    });
+  }
+
+  // PASS 3: Emit in original chronological order, collapsing consecutive system noise
+  const entries: SessionEntry[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const act = items[i];
+    const built = sessionByFirstId.get(act.id);
+    if (built) {
+      entries.push(built);
+      continue;
+    }
     if (usedIds.has(act.id)) continue;
 
-    // Pair a CallSync call with its Outcome (disposition or call_attempt)
-    if (act.activity_type === "call") {
-      const cMeta = parseMeta(act.metadata);
-      const callLogId = cMeta?.call_log_id ? Number(cMeta.call_log_id) : null;
-      const actMs = toUtcMs(act.created_at);
-      const callConnected = Number(cMeta?.duration_sec || 0) > 0;
-
-      let matchedDisp: LeadActivity | undefined;
-
-      // 1. Exact call_log_id match
-      if (callLogId) {
-        for (let j = 0; j < items.length; j++) {
-          const cand = items[j];
-          if (usedIds.has(cand.id) || !isOutcomeActivity(cand)) continue;
-          const dMeta = parseMeta(cand.metadata);
-          if (dMeta?.call_log_id && Number(dMeta.call_log_id) === callLogId) {
-            matchedDisp = cand;
-            break;
-          }
-        }
-      }
-
-      // 2. Smart scoring fallback within ±2h for unlinked outcomes
-      if (!matchedDisp && !Number.isNaN(actMs)) {
-        let bestScore = -Infinity;
-        for (let j = 0; j < items.length; j++) {
-          const cand = items[j];
-          if (usedIds.has(cand.id) || !isOutcomeActivity(cand)) continue;
-          const dMeta = parseMeta(cand.metadata);
-          if (dMeta?.call_log_id && callLogId && Number(dMeta.call_log_id) !== callLogId) continue;
-          if (dMeta?.call_log_id && !callLogId) continue;
-          const candMs = toUtcMs(cand.created_at);
-          if (Number.isNaN(candMs)) continue;
-          const diffMs = Math.abs(candMs - actMs);
-          if (diffMs > windowMs) continue;
-
-          let score = -(diffMs / 60000);
-          if (act.performed_by_id && cand.performed_by_id && act.performed_by_id === cand.performed_by_id) {
-            score += 50;
-          }
-          const isUnreach = String(cand.activity_type) === "call_attempt" || dMeta?.is_unreachable === true;
-          if ((isUnreach && !callConnected) || (!isUnreach && callConnected)) {
-            score += 30;
-          }
-          if (actMs <= candMs + 2 * 60 * 1000) {
-            score += 15;
-          }
-          if (score > bestScore) {
-            bestScore = score;
-            matchedDisp = cand;
-          }
-        }
-      }
-
-      let stageAct: LeadActivity | undefined;
-      let callbackAct: LeadActivity | undefined;
-      if (matchedDisp) {
-        usedIds.add(matchedDisp.id);
-        const side = collectDispSideEffects(matchedDisp);
-        stageAct = side.stageAct;
-        callbackAct = side.callbackAct;
-      }
-
-      usedIds.add(act.id);
-      entries.push({
-        kind: "call_session",
-        key: `cs_${act.id}`,
-        callAct: act,
-        dispAct: matchedDisp,
-        stageAct,
-        callbackAct,
-        timestamp: act.created_at,
-      });
-      continue;
-    }
-
-    // Standalone outcome (disposition or call_attempt): fold its simultaneous stage_change & callback_scheduled
-    if (isOutcomeActivity(act)) {
-      usedIds.add(act.id);
-      const { stageAct, callbackAct } = collectDispSideEffects(act);
-      entries.push({
-        kind: "outcome_session",
-        key: `os_${act.id}`,
-        dispAct: act,
-        stageAct,
-        callbackAct,
-        timestamp: act.created_at,
-      });
-      continue;
-    }
-
-    // Collapse consecutive system noise into 1-line stack
     if (isSystemNoise(act)) {
       const stack: LeadActivity[] = [act];
       usedIds.add(act.id);
       let k = i + 1;
       while (k < items.length) {
+        if (sessionByFirstId.has(items[k].id)) break;
         if (!usedIds.has(items[k].id) && isSystemNoise(items[k])) {
           stack.push(items[k]);
           usedIds.add(items[k].id);
@@ -550,10 +562,15 @@ export function LeadTimeline({
                     return (
                       <div
                         key={entry.key}
-                        className="relative rounded-xl border border-border/80 bg-card p-2.5 shadow-2xs space-y-1.5"
+                        className="relative rounded-xl border border-border/80 bg-card p-3 shadow-2xs space-y-2 hover:border-border transition-colors"
                       >
-                        <span className="absolute -left-[23px] top-3 w-3 h-3 rounded-full bg-emerald-500 ring-4 ring-background" />
+                        <span
+                          className={`absolute -left-[23px] top-3.5 w-3 h-3 rounded-full ring-4 ring-background ${
+                            dur > 0 ? "bg-emerald-500" : "bg-amber-500"
+                          }`}
+                        />
 
+                        {/* Tier 1: Primary Call & Outcome Signal */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                             <CallIcon
@@ -564,24 +581,24 @@ export function LeadTimeline({
                             <span className="text-xs font-bold text-foreground capitalize">
                               {callType}
                             </span>
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 font-mono">
+                            <Badge variant="outline" className="text-[10px] h-5 px-1.5 py-0 font-mono">
                               {dur > 0 ? `Talk ${formatDur(dur)}` : "No Answer"}
                               {ring ? ` · Ring ${ring}s` : ""}
                             </Badge>
                             {cMeta.matched_label && (
-                              <Badge variant="secondary" className="text-[9px] h-4 px-1.5 py-0">
+                              <Badge variant="secondary" className="text-[10px] h-5 px-1.5 py-0">
                                 {cMeta.matched_label}
                               </Badge>
                             )}
                             {dispAct?.new_value && (
-                              <Badge className="text-[9px] h-4 px-1.5 py-0 bg-primary/15 text-primary border border-primary/30 hover:bg-primary/20">
+                              <Badge className="text-[10px] h-5 px-2 py-0 bg-primary/15 text-primary border border-primary/30 hover:bg-primary/20 font-semibold">
                                 {dispAct.new_value}
                               </Badge>
                             )}
                             {cMeta.cross_caller && (
                               <Badge
                                 variant="outline"
-                                className="text-[9px] h-4 px-1.5 py-0 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                                className="text-[10px] h-5 px-1.5 py-0 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
                               >
                                 Called by {callAct.performed_by_name || cMeta.caller_name || "Colleague"}
                                 {cMeta.assigned_to_name ? ` · Assigned to ${cMeta.assigned_to_name}` : ""}
@@ -594,21 +611,35 @@ export function LeadTimeline({
                             <span className="text-[10px] font-mono text-muted-foreground">
                               {formatClock(entry.timestamp)}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => toggleExpand(entry.key)}
-                              className="p-0.5 rounded hover:bg-muted text-muted-foreground"
-                            >
-                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                            </button>
+                            {cMeta.attempt_summary && (
+                              <button
+                                type="button"
+                                onClick={() => toggleExpand(entry.key)}
+                                className="p-0.5 rounded hover:bg-muted text-muted-foreground cursor-pointer"
+                                title="More call stats"
+                              >
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              </button>
+                            )}
                           </div>
                         </div>
 
-                        <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                          <span>{callAct.performed_by_name || "Caller"}</span>
-                          {cMeta.contact_number && <span className="font-mono">· {cMeta.contact_number}</span>}
+                        {/* Tier 2: Actors, Stage Transition, Callback & Recording */}
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                          <span className="font-medium text-foreground/80">
+                            {callAct.performed_by_name || "Caller"}
+                          </span>
+                          {cMeta.contact_number && (
+                            <span className="font-mono text-[10px]">· {cMeta.contact_number}</span>
+                          )}
+                          {dispAct?.performed_by_name &&
+                            dispAct.performed_by_name !== callAct.performed_by_name && (
+                              <span className="text-[10px]">
+                                · Outcome by <span className="font-medium text-foreground/80">{dispAct.performed_by_name}</span>
+                              </span>
+                            )}
                           {stageAct?.new_value && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
                               <ArrowRight className="w-2.5 h-2.5" />
                               <span>
                                 {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
@@ -616,7 +647,7 @@ export function LeadTimeline({
                             </Badge>
                           )}
                           {callbackAct?.new_value && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
                               <CalendarClock className="w-2.5 h-2.5" />
                               <span>
                                 Callback:{" "}
@@ -633,10 +664,10 @@ export function LeadTimeline({
                             <button
                               type="button"
                               onClick={() => toggleAudio(entry.key)}
-                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[9px] font-semibold hover:bg-emerald-500/20 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold hover:bg-emerald-500/20 cursor-pointer"
                             >
                               <Play className="w-2.5 h-2.5" />
-                              <span>{audioOpenKeys.has(entry.key) ? "Hide Recording" : "Recording"}</span>
+                              <span>{audioOpenKeys.has(entry.key) ? "Hide Recording" : "Play Recording"}</span>
                             </button>
                           )}
                         </div>
@@ -647,19 +678,21 @@ export function LeadTimeline({
                             autoPlay
                             preload="none"
                             src={cMeta.recording_url}
-                            className="w-full h-8 mt-1"
+                            className="w-full h-8"
                           />
                         )}
 
-                        {isExpanded && (dispAct?.description || cMeta.note || cMeta.attempt_summary || callAct.description || stageAct?.description || callbackAct?.description) && (
-                          <div className="rounded-lg bg-muted/30 border border-border/50 p-2 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-1">
+                        {/* Tier 3: Outcome Notes & Remarks (always visible in card) */}
+                        {(dispAct?.description || cMeta.note) && (
+                          <div className="rounded-r-lg border-l-2 border-primary/50 bg-muted/35 px-2.5 py-1.5 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-0.5">
                             {dispAct?.description && <div>{dispAct.description}</div>}
-                            {stageAct?.description && <div className="text-muted-foreground">{stageAct.description}</div>}
-                            {callbackAct?.description && <div className="text-muted-foreground">{callbackAct.description}</div>}
-                            {cMeta.note && <div>Phone Note: {cMeta.note}</div>}
-                            {cMeta.attempt_summary && (
-                              <div className="text-[10px] text-muted-foreground">{cMeta.attempt_summary}</div>
-                            )}
+                            {cMeta.note && <div className="text-muted-foreground">Phone Note: {cMeta.note}</div>}
+                          </div>
+                        )}
+
+                        {isExpanded && cMeta.attempt_summary && (
+                          <div className="text-[10px] text-muted-foreground font-mono pt-0.5">
+                            {cMeta.attempt_summary}
                           </div>
                         )}
                       </div>
@@ -669,20 +702,18 @@ export function LeadTimeline({
                   if (entry.kind === "outcome_session") {
                     const { dispAct, stageAct, callbackAct } = entry;
                     const dMeta = parseMeta(dispAct.metadata);
-                    const isExpanded = expandedKeys.has(entry.key);
                     return (
                       <div
                         key={entry.key}
-                        onClick={() => toggleExpand(entry.key)}
-                        className="relative rounded-xl border border-border/80 bg-card/80 px-2.5 py-2 space-y-1 cursor-pointer hover:bg-muted/20"
+                        className="relative rounded-xl border border-border/80 bg-card p-3 shadow-2xs space-y-2"
                       >
-                        <span className="absolute -left-[22px] top-3 w-2.5 h-2.5 rounded-full bg-primary ring-4 ring-background" />
+                        <span className="absolute -left-[22px] top-3.5 w-2.5 h-2.5 rounded-full bg-primary ring-4 ring-background" />
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                             <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
-                            <span className="text-[11px] font-semibold text-foreground">{dispAct.title}</span>
+                            <span className="text-xs font-semibold text-foreground">{dispAct.title}</span>
                             {dispAct.new_value && (
-                              <Badge className="text-[9px] h-4 px-1.5 py-0 bg-primary/15 text-primary border border-primary/30">
+                              <Badge className="text-[10px] h-5 px-2 py-0 bg-primary/15 text-primary border border-primary/30 font-semibold">
                                 {dispAct.new_value}
                               </Badge>
                             )}
@@ -692,10 +723,12 @@ export function LeadTimeline({
                             {formatClock(entry.timestamp)}
                           </span>
                         </div>
-                        <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                          {dispAct.performed_by_name && <span>{dispAct.performed_by_name}</span>}
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                          {dispAct.performed_by_name && (
+                            <span className="font-medium text-foreground/80">{dispAct.performed_by_name}</span>
+                          )}
                           {stageAct?.new_value && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
                               <ArrowRight className="w-2.5 h-2.5" />
                               <span>
                                 {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
@@ -703,7 +736,7 @@ export function LeadTimeline({
                             </Badge>
                           )}
                           {callbackAct?.new_value && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
                               <CalendarClock className="w-2.5 h-2.5" />
                               <span>
                                 Callback:{" "}
@@ -717,11 +750,9 @@ export function LeadTimeline({
                             </Badge>
                           )}
                         </div>
-                        {isExpanded && (dispAct.description || stageAct?.description || callbackAct?.description) && (
-                          <div className="rounded-lg bg-muted/30 border border-border/50 p-2 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-1">
-                            {dispAct.description && <div>{dispAct.description}</div>}
-                            {stageAct?.description && <div className="text-muted-foreground">{stageAct.description}</div>}
-                            {callbackAct?.description && <div className="text-muted-foreground">{callbackAct.description}</div>}
+                        {dispAct.description && (
+                          <div className="rounded-r-lg border-l-2 border-primary/50 bg-muted/35 px-2.5 py-1.5 text-[11px] text-foreground/90 whitespace-pre-wrap">
+                            {dispAct.description}
                           </div>
                         )}
                       </div>

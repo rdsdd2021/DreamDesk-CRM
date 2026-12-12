@@ -846,6 +846,28 @@ export class CallSyncService {
         meta.call_verified = true;
         meta.call_log_id = match.id;
         db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
+
+        // Also backfill call_log_id onto matching call activity if missing
+        const callAct = db
+          .prepare(
+            `SELECT id, metadata FROM lead_activities
+             WHERE lead_id = ? AND activity_type = 'call' AND created_at = ?
+             ORDER BY id DESC LIMIT 1`
+          )
+          .get(leadId, match.call_timestamp) as { id: number; metadata?: string | null } | undefined;
+        if (callAct) {
+          let cMeta: Record<string, any> = {};
+          try {
+            cMeta = callAct.metadata ? JSON.parse(callAct.metadata) : {};
+          } catch {}
+          if (!cMeta.call_log_id) {
+            cMeta.call_log_id = match.id;
+            db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
+              JSON.stringify(cMeta),
+              callAct.id
+            );
+          }
+        }
       } else if (nowMs - dispMs > windowMs && meta.call_verified === "pending") {
         meta.call_verified = false;
         db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
