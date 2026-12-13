@@ -143,6 +143,7 @@ export interface Lead {
   disposition_color?: string | null;
   sub_disposition_id?: string | null;
   sub_disposition_name?: string | null;
+  priority_score?: number;
   callback_at?: string | null;
   attempt_count?: number;
   last_attempt_at?: string | null;
@@ -913,12 +914,58 @@ export interface AnalyticsReportData {
   }[];
 }
 
+export type ScoringRuleSource = 'schema' | 'disposition' | 'status' | 'call_sync';
+
+export type ScoringRuleOperator =
+  | 'equals'
+  | 'not_equals'
+  | 'in'
+  | 'contains'
+  | 'gte'
+  | 'lte'
+  | 'gt'
+  | 'lt'
+  | 'exists';
+
+export interface ScoringRule {
+  id: string;
+  label: string;
+  enabled: boolean;
+  source: ScoringRuleSource;
+  field: string;
+  operator: ScoringRuleOperator;
+  value?: string | number | string[] | boolean | null;
+  points: number;
+}
+
+export interface ScoreBreakdown {
+  final_score: number;
+  baseline_value: number;
+  baseline_source: string | null;
+  academic_part: number;
+  disposition_raw: number;
+  disposition_part: number;
+  rules_part: number;
+  matched_rules: Array<{
+    id: string;
+    label: string;
+    points: number;
+  }>;
+  attempt_count: number;
+  attempt_penalty: number;
+  campaign_id?: string | null;
+  policy_source?: 'campaign' | 'global';
+}
+
 export interface LeadScoringPolicyConfig {
   academic_weight: number;
   disposition_weight: number;
   attempt_penalty: number;
   high_intent_threshold: number;
   auto_recalculate_on_call: boolean;
+  baseline_fields?: string[];
+  default_baseline?: number;
+  rules?: ScoringRule[];
 }
 
 export interface CrmPolicyConfig {

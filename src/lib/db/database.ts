@@ -311,6 +311,14 @@ function initializeSchema(db: Database.Database) {
   if (!existingColNames.has("reassigned_at")) {
     db.exec("ALTER TABLE leads ADD COLUMN reassigned_at DATETIME;");
   }
+  if (!existingColNames.has("priority_score")) {
+    db.exec("ALTER TABLE leads ADD COLUMN priority_score INTEGER DEFAULT 50;");
+    db.exec(`
+      UPDATE leads
+      SET priority_score = COALESCE(CAST(json_extract(raw_attributes, '$.score') AS INTEGER), 50)
+      WHERE priority_score IS NULL OR json_extract(raw_attributes, '$.score') IS NOT NULL;
+    `);
+  }
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS assignment_batches (
@@ -966,6 +974,7 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_leads_attr_board ON leads(json_extract(raw_attributes, '$.board'));
     CREATE INDEX IF NOT EXISTS idx_leads_attr_gender ON leads(json_extract(raw_attributes, '$.gender'));
     CREATE INDEX IF NOT EXISTS idx_leads_attr_score ON leads(json_extract(raw_attributes, '$.score'));
+    CREATE INDEX IF NOT EXISTS idx_leads_priority_score ON leads(priority_score);
     CREATE INDEX IF NOT EXISTS idx_leads_attr_12th_score ON leads(json_extract(raw_attributes, '$.12th_score'));
     CREATE INDEX IF NOT EXISTS idx_leads_attr_pref_branch ON leads(json_extract(raw_attributes, '$.preferred_branch'));
   `);

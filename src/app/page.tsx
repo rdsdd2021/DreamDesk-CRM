@@ -398,6 +398,7 @@ export default function CRMPage() {
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
   const [activeQueue, setActiveQueue] = useState<WorkQueueId>("all");
   const [dispositions, setDispositions] = useState<Disposition[]>([]);
+  const [highIntentThreshold, setHighIntentThreshold] = useState<number>(70);
   const [density, setDensity] = useState<"compact" | "comfortable">("comfortable");
   const [activeLeadIndex, setActiveLeadIndex] = useState<number | null>(null);
   const [claimingLeads, setClaimingLeads] = useState(false);
@@ -620,18 +621,22 @@ export default function CRMPage() {
   // Load initial Schema, Users, Dispositions & Saved Views
   const loadMetaAndUsers = useCallback(async () => {
     try {
-      const [metaRes, usersRes, dispRes, viewsRes, campsRes] = await Promise.all([
+      const [metaRes, usersRes, dispRes, viewsRes, campsRes, scoringRes] = await Promise.all([
         fetch("/api/schema").then((r) => r.json()),
         fetch("/api/users").then((r) => r.json()),
         fetch("/api/dispositions").then((r) => r.json()),
         fetch("/api/saved-views").then((r) => r.json()),
         fetch("/api/campaigns").then((r) => r.json()),
+        fetch("/api/dispositions/scoring-config").then((r) => r.json()).catch(() => null),
       ]);
       if (Array.isArray(metaRes)) setSchemaMeta(metaRes);
       if (Array.isArray(usersRes)) setUsers(usersRes);
       if (Array.isArray(dispRes)) setDispositions(dispRes);
       if (Array.isArray(viewsRes)) setSavedViews(viewsRes);
       if (Array.isArray(campsRes)) setCampaigns(campsRes);
+      if (scoringRes?.config?.high_intent_threshold !== undefined) {
+        setHighIntentThreshold(Number(scoringRes.config.high_intent_threshold) || 70);
+      }
     } catch (err) {
       console.error("Failed to load metadata/users/dispositions/views/campaigns:", err);
     }
@@ -808,8 +813,8 @@ export default function CRMPage() {
     } else if (queueId === "unassigned") {
       setSelectedFacets({ assigned_to: ["unassigned"] });
     } else if (queueId === "high_intent") {
-      const highIntentDispIds = dispositions.filter((d) => d.category === "positive" || d.score >= 60).map((d) => d.id);
-      setSelectedFacets({ disposition_id: highIntentDispIds.length > 0 ? highIntentDispIds : ["disp_adm_filled", "disp_couns_booked", "disp_high_intent"] });
+      // Clear server-side disposition-only facet so leads with score >= highIntentThreshold are also included
+      setSelectedFacets({});
     } else if (queueId === "followups") {
       setSelectedFacets({ status: ["Follow-up"] });
     } else if (queueId === "unreached") {
@@ -817,6 +822,21 @@ export default function CRMPage() {
       setSelectedFacets({ disposition_id: unreachedDispIds.length > 0 ? unreachedDispIds : ["disp_rnr", "disp_busy", "disp_switched_off"] });
     }
   };
+
+  const displayedLeads = useMemo(() => {
+    if (activeQueue !== "high_intent") return leads;
+    const highIntentDispIds = new Set(
+      dispositions.length > 0
+        ? dispositions.filter((d) => d.category === "positive" || d.score >= 60).map((d) => d.id)
+        : ["disp_adm_filled", "disp_couns_booked", "disp_high_intent"]
+    );
+    return leads.filter((lead) => {
+      const score = lead.priority_score ?? Number(lead.raw_attributes?.score ?? 0);
+      const hasHighScore = Number.isFinite(score) && score >= highIntentThreshold;
+      const hasPositiveDisposition = Boolean(lead.disposition_id && highIntentDispIds.has(lead.disposition_id));
+      return hasHighScore || hasPositiveDisposition;
+    });
+  }, [leads, activeQueue, dispositions, highIntentThreshold]);
 
   // 1-Click Counselor Self-Allocation
   const handleClaimLeads = async () => {
@@ -1850,7 +1870,7 @@ export default function CRMPage() {
               {/* Leads Table View */}
               <>
                   <LeadsTable
-                    leads={leads}
+                    leads={displayedLeads}
                     schemaMeta={schemaMeta}
                     visibleColumns={visibleColumns}
                     selectedLeadIds={selectedLeadIds}

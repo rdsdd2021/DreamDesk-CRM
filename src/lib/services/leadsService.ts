@@ -3051,10 +3051,13 @@ export class LeadsService {
       callOutcome: finalCallOutcome,
     });
 
-    // Automatically recalculate composite Lead Ranking Score (0-100)
-    let newScore = currentLead.raw_attributes?.score || 50;
+    // Automatically recalculate composite Lead Ranking Score (0-100) if enabled
+    let newScore = currentLead.priority_score ?? currentLead.raw_attributes?.score ?? 50;
     try {
-      newScore = ScoringService.recalculateLead(leadId);
+      const scoringCfg = ScoringService.getScoringConfig(currentLead.campaign_id);
+      if (scoringCfg.auto_recalculate_on_call) {
+        newScore = ScoringService.recalculateLead(leadId, scoringCfg);
+      }
     } catch (sErr) {
       console.error("Failed to recalculate lead score:", sErr);
     }

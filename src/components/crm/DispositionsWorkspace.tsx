@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DispositionsManagerModal } from "@/components/crm/DispositionsManagerModal";
+import { ScoringEnginePanel } from "@/components/crm/ScoringEnginePanel";
 import {
   Tag,
   Plus,
@@ -15,7 +16,6 @@ import {
   Filter,
   CheckCircle2,
   Clock,
-  AlertCircle,
   RefreshCw,
   Edit2,
   Trash2,
@@ -24,9 +24,6 @@ import {
   TrendingUp,
   Sparkles,
   Sliders,
-  Save,
-  Flame,
-  Check,
   ChevronDown,
   ChevronRight,
 } from "lucide-react";
@@ -44,17 +41,15 @@ export function DispositionsWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
 
-  // Lead Ranking & Scoring Policy State
-  const [scoringConfig, setScoringConfig] = useState<LeadScoringPolicyConfig>({
+  // Lead Ranking & Scoring Policy Summary + Drawer State
+  const [scoringSummary, setScoringSummary] = useState<Pick<
+    LeadScoringPolicyConfig,
+    "academic_weight" | "disposition_weight" | "high_intent_threshold"
+  >>({
     academic_weight: 40,
     disposition_weight: 60,
-    attempt_penalty: 5,
     high_intent_threshold: 70,
-    auto_recalculate_on_call: true,
   });
-  const [savingScoring, setSavingScoring] = useState(false);
-  const [recalculatingBatch, setRecalculatingBatch] = useState(false);
-  const [scoringMessage, setScoringMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [isScoringPanelExpanded, setIsScoringPanelExpanded] = useState(false);
 
   // Modal State
@@ -72,56 +67,13 @@ export function DispositionsWorkspace({
 
       if (Array.isArray(dispRes)) setDispositions(dispRes);
       if (Array.isArray(campRes)) setCampaigns(campRes);
-      if (scoreRes && scoreRes.config) setScoringConfig(scoreRes.config);
+      if (scoreRes && scoreRes.config) setScoringSummary(scoreRes.config);
     } catch (err) {
       console.error("Failed to load dispositions data:", err);
     } finally {
       setLoading(false);
     }
   }, []);
-
-  const handleSaveScoringConfig = async (recalculateAll = false) => {
-    try {
-      if (recalculateAll) setRecalculatingBatch(true);
-      else setSavingScoring(true);
-      setScoringMessage(null);
-
-      const res = await fetch("/api/dispositions/scoring-config", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          config: scoringConfig,
-          recalculateAll,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update scoring settings");
-
-      if (data.config) setScoringConfig(data.config);
-
-      if (recalculateAll && data.batchResult) {
-        setScoringMessage({
-          type: "success",
-          text: `Success! Re-ranked ${data.batchResult.affectedCount.toLocaleString()} leads across database (Mean Score: ${data.batchResult.avgScore} pts).`,
-        });
-      } else {
-        setScoringMessage({
-          type: "success",
-          text: "Scoring algorithm weights saved successfully!",
-        });
-      }
-      setTimeout(() => setScoringMessage(null), 5000);
-    } catch (err: any) {
-      setScoringMessage({
-        type: "error",
-        text: err.message || "Failed to save scoring settings.",
-      });
-    } finally {
-      setSavingScoring(false);
-      setRecalculatingBatch(false);
-    }
-  };
 
   useEffect(() => {
     loadData();
@@ -295,161 +247,25 @@ export function DispositionsWorkspace({
               Lead Ranking &amp; Composite Scoring Algorithm
             </span>
             <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/30 text-emerald-600 bg-emerald-500/5">
-              Acad {scoringConfig.academic_weight}% · Disp {scoringConfig.disposition_weight}% · Cutoff &ge;{scoringConfig.high_intent_threshold}
+              Acad {scoringSummary.academic_weight}% · Disp {scoringSummary.disposition_weight}% · Cutoff &ge;{scoringSummary.high_intent_threshold}
             </Badge>
           </div>
 
-          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={recalculatingBatch || savingScoring}
-              onClick={() => handleSaveScoringConfig(true)}
-              className="h-7 text-[11px] font-semibold gap-1 border-border hover:bg-muted text-foreground cursor-pointer"
-              title="Recalculate 0-100 priority score for all database leads"
-            >
-              <RefreshCw className={`w-3 h-3 ${recalculatingBatch ? "animate-spin text-primary" : "text-muted-foreground"}`} />
-              <span>{recalculatingBatch ? "Re-ranking..." : "Recalculate All"}</span>
-            </Button>
-            {isScoringPanelExpanded && (
-              <Button
-                size="sm"
-                disabled={savingScoring || recalculatingBatch}
-                onClick={() => handleSaveScoringConfig(false)}
-                className="h-7 text-[11px] font-semibold gap-1 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
-              >
-                <Save className="w-3 h-3" />
-                <span>{savingScoring ? "Saving..." : "Save Weights"}</span>
-              </Button>
-            )}
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+            <span>{isScoringPanelExpanded ? "Hide Engine" : "Configure Engine"}</span>
           </div>
         </div>
 
         {isScoringPanelExpanded && (
-          <div className="px-3.5 pb-3.5 pt-2 border-t border-border/60 space-y-3">
-            {scoringMessage && (
-              <div
-                className={`p-2.5 rounded-lg text-xs flex items-center gap-2 ${
-                  scoringMessage.type === "success"
-                    ? "bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 dark:text-emerald-300"
-                    : "bg-rose-500/10 text-rose-700 border border-rose-500/20 dark:text-rose-300"
-                }`}
-              >
-                {scoringMessage.type === "success" ? (
-                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : (
-                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                )}
-                <span>{scoringMessage.text}</span>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              {/* Weight 1: Academic Baseline */}
-              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">Academic Baseline</span>
-                  <span className="font-mono text-xs font-bold text-primary">{scoringConfig.academic_weight}%</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">
-                  Weight given to school percentage or exam percentiles (JEE/NEET).
-                </p>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={scoringConfig.academic_weight}
-                  onChange={(e) => {
-                    const acad = Number(e.target.value);
-                    setScoringConfig((prev) => ({
-                      ...prev,
-                      academic_weight: acad,
-                      disposition_weight: 100 - acad,
-                    }));
-                  }}
-                  className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
-                />
-              </div>
-
-              {/* Weight 2: Disposition Engagement */}
-              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">Disposition Points</span>
-                  <span className="font-mono text-xs font-bold text-emerald-600">{scoringConfig.disposition_weight}%</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">
-                  Weight derived from caller disposition point values below.
-                </p>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={scoringConfig.disposition_weight}
-                  onChange={(e) => {
-                    const disp = Number(e.target.value);
-                    setScoringConfig((prev) => ({
-                      ...prev,
-                      disposition_weight: disp,
-                      academic_weight: 100 - disp,
-                    }));
-                  }}
-                  className="w-full accent-emerald-500 h-1.5 bg-muted rounded-lg cursor-pointer"
-                />
-              </div>
-
-              {/* Penalty: Dial Attempt Penalty */}
-              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground">Attempt Penalty</span>
-                  <span className="font-mono text-xs font-bold text-rose-600">-{scoringConfig.attempt_penalty} pts</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">
-                  Points subtracted for each failed / unreachable call attempt.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={0}
-                    max={25}
-                    value={scoringConfig.attempt_penalty}
-                    onChange={(e) =>
-                      setScoringConfig((prev) => ({ ...prev, attempt_penalty: Number(e.target.value) || 0 }))
-                    }
-                    className="h-7 text-xs font-mono font-bold bg-background"
-                  />
-                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">pts / attempt</span>
-                </div>
-              </div>
-
-              {/* High Intent Threshold */}
-              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-                    <Flame className="w-3.5 h-3.5 text-amber-500" />
-                    <span>High Intent Cutoff</span>
-                  </span>
-                  <span className="font-mono text-xs font-bold text-amber-600">&ge; {scoringConfig.high_intent_threshold}</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground leading-tight">
-                  Minimum score required to qualify for the High Intent Work Queue.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={40}
-                    max={95}
-                    value={scoringConfig.high_intent_threshold}
-                    onChange={(e) =>
-                      setScoringConfig((prev) => ({ ...prev, high_intent_threshold: Number(e.target.value) || 70 }))
-                    }
-                    className="h-7 text-xs font-mono font-bold bg-background"
-                  />
-                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">min score</span>
-                </div>
-              </div>
-            </div>
+          <div className="px-3.5 pb-3.5 pt-2.5 border-t border-border/60 bg-muted/10">
+            <ScoringEnginePanel
+              campaigns={campaigns}
+              onConfigSaved={(cfg, meta) => {
+                if (!meta?.campaignId) {
+                  setScoringSummary(cfg);
+                }
+              }}
+            />
           </div>
         )}
       </div>

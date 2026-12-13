@@ -2,14 +2,16 @@
 
 import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Disposition, Campaign, LeadScoringPolicyConfig, DispositionCategory } from "@/types/crm";
+import { Disposition, Campaign, DispositionCategory } from "@/types/crm";
 import { DispositionSopRulesPanel } from "@/components/crm/DispositionSopRulesPanel";
+import { ScoringEnginePanel } from "@/components/crm/ScoringEnginePanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PlaybookOutcomeModal } from "@/components/crm/PlaybookOutcomeModal";
 import { VisualSalesFunnel } from "@/components/crm/VisualSalesFunnel";
-import { getFunnelColorClasses, getFunnelIcon } from "@/lib/utils/funnelTheme";
+import { getFunnelIcon } from "@/lib/utils/funnelTheme";
+import { StatusDotBadge, type StatusDotTone } from "@/components/ui/StatusDotBadge";
 import {
   Sparkles,
   Plus,
@@ -31,6 +33,21 @@ import {
 
 interface PlaybookStudioWorkspaceProps {
   onFilterByDisposition?: (dispositionName: string) => void;
+}
+
+function getBehaviorTone(behavior?: string): StatusDotTone {
+  switch (behavior) {
+    case "positive":
+      return "positive";
+    case "neutral":
+      return "warning";
+    case "unreachable":
+      return "info";
+    case "negative":
+      return "danger";
+    default:
+      return "neutral";
+  }
 }
 
 const STARTER_PLAYBOOKS = [
@@ -101,25 +118,16 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
   const [applyingTemplate, setApplyingTemplate] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Scoring Settings State
-  const [scoringConfig, setScoringConfig] = useState<LeadScoringPolicyConfig>({
-    academic_weight: 40,
-    disposition_weight: 60,
-    attempt_penalty: 5,
-    high_intent_threshold: 70,
-    auto_recalculate_on_call: true,
-  });
+  // Scoring Drawer State
   const [isScoringExpanded, setIsScoringExpanded] = useState(false);
-  const [savingScoring, setSavingScoring] = useState(false);
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [dispRes, catRes, campRes, scoreRes] = await Promise.all([
+      const [dispRes, catRes, campRes] = await Promise.all([
         fetch("/api/dispositions").then((r) => r.json()),
         fetch("/api/dispositions/categories").then((r) => r.json()).catch(() => null),
         fetch("/api/campaigns").then((r) => r.json()),
-        fetch("/api/dispositions/scoring-config").then((r) => r.json()).catch(() => null),
       ]);
 
       if (Array.isArray(dispRes)) setDispositions(dispRes);
@@ -131,7 +139,6 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         });
       }
       if (Array.isArray(campRes)) setCampaigns(campRes);
-      if (scoreRes && scoreRes.config) setScoringConfig(scoreRes.config);
     } catch (err) {
       console.error("Failed to load admissions playbook data:", err);
     } finally {
@@ -272,31 +279,6 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
     }
   };
 
-  const handleSaveScoringConfig = async (recalculateAll = false) => {
-    setSavingScoring(true);
-    try {
-      const res = await fetch("/api/dispositions/scoring-config", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          config: scoringConfig,
-          recalculateAll,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to update scoring");
-      if (recalculateAll && data.batchResult) {
-        showToast(`Re-ranked ${data.batchResult.affectedCount.toLocaleString()} student leads across database!`);
-      } else {
-        showToast("Scoring policy saved successfully!");
-      }
-    } catch (e: any) {
-      appToast.error("Error: " + e.message);
-    } finally {
-      setSavingScoring(false);
-    }
-  };
-
   return (
     <div className="space-y-3.5 pb-8">
       {/* Toast Notification */}
@@ -393,7 +375,6 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
               </button>
               {categories.map((cat) => {
                 const Icon = getFunnelIcon(cat.icon);
-                const styles = getFunnelColorClasses(cat.color);
                 const count = categoryCountMap[cat.id] || 0;
                 return (
                   <button
@@ -402,11 +383,11 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                     onClick={() => setActiveTrayFilter(cat.id)}
                     className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-all cursor-pointer inline-flex items-center gap-1.5 border ${
                       activeTrayFilter === cat.id
-                        ? `${styles.activeTab} border-border/60`
+                        ? "bg-background text-foreground shadow-2xs border-border/60"
                         : "border-transparent text-muted-foreground hover:text-foreground"
                     }`}
                   >
-                    <Icon className={`w-3 h-3 ${styles.iconText}`} />
+                    <Icon className="w-3 h-3 text-muted-foreground" />
                     <span>{cat.label}</span>
                     <span className="font-mono text-[10px] opacity-80 tabular-nums">{count}</span>
                   </button>
@@ -483,7 +464,6 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                 {categories
                   .filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id)
                   .flatMap((cat) => {
-                    const styles = getFunnelColorClasses(cat.color);
                     const items = groupedDispositions[cat.id] || [];
                     return items.map((disp) => {
                       const chips = disp.sub_dispositions || [];
@@ -495,31 +475,29 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                             <div className="text-[10px] font-mono text-muted-foreground">{disp.code}</div>
                           </td>
                           <td className="py-2 px-3">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold border ${styles.badge}`}>
+                            <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[10px]">
                               {cat.label}
-                            </span>
+                            </StatusDotBadge>
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-bold tabular-nums">
-                            <span style={{ color: disp.color || "#3b82f6" }}>
-                              {score > 0 ? `+${score}` : score}
-                            </span>
+                          <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-foreground">
+                            {score > 0 ? `+${score}` : score}
                           </td>
                           <td className="py-2 px-3">
                             <div className="flex flex-wrap gap-1">
                               {disp.requires_callback === 1 && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 font-medium">
+                                <StatusDotBadge tone="warning" className="text-[10px] py-0">
                                   Callback
-                                </span>
+                                </StatusDotBadge>
                               )}
                               {cat.behavior === "unreachable" && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-700 dark:text-blue-400 font-medium">
+                                <StatusDotBadge tone="info" className="text-[10px] py-0">
                                   1-Tap Retry
-                                </span>
+                                </StatusDotBadge>
                               )}
                               {cat.behavior === "positive" && score >= 90 && (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-medium">
+                                <StatusDotBadge tone="positive" className="text-[10px] py-0">
                                   Admitted
-                                </span>
+                                </StatusDotBadge>
                               )}
                               {disp.requires_callback !== 1 && cat.behavior !== "unreachable" && !(cat.behavior === "positive" && score >= 90) && (
                                 <span className="text-[10px] text-muted-foreground">—</span>
@@ -578,13 +556,12 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
             .filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id)
             .map((cat, idx) => {
               const Icon = getFunnelIcon(cat.icon);
-              const styles = getFunnelColorClasses(cat.color);
               const items = groupedDispositions[cat.id] || [];
               return (
                 <div key={cat.id} className="space-y-2">
-                  <div className={`flex items-center justify-between border-b ${styles.borderBottom} pb-1.5`}>
+                  <div className="flex items-center justify-between border-b border-border/80 pb-1.5">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className={`w-5 h-5 rounded-md flex items-center justify-center shrink-0 ${styles.iconBg}`}>
+                      <span className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 bg-muted text-muted-foreground border border-border/80">
                         <Icon className="w-3.5 h-3.5" />
                       </span>
                       <h3 className="text-xs font-bold text-foreground truncate">
@@ -600,14 +577,14 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                       <button
                         type="button"
                         onClick={() => handleOpenCreate(cat.id)}
-                        className="text-[10px] font-medium text-muted-foreground hover:text-primary px-1.5 py-0.5 rounded hover:bg-muted cursor-pointer"
+                        className="text-[10px] font-medium text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-muted cursor-pointer"
                         title={`Add recipe to ${cat.label}`}
                       >
                         + Add
                       </button>
-                      <Badge variant="outline" className={`text-[10px] h-5 px-1.5 font-mono ${styles.badge}`}>
+                      <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[10px] h-5 px-1.5 font-mono">
                         {items.length}
-                      </Badge>
+                      </StatusDotBadge>
                     </div>
                   </div>
 
@@ -643,7 +620,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
           className="w-full p-4 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-xl bg-muted text-muted-foreground border border-border/80 flex items-center justify-center">
               <Sliders className="w-4 h-4" />
             </div>
             <div>
@@ -663,76 +640,14 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         </button>
 
         {isScoringExpanded && (
-          <div className="p-5 pt-2 border-t border-border/70 space-y-4 bg-muted/10">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-xl border bg-card space-y-1.5">
-                <label className="font-semibold text-foreground">Academic Intent Weight</label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    value={scoringConfig.academic_weight}
-                    onChange={(e) => setScoringConfig({ ...scoringConfig, academic_weight: Number(e.target.value) })}
-                    className="h-8 text-xs font-mono font-bold"
-                  />
-                  <span className="text-muted-foreground font-mono">%</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground">Weights 12th/Entrance test marks</p>
-              </div>
-
-              <div className="p-3 rounded-xl border bg-card space-y-1.5">
-                <label className="font-semibold text-foreground">Call Outcome Weight</label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    value={scoringConfig.disposition_weight}
-                    onChange={(e) => setScoringConfig({ ...scoringConfig, disposition_weight: Number(e.target.value) })}
-                    className="h-8 text-xs font-mono font-bold"
-                  />
-                  <span className="text-muted-foreground font-mono">%</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground">Weights counselor interaction results</p>
-              </div>
-
-              <div className="p-3 rounded-xl border bg-card space-y-1.5">
-                <label className="font-semibold text-foreground">High-Intent Threshold</label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    value={scoringConfig.high_intent_threshold}
-                    onChange={(e) => setScoringConfig({ ...scoringConfig, high_intent_threshold: Number(e.target.value) })}
-                    className="h-8 text-xs font-mono font-bold"
-                  />
-                  <span className="text-muted-foreground font-mono">pts</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground">Leads above this score get VIP priority</p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-2">
-              <span className="text-[11px] text-muted-foreground">
-                Recalculating triggers a fast batch update on all leads.
-              </span>
-              <div className="flex items-center gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => handleSaveScoringConfig(false)}
-                  disabled={savingScoring}
-                  className="h-8 text-xs font-semibold"
-                >
-                  Save Policy
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => handleSaveScoringConfig(true)}
-                  disabled={savingScoring}
-                  className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-xs"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Save & Re-rank All Leads</span>
-                </Button>
-              </div>
-            </div>
+          <div className="p-4 pt-3 border-t border-border/70 bg-muted/10">
+            <ScoringEnginePanel
+              campaigns={campaigns}
+              onToast={(msg, type) => {
+                if (type === "error") appToast.error(msg);
+                else showToast(msg);
+              }}
+            />
           </div>
         )}
       </div>
@@ -766,43 +681,58 @@ interface OutcomeCardProps {
   trayColor: string;
 }
 
-function OutcomeCard({ disposition, behavior, onEdit, onDelete, trayColor }: OutcomeCardProps) {
+function OutcomeCard({ disposition, behavior, onEdit, onDelete }: OutcomeCardProps) {
   const chips = disposition.sub_dispositions || [];
   const score = disposition.score ?? 50;
-  const styles = getFunnelColorClasses(trayColor);
   const resolvedBehavior = behavior || disposition.category;
+  const tone = getBehaviorTone(resolvedBehavior);
 
   return (
     <div
-      className={`rounded-lg bg-card border border-border/80 border-l-2 ${styles.borderLeft} hover:border-primary/40 shadow-2xs transition-colors px-3 py-2 flex flex-col justify-between gap-1.5 group`}
+      className="rounded-lg bg-card border border-border/80 hover:border-foreground/25 shadow-2xs transition-colors px-3 py-2 flex flex-col justify-between gap-1.5 group"
     >
       {/* Top line: Title + Score + Compact Actions */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-[13px] font-semibold text-foreground leading-tight truncate" title={disposition.name}>
-            {disposition.name}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+                tone === "positive"
+                  ? "bg-emerald-500"
+                  : tone === "warning"
+                  ? "bg-amber-500"
+                  : tone === "info"
+                  ? "bg-blue-500"
+                  : tone === "danger"
+                  ? "bg-rose-500"
+                  : "bg-slate-400 dark:bg-slate-500"
+              }`}
+            />
+            <div className="text-[13px] font-semibold text-foreground leading-tight truncate" title={disposition.name}>
+              {disposition.name}
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5 mt-1">
             <span className="text-[10px] font-mono text-muted-foreground">
               {disposition.code}
             </span>
             {disposition.requires_callback === 1 && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0 rounded bg-amber-500/10 text-amber-700 dark:text-amber-400 font-medium">
-                <Clock className="w-2.5 h-2.5" />
+              <StatusDotBadge tone="warning" className="text-[10px] py-0 px-1.5">
+                <Clock className="w-2.5 h-2.5 text-muted-foreground" />
                 Callback
-              </span>
+              </StatusDotBadge>
             )}
             {resolvedBehavior === "unreachable" && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0 rounded bg-blue-500/10 text-blue-700 dark:text-blue-400 font-medium">
-                <PhoneCall className="w-2.5 h-2.5" />
+              <StatusDotBadge tone="info" className="text-[10px] py-0 px-1.5">
+                <PhoneCall className="w-2.5 h-2.5 text-muted-foreground" />
                 1-Tap Retry
-              </span>
+              </StatusDotBadge>
             )}
             {resolvedBehavior === "positive" && score >= 90 && (
-              <span className="inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-medium">
-                <CheckCircle2 className="w-2.5 h-2.5" />
+              <StatusDotBadge tone="positive" className="text-[10px] py-0 px-1.5">
+                <CheckCircle2 className="w-2.5 h-2.5 text-muted-foreground" />
                 Admitted
-              </span>
+              </StatusDotBadge>
             )}
           </div>
         </div>
@@ -810,8 +740,7 @@ function OutcomeCard({ disposition, behavior, onEdit, onDelete, trayColor }: Out
         <div className="flex items-center gap-1 shrink-0">
           <Badge
             variant="outline"
-            className="text-[10px] font-mono font-bold h-5 px-1.5 tabular-nums"
-            style={{ borderColor: disposition.color || "#3b82f6", color: disposition.color || "#3b82f6" }}
+            className="text-[10px] font-mono font-bold h-5 px-1.5 tabular-nums border-border/80 text-foreground bg-muted/40"
           >
             {score > 0 ? `+${score}` : score}
           </Badge>
