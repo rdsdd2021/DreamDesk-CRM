@@ -25,7 +25,9 @@ import {
   Sliders,
   BookOpen,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  ChevronsUpDown,
   LayoutGrid,
   List,
   Filter,
@@ -103,6 +105,31 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTrayFilter, setActiveTrayFilter] = useState<string>("all");
   const [viewMode, setViewMode] = useState<"grid" | "table" | "funnel">("grid");
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
+  const [hasUserToggledStages, setHasUserToggledStages] = useState(false);
+
+  const toggleStageExpanded = (catId: string, currentlyOpen: boolean) => {
+    setHasUserToggledStages(true);
+    setExpandedStages((prev) => ({ ...prev, [catId]: !currentlyOpen }));
+  };
+
+  const allStagesExpanded = useMemo(() => {
+    const visible = categories.filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id);
+    if (visible.length === 0) return false;
+    return visible.every((c, idx) =>
+      hasUserToggledStages ? Boolean(expandedStages[c.id]) : activeTrayFilter !== "all" || idx === 0
+    );
+  }, [categories, activeTrayFilter, expandedStages, hasUserToggledStages]);
+
+  const handleToggleAllStages = () => {
+    const nextOpen = !allStagesExpanded;
+    const next: Record<string, boolean> = {};
+    categories.forEach((c) => {
+      next[c.id] = nextOpen;
+    });
+    setHasUserToggledStages(true);
+    setExpandedStages(next);
+  };
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -425,6 +452,18 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                 <span className="hidden sm:inline">Funnel</span>
               </button>
             </div>
+
+            {viewMode === "grid" && categories.length > 1 && (
+              <button
+                type="button"
+                onClick={handleToggleAllStages}
+                className="h-7 px-2 rounded-md border border-border bg-card text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                title={allStagesExpanded ? "Collapse all stages" : "Expand all stages"}
+              >
+                <ChevronsUpDown className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{allStagesExpanded ? "Collapse" : "Expand all"}</span>
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -548,59 +587,121 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
           </div>
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-2">
           {categories
             .filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id)
             .map((cat, idx) => {
               const Icon = getFunnelIcon(cat.icon);
               const items = groupedDispositions[cat.id] || [];
+              const isSearching = searchQuery.trim().length > 0;
+              const isOpen = isSearching
+                ? items.length > 0
+                : hasUserToggledStages
+                ? Boolean(expandedStages[cat.id])
+                : activeTrayFilter !== "all" || idx === 0;
+              const scores = items.map((d) => d.score ?? 0);
+              const minScore = scores.length > 0 ? Math.min(...scores) : null;
+              const maxScore = scores.length > 0 ? Math.max(...scores) : null;
+              const scoreRange =
+                minScore !== null && maxScore !== null
+                  ? minScore === maxScore
+                    ? `${maxScore > 0 ? "+" : ""}${maxScore}`
+                    : `${minScore > 0 ? "+" : ""}${minScore} to ${maxScore > 0 ? "+" : ""}${maxScore}`
+                  : null;
+
               return (
-                <div key={cat.id} className="space-y-2">
-                  <div className="flex items-center justify-between border-b border-border/80 pb-1.5">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 bg-muted text-muted-foreground border border-border/80">
-                        <Icon className="w-3.5 h-3.5" />
+                <div key={cat.id} className="rounded-lg border border-border bg-card overflow-hidden">
+                  {/* Smart Collapsible Stage Header */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => toggleStageExpanded(cat.id, isOpen)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        toggleStageExpanded(cat.id, isOpen);
+                      }
+                    }}
+                    className="w-full h-10 px-3 flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors cursor-pointer select-none"
+                    aria-expanded={isOpen}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      {isOpen ? (
+                        <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      ) : (
+                        <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                      )}
+                      <span className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 bg-muted text-muted-foreground border border-border">
+                        <Icon className="w-3 h-3" />
                       </span>
-                      <h3 className="text-xs font-bold text-foreground truncate">
+                      <h3 className="text-[13px] font-semibold text-foreground whitespace-nowrap">
                         Stage {idx + 1} · {cat.label}
                       </h3>
-                      {cat.subtitle && (
-                        <span className="text-[11px] text-muted-foreground hidden sm:inline truncate">
-                          — {cat.subtitle}
+                      {scoreRange && (
+                        <span className="hidden md:inline-flex items-center text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-muted/60 border border-border text-muted-foreground shrink-0">
+                          {scoreRange} pts
                         </span>
                       )}
+                      {/* Collapsed Preview Pills OR Expanded Subtitle */}
+                      {!isOpen && items.length > 0 ? (
+                        <div className="hidden lg:flex items-center gap-1 min-w-0 overflow-hidden ml-1">
+                          {items.slice(0, 3).map((d) => (
+                            <span
+                              key={d.id}
+                              className="text-[11px] px-1.5 py-0.5 rounded bg-muted/50 text-muted-foreground border border-border/70 truncate max-w-[160px]"
+                            >
+                              {d.name}
+                            </span>
+                          ))}
+                          {items.length > 3 && (
+                            <span className="text-[11px] text-muted-foreground tabular-nums shrink-0 pl-0.5">
+                              +{items.length - 3} more
+                            </span>
+                          )}
+                        </div>
+                      ) : cat.subtitle ? (
+                        <span className="text-[11px] text-muted-foreground hidden sm:inline truncate">
+                          {cat.subtitle}
+                        </span>
+                      ) : null}
                     </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
+
+                    <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => handleOpenCreate(cat.id)}
-                        className="text-[10px] font-medium text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded hover:bg-muted cursor-pointer"
+                        className="h-6 text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 rounded-md hover:bg-muted cursor-pointer transition-colors"
                         title={`Add recipe to ${cat.label}`}
                       >
                         + Add
                       </button>
-                      <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[10px] h-5 px-1.5 font-mono">
+                      <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[11px] h-5 px-1.5 font-mono tabular-nums">
                         {items.length}
                       </StatusDotBadge>
                     </div>
                   </div>
 
-                  {items.length === 0 ? (
-                    <div className="py-3 px-4 rounded-lg border border-dashed border-border/80 text-center text-xs text-muted-foreground">
-                      No outcomes in this stage. Click &quot;+ Add&quot; to create one.
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                      {items.map((disp) => (
-                        <OutcomeCard
-                          key={disp.id}
-                          disposition={disp}
-                          behavior={cat.behavior}
-                          onEdit={() => handleOpenEdit(disp)}
-                          onDelete={() => handleDelete(disp.id, disp.name)}
-                          trayColor={cat.color}
-                        />
-                      ))}
+                  {/* Expanded Stage Body */}
+                  {isOpen && (
+                    <div className="border-t border-border bg-muted/15 p-2.5">
+                      {items.length === 0 ? (
+                        <div className="py-3 px-4 rounded-md border border-dashed border-border text-center text-xs text-muted-foreground bg-card">
+                          No outcomes in this stage. Click &quot;+ Add&quot; to create one.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+                          {items.map((disp) => (
+                            <OutcomeCard
+                              key={disp.id}
+                              disposition={disp}
+                              behavior={cat.behavior}
+                              onEdit={() => handleOpenEdit(disp)}
+                              onDelete={() => handleDelete(disp.id, disp.name)}
+                              trayColor={cat.color}
+                            />
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -686,108 +787,115 @@ function OutcomeCard({ disposition, behavior, onEdit, onDelete }: OutcomeCardPro
 
   return (
     <div
-      className="rounded-lg bg-card border border-border hover:border-foreground/25 shadow-none transition-colors px-3 py-2 flex flex-col justify-between gap-1.5 group"
+      className="rounded-md bg-card border border-border hover:border-foreground/25 transition-colors px-2.5 py-2 flex flex-col justify-between gap-1.5 h-full group"
     >
-      {/* Top line: Title + Score + Compact Actions */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span
-              className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-                tone === "positive"
-                  ? "bg-emerald-500"
-                  : tone === "warning"
-                  ? "bg-amber-500"
-                  : tone === "info"
-                  ? "bg-blue-500"
-                  : tone === "danger"
-                  ? "bg-rose-500"
-                  : "bg-slate-400 dark:bg-slate-500"
-              }`}
-            />
-            <div className="text-[13px] font-semibold text-foreground leading-tight truncate" title={disposition.name}>
-              {disposition.name}
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5 mt-1">
-            <span className="text-[10px] font-mono text-muted-foreground">
-              {disposition.code}
-            </span>
-            {disposition.requires_callback === 1 && (
-              <StatusDotBadge tone="warning" className="text-[10px] py-0 px-1.5">
-                <Clock className="w-2.5 h-2.5 text-muted-foreground" />
-                Callback
-              </StatusDotBadge>
-            )}
-            {resolvedBehavior === "unreachable" && (
-              <StatusDotBadge tone="info" className="text-[10px] py-0 px-1.5">
-                <PhoneCall className="w-2.5 h-2.5 text-muted-foreground" />
-                1-Tap Retry
-              </StatusDotBadge>
-            )}
-            {resolvedBehavior === "positive" && score >= 90 && (
-              <StatusDotBadge tone="positive" className="text-[10px] py-0 px-1.5">
-                <CheckCircle2 className="w-2.5 h-2.5 text-muted-foreground" />
-                Converted
-              </StatusDotBadge>
-            )}
+      {/* Row 1: Dot + 1-line truncated Title + Score + Hover Actions */}
+      <div className="flex items-center justify-between gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0 flex-1">
+          <span
+            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
+              tone === "positive"
+                ? "bg-emerald-500"
+                : tone === "warning"
+                ? "bg-amber-500"
+                : tone === "info"
+                ? "bg-blue-500"
+                : tone === "danger"
+                ? "bg-rose-500"
+                : "bg-slate-400 dark:bg-slate-500"
+            }`}
+          />
+          <div className="text-[13px] font-medium text-foreground leading-tight truncate" title={disposition.name}>
+            {disposition.name}
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          <Badge
-            variant="outline"
-            className="text-[10px] font-mono font-bold h-5 px-1.5 tabular-nums border-border/80 text-foreground bg-muted/40"
-          >
+        <div className="flex items-center gap-0.5 shrink-0">
+          <div className="hidden group-hover:flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onEdit}
+              className="h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+              title="Edit outcome"
+              aria-label="Edit outcome"
+            >
+              <Edit2 className="w-3 h-3" />
+            </button>
+            <button
+              type="button"
+              onClick={onDelete}
+              className="h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
+              title="Delete outcome"
+              aria-label="Delete outcome"
+            >
+              <Trash2 className="w-3 h-3" />
+            </button>
+          </div>
+          <span className="text-[11px] font-mono font-semibold h-5 px-1.5 rounded border border-border bg-muted/40 text-foreground tabular-nums inline-flex items-center">
             {score > 0 ? `+${score}` : score}
-          </Badge>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-            title="Edit outcome"
-            aria-label="Edit outcome"
-          >
-            <Edit2 className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={onDelete}
-            className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-            title="Delete outcome"
-            aria-label="Delete outcome"
-          >
-            <Trash2 className="w-3 h-3" />
-          </button>
+          </span>
         </div>
       </div>
 
-      {/* Bottom line: Reason Chips (1 tight row) */}
-      {chips.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-border/50">
-          {chips.slice(0, 2).map((c) => (
-            <span
-              key={c.id}
-              className="text-[10px] px-1.5 py-0.5 rounded bg-muted/80 text-foreground border border-border/60 font-medium truncate max-w-[140px]"
-              title={c.name}
-            >
-              {c.name}
+      {/* Row 2: Single-line Code + Compact Automation Hint */}
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="text-[10px] font-mono text-muted-foreground truncate" title={disposition.code}>
+          {disposition.code}
+        </span>
+        <div className="flex items-center gap-1 shrink-0">
+          {disposition.requires_callback === 1 && (
+            <span className="text-[10px] px-1.5 py-0 rounded border border-border bg-muted/40 text-muted-foreground inline-flex items-center gap-0.5">
+              <Clock className="w-2.5 h-2.5" />
+              CB
             </span>
-          ))}
-          {chips.length > 2 && (
-            <span
-              className="text-[10px] font-medium text-muted-foreground px-1"
-              title={chips.slice(2).map((c) => c.name).join(", ")}
-            >
-              +{chips.length - 2}
+          )}
+          {resolvedBehavior === "unreachable" && (
+            <span className="text-[10px] px-1.5 py-0 rounded border border-border bg-muted/40 text-muted-foreground inline-flex items-center gap-0.5">
+              <PhoneCall className="w-2.5 h-2.5" />
+              Retry
+            </span>
+          )}
+          {resolvedBehavior === "positive" && score >= 90 && (
+            <span className="text-[10px] px-1.5 py-0 rounded border border-border bg-muted/40 text-muted-foreground inline-flex items-center gap-0.5">
+              <CheckCircle2 className="w-2.5 h-2.5" />
+              Won
             </span>
           )}
         </div>
-      ) : (
-        <div className="text-[10px] text-muted-foreground/70 italic pt-1 border-t border-border/40">
-          No sub-reason chips
-        </div>
-      )}
+      </div>
+
+      {/* Row 3: Compact Single-Line Reason Chips */}
+      <div className="flex items-center gap-1 pt-1 border-t border-border/60 min-h-[22px] overflow-hidden">
+        {chips.length > 0 ? (
+          <>
+            {chips.slice(0, 2).map((c) => (
+              <span
+                key={c.id}
+                className="text-[10px] px-1.5 py-0 rounded bg-muted/70 text-foreground border border-border/60 truncate max-w-[120px]"
+                title={c.name}
+              >
+                {c.name}
+              </span>
+            ))}
+            {chips.length > 2 && (
+              <span
+                className="text-[10px] font-medium text-muted-foreground tabular-nums shrink-0 pl-0.5"
+                title={chips.slice(2).map((c) => c.name).join(", ")}
+              >
+                +{chips.length - 2}
+              </span>
+            )}
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="text-[10px] text-muted-foreground/70 hover:text-foreground cursor-pointer transition-colors"
+          >
+            + Add chips
+          </button>
+        )}
+      </div>
     </div>
   );
 }
