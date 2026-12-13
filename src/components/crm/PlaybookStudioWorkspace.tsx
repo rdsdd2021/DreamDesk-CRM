@@ -365,85 +365,94 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
           </div>
         </div>
 
-        {/* QUICK STATS PILLS ROW */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
-          <div className="p-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 space-y-0.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center justify-between">
+        {/* QUICK STATS STRIP */}
+        <div className="rounded-xl border border-border/80 bg-muted/20 grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-border/70 overflow-hidden">
+          <div className="p-3.5 space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
               <span>Progressing Forward</span>
-              <Flame className="w-3.5 h-3.5" />
+              <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                <Flame className="w-3.5 h-3.5" />
+              </span>
             </div>
-            <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
               {stats.progressing}
             </div>
-            <p className="text-[10px] text-muted-foreground">High intent enrollment steps</p>
+            <p className="text-[11px] text-muted-foreground">High intent enrollment steps</p>
           </div>
 
-          <div className="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 space-y-0.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center justify-between">
+          <div className="p-3.5 space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
               <span>Needs Follow-up</span>
-              <Clock className="w-3.5 h-3.5" />
+              <span className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                <Clock className="w-3.5 h-3.5" />
+              </span>
             </div>
-            <div className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400">
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
               {stats.followup}
             </div>
-            <p className="text-[10px] text-muted-foreground">Warm evaluation & callbacks</p>
+            <p className="text-[11px] text-muted-foreground">Warm evaluation & callbacks</p>
           </div>
 
-          <div className="p-3 rounded-xl border border-blue-500/20 bg-blue-500/5 space-y-0.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-400 flex items-center justify-between">
-              <span>Couldn't Connect</span>
-              <PhoneCall className="w-3.5 h-3.5" />
+          <div className="p-3.5 space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+              <span>Couldn&apos;t Connect</span>
+              <span className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                <PhoneCall className="w-3.5 h-3.5" />
+              </span>
             </div>
-            <div className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400">
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
               {stats.unreachable}
             </div>
-            <p className="text-[10px] text-muted-foreground">Smart auto-retry queues</p>
+            <p className="text-[11px] text-muted-foreground">Smart auto-retry queues</p>
           </div>
 
-          <div className="p-3 rounded-xl border border-rose-500/20 bg-rose-500/5 space-y-0.5">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400 flex items-center justify-between">
+          <div className="p-3.5 space-y-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
               <span>Closed / Dropped</span>
-              <XCircle className="w-3.5 h-3.5" />
+              <span className="w-5 h-5 rounded-md bg-rose-500/10 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+                <XCircle className="w-3.5 h-3.5" />
+              </span>
             </div>
-            <div className="text-xl font-bold font-mono text-rose-600 dark:text-rose-400">
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
               {stats.closed}
             </div>
-            <p className="text-[10px] text-muted-foreground">Ineligible or opted out</p>
+            <p className="text-[11px] text-muted-foreground">Ineligible or opted out</p>
           </div>
         </div>
       </div>
 
       {/* FILTER & SEARCH CONTROL BAR */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1 max-w-md">
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search outcome recipes or reason chips..."
-            className="h-9 pl-9 text-xs"
+            className="h-9 pl-9 text-xs bg-card"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/70">
           {[
-            { id: "all", label: "All Trays" },
-            { id: "positive", label: "🌟 Progressing" },
-            { id: "neutral", label: "⏳ Follow-up" },
-            { id: "unreachable", label: "📵 Unreached" },
-            { id: "negative", label: "🛑 Closed" },
+            { id: "all", label: "All Trays", icon: null },
+            { id: "positive", label: "Progressing", icon: <Flame className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> },
+            { id: "neutral", label: "Follow-up", icon: <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" /> },
+            { id: "unreachable", label: "Unreached", icon: <PhoneCall className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" /> },
+            { id: "negative", label: "Closed", icon: <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" /> },
           ].map((btn) => (
             <button
               key={btn.id}
               type="button"
               onClick={() => setActiveTrayFilter(btn.id)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-lg border transition-all cursor-pointer ${
+              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                 activeTrayFilter === btn.id
-                  ? "bg-primary text-primary-foreground border-primary shadow-xs"
-                  : "bg-card border-border/80 text-muted-foreground hover:bg-muted"
+                  ? "bg-background text-foreground shadow-xs border border-border/60"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {btn.label}
+              {btn.icon}
+              <span>{btn.label}</span>
             </button>
           ))}
         </div>
@@ -460,7 +469,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                   <Flame className="w-3.5 h-3.5" />
                 </div>
                 <h3 className="text-sm font-bold text-foreground">
-                  🌟 Tray 1: Progressing Forward
+                  Tray 1: Progressing Forward
                 </h3>
                 <span className="text-xs text-muted-foreground">
                   (High intent students moving toward admission)
@@ -500,7 +509,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                   <Clock className="w-3.5 h-3.5" />
                 </div>
                 <h3 className="text-sm font-bold text-foreground">
-                  ⏳ Tray 2: Needs Follow-up
+                  Tray 2: Needs Follow-up
                 </h3>
                 <span className="text-xs text-muted-foreground">
                   (Warm evaluation: parent calls, fee inquiries, awaiting marks)
@@ -540,7 +549,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                   <PhoneCall className="w-3.5 h-3.5" />
                 </div>
                 <h3 className="text-sm font-bold text-foreground">
-                  📵 Tray 3: Couldn't Connect
+                  Tray 3: Couldn&apos;t Connect
                 </h3>
                 <span className="text-xs text-muted-foreground">
                   (1-Tap fast logging with auto-retry cooldown)
@@ -580,7 +589,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                   <XCircle className="w-3.5 h-3.5" />
                 </div>
                 <h3 className="text-sm font-bold text-foreground">
-                  🛑 Tray 4: Closed / Dropped
+                  Tray 4: Closed / Dropped
                 </h3>
                 <span className="text-xs text-muted-foreground">
                   (Ineligible candidates, joined other institutions, or opt-outs)
@@ -744,8 +753,15 @@ function OutcomeCard({ disposition, onEdit, onDelete, trayColor }: OutcomeCardPr
   const chips = disposition.sub_dispositions || [];
   const score = disposition.score ?? 50;
 
+  const accentBorderClass: Record<OutcomeCardProps["trayColor"], string> = {
+    emerald: "border-l-emerald-500",
+    amber: "border-l-amber-500",
+    blue: "border-l-blue-500",
+    rose: "border-l-rose-500",
+  };
+
   return (
-    <Card className="shadow-2xs hover:shadow-sm border-border/80 hover:border-primary/40 transition-all flex flex-col justify-between group">
+    <Card className={`shadow-2xs hover:shadow-sm border-border/80 border-l-2 ${accentBorderClass[trayColor]} hover:border-primary/40 transition-all flex flex-col justify-between group`}>
       <CardHeader className="p-4 pb-2.5 space-y-2">
         <div className="flex items-start justify-between gap-2">
           <div className="text-sm font-bold text-foreground leading-snug">

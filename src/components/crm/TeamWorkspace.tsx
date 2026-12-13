@@ -36,6 +36,9 @@ import {
   Copy,
   Check,
   UserCog,
+  Search,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 
 import { TeamFloorPanel } from "@/components/crm/TeamFloorPanel";
@@ -92,6 +95,11 @@ export function TeamWorkspace({
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
   const [passwordCopied, setPasswordCopied] = useState(false);
+
+  // Directory filter & view mode
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [viewMode, setViewMode] = useState<"table" | "cards">("table");
 
   const handleCreateCounselor = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -246,6 +254,19 @@ export function TeamWorkspace({
   const avgLeadsPerCounselor =
     activeUsersCount > 0 ? Math.round(assignedCount / activeUsersCount) : 0;
 
+  const filteredUsers = users.filter((u) => {
+    const matchesStatus =
+      statusFilter === "all" ||
+      (statusFilter === "active" ? u.status !== "inactive" : u.status === "inactive");
+    const q = searchQuery.trim().toLowerCase();
+    const matchesQuery =
+      !q ||
+      u.name.toLowerCase().includes(q) ||
+      u.email.toLowerCase().includes(q) ||
+      (u.role || "").toLowerCase().includes(q);
+    return matchesStatus && matchesQuery;
+  });
+
   return (
     <div className="space-y-3 max-w-7xl mx-auto pb-8">
       <CallSyncPanel
@@ -312,46 +333,65 @@ export function TeamWorkspace({
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-xs font-semibold text-muted-foreground flex items-center justify-between">
+      {/* Unified KPI Strip */}
+      <div className="bg-card border border-border/80 rounded-2xl shadow-sm grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden">
+        <div className="p-4 space-y-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between gap-2">
             <span>Active Counselors</span>
-            {inactiveUsersCount > 0 && (
+            {inactiveUsersCount > 0 ? (
               <span className="text-[10px] text-destructive font-mono font-bold">
-                {inactiveUsersCount} Deactivated
+                {inactiveUsersCount} Inactive
+              </span>
+            ) : (
+              <span className="w-5 h-5 rounded-md bg-primary/10 text-primary flex items-center justify-center">
+                <Users className="w-3.5 h-3.5" />
               </span>
             )}
           </div>
-          <div className="text-xl font-bold font-mono text-foreground mt-1">
+          <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
             {activeUsersCount}
-            <span className="text-xs font-normal text-muted-foreground ml-1">/ {users.length} total</span>
+            <span className="text-xs font-normal text-muted-foreground ml-1.5">/ {users.length} total</span>
           </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Staff with active terminal access</p>
+          <p className="text-[11px] text-muted-foreground">Staff with active terminal access</p>
         </div>
 
-        <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-xs font-semibold text-muted-foreground">Assigned Leads</div>
-          <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+        <div className="p-4 space-y-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Assigned Leads</span>
+            <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
             {assignedCount.toLocaleString()}
           </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">In active counseling queues</p>
+          <p className="text-[11px] text-muted-foreground">In active counseling queues</p>
         </div>
 
-        <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-xs font-semibold text-muted-foreground">Unassigned Pool</div>
-          <div className="text-xl font-bold font-mono text-amber-500 mt-1">
+        <div className="p-4 space-y-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Unassigned Pool</span>
+            <span className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+              <Sparkles className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
             {unassignedCount.toLocaleString()}
           </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Awaiting allocation or claim</p>
+          <p className="text-[11px] text-muted-foreground">Awaiting allocation or claim</p>
         </div>
 
-        <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs">
-          <div className="text-xs font-semibold text-muted-foreground">Average Workload</div>
-          <div className="text-xl font-bold font-mono text-primary mt-1">
+        <div className="p-4 space-y-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Average Workload</span>
+            <span className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <TrendingUp className="w-3.5 h-3.5" />
+            </span>
+          </div>
+          <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
             {avgLeadsPerCounselor.toLocaleString()}
           </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Leads per active counselor</p>
+          <p className="text-[11px] text-muted-foreground">Leads per active counselor</p>
         </div>
       </div>
 
@@ -481,9 +521,281 @@ export function TeamWorkspace({
       {/* Live Team Floor & Daily Standup */}
       <TeamFloorPanel users={users} currentUser={currentUser} />
 
-      {/* Counselor Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {users.map((user) => {
+      {/* Directory Controls Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+        <div className="relative flex-1 max-w-sm">
+          <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search counselors by name, email, or role..."
+            className="h-9 pl-9 text-xs bg-card"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center p-1 rounded-xl bg-muted/60 border border-border/70">
+            {(
+              [
+                { id: "all", label: `All (${users.length})` },
+                { id: "active", label: `Active (${activeUsersCount})` },
+                { id: "inactive", label: `Inactive (${inactiveUsersCount})` },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                  statusFilter === tab.id
+                    ? "bg-background text-foreground shadow-xs border border-border/60"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="inline-flex items-center p-1 rounded-xl bg-muted/60 border border-border/70">
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              aria-label="Table view"
+              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                viewMode === "table"
+                  ? "bg-background text-foreground shadow-xs border border-border/60"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>Table</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("cards")}
+              aria-label="Cards view"
+              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+                viewMode === "cards"
+                  ? "bg-background text-foreground shadow-xs border border-border/60"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Cards</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Counselor Roster */}
+      {filteredUsers.length === 0 ? (
+        <div className="bg-card border border-dashed border-border/80 rounded-2xl p-10 text-center space-y-1.5">
+          <Users className="w-7 h-7 text-muted-foreground/50 mx-auto" />
+          <div className="text-sm font-semibold text-foreground">No counselors match your filter</div>
+          <p className="text-xs text-muted-foreground">Try clearing the search query or switching status filter.</p>
+        </div>
+      ) : viewMode === "table" ? (
+        <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-border/70 bg-muted/30 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <th className="py-3 px-4">Counselor</th>
+                  <th className="py-3 px-4">Role & Reporting</th>
+                  <th className="py-3 px-4 min-w-[200px]">Lead Capacity</th>
+                  <th className="py-3 px-4">Last Activity</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60 text-xs">
+                {filteredUsers.map((user) => {
+                  const leadCount = user.assigned_count || 0;
+                  const maxCapacity = user.max_leads_cap || 500;
+                  const percentage = Math.min(100, Math.round((leadCount / maxCapacity) * 100));
+                  const isDeactivated = user.status === "inactive";
+                  const isCurrentUser = currentUser?.id === user.id;
+                  const isPrimaryAdmin = user.id === "usr_admin";
+                  const isActionLoading = actionLoadingId === user.id;
+                  const teamLeadName = user.team_lead_id
+                    ? users.find((u) => u.id === user.team_lead_id)?.name
+                    : null;
+
+                  const barColor =
+                    percentage >= 90
+                      ? "bg-rose-500"
+                      : percentage >= 70
+                        ? "bg-amber-500"
+                        : "bg-emerald-500";
+
+                  return (
+                    <tr
+                      key={user.id}
+                      className={`transition-colors hover:bg-muted/25 ${
+                        isDeactivated ? "opacity-70 bg-destructive/5" : ""
+                      }`}
+                    >
+                      <td className="py-3 px-4">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div
+                            className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-white text-sm shadow-2xs shrink-0"
+                            style={{ backgroundColor: isDeactivated ? "#64748b" : user.avatar_color || "#3b82f6" }}
+                          >
+                            {user.name.charAt(0)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-semibold text-foreground truncate">{user.name}</span>
+                              {isCurrentUser && (
+                                <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-primary/30 text-primary bg-primary/5">
+                                  You
+                                </Badge>
+                              )}
+                              {isDeactivated && (
+                                <Badge variant="destructive" className="text-[9px] px-1.5 py-0">
+                                  Deactivated
+                                </Badge>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-muted-foreground flex items-center gap-1 truncate">
+                              <Mail className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{user.email}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="space-y-1">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-semibold capitalize border-border/80 bg-muted/40"
+                          >
+                            {user.role === "admin" && <ShieldCheck className="w-3 h-3 mr-1 text-primary" />}
+                            {user.role.replace("_", " ")}
+                          </Badge>
+                          {teamLeadName && (
+                            <div className="text-[11px] text-muted-foreground">
+                              Reports to <span className="font-medium text-foreground">{teamLeadName}</span>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="space-y-1.5 max-w-[220px]">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-mono tabular-nums font-semibold text-foreground">
+                              {leadCount.toLocaleString()} / {maxCapacity.toLocaleString()}
+                            </span>
+                            <span className="font-mono tabular-nums text-muted-foreground">{percentage}%</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all ${barColor}`}
+                              style={{ width: `${percentage}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="space-y-0.5 text-[11px] text-muted-foreground">
+                          <div className="flex items-center gap-1">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>
+                              {user.last_login_at
+                                ? new Date(user.last_login_at).toLocaleDateString(undefined, {
+                                    month: "short",
+                                    day: "numeric",
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })
+                                : "Never signed in"}
+                            </span>
+                          </div>
+                          {user.last_login_location && (
+                            <div className="flex items-center gap-1 truncate max-w-[160px]">
+                              <MapPin className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{user.last_login_location}</span>
+                            </div>
+                          )}
+                        </div>
+                      </td>
+
+                      <td className="py-3 px-4">
+                        <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onFilterByCounselor(user.id, user.name)}
+                            className="h-7 px-2.5 text-[11px] gap-1 cursor-pointer"
+                          >
+                            <span>Leads</span>
+                            <ArrowRight className="w-3 h-3" />
+                          </Button>
+                          {canManageTeam && !isPrimaryAdmin && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setTargetUserToManage(user)}
+                                className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+                                title="Manage role, team lead & permissions"
+                              >
+                                <UserCog className="w-3 h-3" />
+                                <span>Manage</span>
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  setTargetUserToResetPassword(user);
+                                  setNewPasswordInput("");
+                                  setPasswordCopied(false);
+                                }}
+                                className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+                                title="Reset login password"
+                              >
+                                <KeyRound className="w-3 h-3" />
+                              </Button>
+                              {isDeactivated ? (
+                                <Button
+                                  size="sm"
+                                  onClick={() => handleToggleStatus(user.id, "active")}
+                                  disabled={isActionLoading}
+                                  className="h-7 px-2 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                                >
+                                  <UserCheck className="w-3 h-3" />
+                                  <span>{isActionLoading ? "..." : "Reactivate"}</span>
+                                </Button>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setTargetUserToDeactivate(user)}
+                                  disabled={isActionLoading}
+                                  className="h-7 px-2 text-[11px] gap-1 border-destructive/30 text-destructive hover:bg-destructive/10 cursor-pointer"
+                                  title="Deactivate counselor"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                </Button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        /* Counselor Cards Grid */
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredUsers.map((user) => {
           const leadCount = user.assigned_count || 0;
           const maxCapacity = user.max_leads_cap || 500;
           const percentage = Math.min(100, Math.round((leadCount / maxCapacity) * 100));
@@ -704,7 +1016,8 @@ export function TeamWorkspace({
             </div>
           );
         })}
-      </div>
+        </div>
+      )}
 
       {/* Confirmation Modal for Immediate Session Revocation & Deactivation */}
       <Dialog

@@ -30,6 +30,8 @@ import {
   CheckCircle2,
   BarChart3,
   Users,
+  LayoutGrid,
+  List,
 } from "lucide-react";
 
 interface CampaignsWorkspaceProps {
@@ -47,6 +49,7 @@ export function CampaignsWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedChannel, setSelectedChannel] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "paused" | "completed">("all");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
 
   // Campaign Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -190,27 +193,25 @@ export function CampaignsWorkspace({
         </div>
       </div>
 
-      {/* KPI Cards Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
+      {/* Unified KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 bg-card border border-border/80 rounded-2xl divide-y md:divide-y-0 md:divide-x divide-border/70 shadow-2xs overflow-hidden">
+        <div className="p-4 space-y-1">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Active Campaigns</span>
             <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20" />
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+          <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
             {activeCampaignsCount} <span className="text-xs font-normal text-muted-foreground">/ {campaigns.length} total</span>
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Actively collecting student inquiries
-          </p>
+          <p className="text-[11px] text-muted-foreground">Collecting student inquiries</p>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
+        <div className="p-4 space-y-1">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Attributed Leads</span>
-            <Users className="w-3.5 h-3.5 text-blue-500" />
+            <Users className="w-3.5 h-3.5 text-primary" />
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+          <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
             {totalAttributedLeads.toLocaleString()}
           </div>
           <p className="text-[11px] text-muted-foreground">
@@ -218,30 +219,26 @@ export function CampaignsWorkspace({
           </p>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
+        <div className="p-4 space-y-1">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Admissions Converted</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
           </div>
-          <div className="text-2xl font-bold tracking-tight text-emerald-600 font-sans tabular-nums">
+          <div className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
             {totalConvertedLeads.toLocaleString()}
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Successful enrollments secured
-          </p>
+          <p className="text-[11px] text-muted-foreground">Enrollments secured</p>
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
+        <div className="p-4 space-y-1">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Average Conversion</span>
             <TrendingUp className="w-3.5 h-3.5 text-amber-500" />
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums flex items-center gap-1">
-            <span>{overallConversionRate}%</span>
+          <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
+            {overallConversionRate}%
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Inquiry-to-Admission conversion
-          </p>
+          <p className="text-[11px] text-muted-foreground">Inquiry-to-Admission rate</p>
         </div>
       </div>
 
@@ -275,27 +272,56 @@ export function CampaignsWorkspace({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-semibold text-muted-foreground uppercase mr-1">Status:</span>
-          {(["all", "active", "paused", "completed"] as const).map((st) => (
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/50">
+            {(["all", "active", "paused", "completed"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize transition-all cursor-pointer ${
+                  statusFilter === st
+                    ? "bg-card text-foreground font-semibold shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/50">
             <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize transition-all ${
-                statusFilter === st
-                  ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
-                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
+              type="button"
+              onClick={() => setViewMode("cards")}
+              aria-label="Card view"
+              className={`p-1.5 rounded-md transition-all cursor-pointer ${
+                viewMode === "cards"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {st}
+              <LayoutGrid className="w-3.5 h-3.5" />
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setViewMode("table")}
+              aria-label="Table view"
+              className={`p-1.5 rounded-md transition-all cursor-pointer ${
+                viewMode === "table"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Campaigns Grid */}
+      {/* Campaigns Grid or Table */}
       {filteredCampaigns.length === 0 ? (
-        <div className="p-12 text-center border border-dashed rounded-xl bg-muted/10 space-y-3">
+        <div className="p-12 text-center border border-dashed rounded-2xl bg-muted/10 space-y-3">
           <Target className="w-8 h-8 text-muted-foreground mx-auto opacity-50" />
           <h3 className="text-sm font-semibold text-foreground">No campaigns match your search</h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
@@ -305,6 +331,110 @@ export function CampaignsWorkspace({
             <Plus className="w-3.5 h-3.5" />
             <span>Create Campaign</span>
           </Button>
+        </div>
+      ) : viewMode === "table" ? (
+        <div className="bg-card border border-border/80 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border/70 bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <th className="py-3 px-4">Campaign</th>
+                  <th className="py-3 px-3">Channel</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3 text-right">Leads</th>
+                  <th className="py-3 px-3 text-right">Converted</th>
+                  <th className="py-3 px-3 w-36">Conv. Rate</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredCampaigns.map((camp) => {
+                  const total = camp.total_leads || 0;
+                  const converted = camp.converted_leads || 0;
+                  const convNum = total > 0 ? (converted / total) * 100 : 0;
+                  return (
+                    <tr key={camp.id} className="hover:bg-muted/20 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-foreground">{camp.name}</div>
+                        {camp.target_audience && (
+                          <div className="text-[11px] text-muted-foreground truncate max-w-xs">{camp.target_audience}</div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3">
+                        <Badge variant="outline" className="text-[10px] bg-muted/40">
+                          {camp.channel}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-3">
+                        <Badge
+                          variant="secondary"
+                          className={`text-[10px] capitalize ${
+                            camp.status === "active"
+                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
+                              : camp.status === "paused"
+                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {camp.status}
+                        </Badge>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
+                        {total.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                        {converted.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-3">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full bg-emerald-500 rounded-full"
+                              style={{ width: `${Math.min(100, convNum)}%` }}
+                            />
+                          </div>
+                          <span className="font-mono text-[11px] font-semibold tabular-nums w-10 text-right">
+                            {convNum.toFixed(1)}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onFilterByCampaign(camp.id, camp.name)}
+                            className="h-7 px-2 text-[11px] gap-1"
+                          >
+                            <Filter className="w-3 h-3" />
+                            <span>Leads</span>
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenEdit(camp)}
+                            aria-label={`Edit ${camp.name}`}
+                            className="h-7 w-7 p-0"
+                          >
+                            <Settings2 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDeleteCampaign(camp.id, camp.name)}
+                            aria-label={`Delete ${camp.name}`}
+                            className="h-7 w-7 p-0 text-muted-foreground hover:text-rose-600"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
