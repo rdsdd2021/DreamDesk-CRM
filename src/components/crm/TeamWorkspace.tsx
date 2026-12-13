@@ -39,6 +39,8 @@ import {
   Search,
   LayoutGrid,
   List,
+  PhoneCall,
+  Radio,
 } from "lucide-react";
 
 import { TeamFloorPanel } from "@/components/crm/TeamFloorPanel";
@@ -96,7 +98,8 @@ export function TeamWorkspace({
   const [resetPasswordLoading, setResetPasswordLoading] = useState(false);
   const [passwordCopied, setPasswordCopied] = useState(false);
 
-  // Directory filter & view mode
+  // Workspace tab & directory filter / view mode
+  const [activeTab, setActiveTab] = useState<"directory" | "floor" | "sync">("directory");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
@@ -268,36 +271,31 @@ export function TeamWorkspace({
   });
 
   return (
-    <div className="space-y-3 max-w-7xl mx-auto pb-8">
-      <CallSyncPanel
-        users={users}
-        isAdmin={currentUser?.role === "admin"}
-        canManageTeam={canManageTeam}
-        onRefreshLeads={onUserAdded}
-      />
-      {/* Header */}
-      <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-primary font-semibold text-[11px] tracking-wider uppercase mb-0.5">
-            <Users className="w-3.5 h-3.5" />
-            <span>Counselors & Team Workload Command Center</span>
+    <div className="space-y-3 max-w-7xl mx-auto pb-6">
+      {/* Compact Header */}
+      <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Users className="w-4 h-4" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
-            Counselor Directory & Workloads
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5 max-w-xl">
-            Monitor admissions counselor quotas, lead allocation balances, live session audit telemetry, and manage staff access.
-          </p>
+          <div className="min-w-0">
+            <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+              Counselor Directory &amp; Workloads
+            </h1>
+            <p className="text-[11px] text-muted-foreground truncate">
+              Manage staff quotas, lead allocation, live floor standup, and call sync telemetry.
+            </p>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
+        <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
           {unassignedCount > 0 && (
             <Button
               size="sm"
               variant="outline"
               onClick={onAutoDistribute}
               disabled={isAutoDistributing}
-              className="h-8 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 shadow-2xs cursor-pointer"
+              className="h-7 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 shadow-2xs cursor-pointer"
             >
               <Zap className="w-3.5 h-3.5 fill-current" />
               <span>{isAutoDistributing ? "Distributing..." : "Auto-Distribute Leads"}</span>
@@ -307,19 +305,108 @@ export function TeamWorkspace({
           {canManageTeam && (
             <Button
               size="sm"
-              onClick={() => setShowAddForm(!showAddForm)}
-              className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-2xs cursor-pointer"
+              onClick={() => {
+                setActiveTab("directory");
+                setShowAddForm((prev) => !prev);
+              }}
+              className="h-7 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-2xs cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              <span>{showAddForm ? "Close Form" : "Add Counselor"}</span>
+              <span>{showAddForm && activeTab === "directory" ? "Close Form" : "Add Counselor"}</span>
             </Button>
           )}
         </div>
       </div>
 
+      {/* Compact Unified KPI Strip */}
+      <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden">
+        <div className="py-2 px-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between gap-2">
+            <span>Active Counselors</span>
+            {inactiveUsersCount > 0 && (
+              <span className="text-[10px] text-destructive font-mono font-bold">
+                {inactiveUsersCount} Inactive
+              </span>
+            )}
+          </div>
+          <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
+            {activeUsersCount}
+            <span className="text-[11px] font-sans font-normal text-muted-foreground ml-1.5">/ {users.length} total</span>
+          </div>
+        </div>
+
+        <div className="py-2 px-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Assigned Leads
+          </div>
+          <div className="text-lg font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+            {assignedCount.toLocaleString()}
+          </div>
+        </div>
+
+        <div className="py-2 px-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Unassigned Pool
+          </div>
+          <div className="text-lg font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
+            {unassignedCount.toLocaleString()}
+          </div>
+        </div>
+
+        <div className="py-2 px-3">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Average Workload
+          </div>
+          <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
+            {avgLeadsPerCounselor.toLocaleString()}
+            <span className="text-[11px] font-sans font-normal text-muted-foreground ml-1.5">leads / active</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Workspace Tabs */}
+      <div className="inline-flex items-center p-1 rounded-xl bg-muted/60 border border-border/70">
+        <button
+          type="button"
+          onClick={() => setActiveTab("directory")}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+            activeTab === "directory"
+              ? "bg-background text-foreground shadow-xs border border-border/60"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Team Directory</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("floor")}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+            activeTab === "floor"
+              ? "bg-background text-foreground shadow-xs border border-border/60"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Radio className="w-3.5 h-3.5" />
+          <span>Live Floor</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("sync")}
+          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+            activeTab === "sync"
+              ? "bg-background text-foreground shadow-xs border border-border/60"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <PhoneCall className="w-3.5 h-3.5" />
+          <span>Call Sync</span>
+        </button>
+      </div>
+
       {/* Success Notification Alert */}
       {successMsg && (
-        <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2 animate-in fade-in duration-150">
+        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2 animate-in fade-in duration-150">
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span className="font-medium">{successMsg}</span>
         </div>
@@ -327,73 +414,23 @@ export function TeamWorkspace({
 
       {/* Global Error Banner */}
       {error && (
-        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 animate-in fade-in duration-150">
+        <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 animate-in fade-in duration-150">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span className="font-medium">{error}</span>
         </div>
       )}
 
-      {/* Unified KPI Strip */}
-      <div className="bg-card border border-border/80 rounded-2xl shadow-sm grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden">
-        <div className="p-4 space-y-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between gap-2">
-            <span>Active Counselors</span>
-            {inactiveUsersCount > 0 ? (
-              <span className="text-[10px] text-destructive font-mono font-bold">
-                {inactiveUsersCount} Inactive
-              </span>
-            ) : (
-              <span className="w-5 h-5 rounded-md bg-primary/10 text-primary flex items-center justify-center">
-                <Users className="w-3.5 h-3.5" />
-              </span>
-            )}
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
-            {activeUsersCount}
-            <span className="text-xs font-normal text-muted-foreground ml-1.5">/ {users.length} total</span>
-          </div>
-          <p className="text-[11px] text-muted-foreground">Staff with active terminal access</p>
-        </div>
-
-        <div className="p-4 space-y-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Assigned Leads</span>
-            <span className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-            {assignedCount.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-muted-foreground">In active counseling queues</p>
-        </div>
-
-        <div className="p-4 space-y-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Unassigned Pool</span>
-            <span className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-              <Sparkles className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-            {unassignedCount.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-muted-foreground">Awaiting allocation or claim</p>
-        </div>
-
-        <div className="p-4 space-y-1">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Average Workload</span>
-            <span className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-              <TrendingUp className="w-3.5 h-3.5" />
-            </span>
-          </div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
-            {avgLeadsPerCounselor.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-muted-foreground">Leads per active counselor</p>
-        </div>
-      </div>
+      {activeTab === "floor" ? (
+        <TeamFloorPanel users={users} currentUser={currentUser} />
+      ) : activeTab === "sync" ? (
+        <CallSyncPanel
+          users={users}
+          isAdmin={currentUser?.role === "admin"}
+          canManageTeam={canManageTeam}
+          onRefreshLeads={onUserAdded}
+        />
+      ) : (
+        <>
 
       {/* Add Counselor Form Drawer / Card */}
       {showAddForm && (
@@ -518,11 +555,8 @@ export function TeamWorkspace({
         </form>
       )}
 
-      {/* Live Team Floor & Daily Standup */}
-      <TeamFloorPanel users={users} currentUser={currentUser} />
-
       {/* Directory Controls Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
@@ -590,7 +624,7 @@ export function TeamWorkspace({
 
       {/* Counselor Roster */}
       {filteredUsers.length === 0 ? (
-        <div className="bg-card border border-dashed border-border/80 rounded-2xl p-10 text-center space-y-1.5">
+        <div className="bg-card border border-dashed border-border/80 rounded-xl p-6 text-center space-y-1">
           <Users className="w-7 h-7 text-muted-foreground/50 mx-auto" />
           <div className="text-sm font-semibold text-foreground">No counselors match your filter</div>
           <p className="text-xs text-muted-foreground">Try clearing the search query or switching status filter.</p>
@@ -735,53 +769,51 @@ export function TeamWorkspace({
                             <ArrowRight className="w-3 h-3" />
                           </Button>
                           {canManageTeam && !isPrimaryAdmin && (
-                            <>
-                              <Button
-                                size="sm"
-                                variant="outline"
+                            <div className="inline-flex items-center rounded-lg border border-border/80 divide-x divide-border/80 bg-background overflow-hidden">
+                              <button
+                                type="button"
                                 onClick={() => setTargetUserToManage(user)}
-                                className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-                                title="Manage role, team lead & permissions"
+                                className="h-7 px-2 text-[11px] font-medium text-foreground hover:bg-muted inline-flex items-center gap-1 cursor-pointer"
+                                title="Edit user details, permissions & sessions"
                               >
-                                <UserCog className="w-3 h-3" />
-                                <span>Manage</span>
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
+                                <UserCog className="w-3 h-3 text-indigo-500" />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setTargetUserToResetPassword(user);
                                   setNewPasswordInput("");
                                   setPasswordCopied(false);
                                 }}
-                                className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+                                className="h-7 px-2 text-[11px] text-foreground hover:bg-muted inline-flex items-center cursor-pointer"
                                 title="Reset login password"
                               >
-                                <KeyRound className="w-3 h-3" />
-                              </Button>
+                                <KeyRound className="w-3 h-3 text-amber-500" />
+                              </button>
                               {isDeactivated ? (
-                                <Button
-                                  size="sm"
+                                <button
+                                  type="button"
                                   onClick={() => handleToggleStatus(user.id, "active")}
                                   disabled={isActionLoading}
-                                  className="h-7 px-2 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold cursor-pointer"
+                                  className="h-7 px-2 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Reactivate counselor"
                                 >
                                   <UserCheck className="w-3 h-3" />
                                   <span>{isActionLoading ? "..." : "Reactivate"}</span>
-                                </Button>
+                                </button>
                               ) : (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
+                                <button
+                                  type="button"
                                   onClick={() => setTargetUserToDeactivate(user)}
                                   disabled={isActionLoading}
-                                  className="h-7 px-2 text-[11px] gap-1 border-destructive/30 text-destructive hover:bg-destructive/10 cursor-pointer"
+                                  className="h-7 px-2 text-[11px] text-destructive hover:bg-destructive/10 inline-flex items-center cursor-pointer disabled:opacity-50"
                                   title="Deactivate counselor"
                                 >
                                   <UserX className="w-3 h-3" />
-                                </Button>
+                                </button>
                               )}
-                            </>
+                            </div>
                           )}
                         </div>
                       </td>
@@ -952,64 +984,61 @@ export function TeamWorkspace({
 
                 {/* Password, Manage & Status Actions */}
                 {canManageTeam && (
-                  <div className="flex flex-wrap items-center justify-end gap-1.5 ml-auto">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setTargetUserToManage(user)}
-                      className="h-7 px-2 text-[11px] gap-1 border-border/80 text-foreground hover:bg-muted cursor-pointer"
-                      title="Edit user details, permissions & sessions"
-                    >
-                      <UserCog className="w-3 h-3 text-indigo-500" />
-                      <span>Manage</span>
-                    </Button>
-
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setTargetUserToResetPassword(user);
-                        setNewPasswordInput("");
-                        setPasswordCopied(false);
-                        setShowNewPassword(false);
-                      }}
-                      className="h-7 px-2 text-[11px] gap-1 border-border/80 text-foreground hover:bg-muted cursor-pointer"
-                      title="Set or reset password"
-                    >
-                      <KeyRound className="w-3 h-3 text-amber-500" />
-                      <span>Password</span>
-                    </Button>
-
-                    {isCurrentUser ? (
-                      <span className="text-[10px] text-muted-foreground italic px-1.5">
-                        You
-                      </span>
-                    ) : isPrimaryAdmin ? (
-                      <span className="text-[10px] text-muted-foreground italic px-1.5">
-                        Protected
-                      </span>
-                    ) : isDeactivated ? (
-                      <Button
-                        size="sm"
-                        onClick={() => handleToggleStatus(user.id, "active")}
-                        disabled={isActionLoading}
-                        className="h-7 px-2 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-2xs cursor-pointer"
-                      >
-                        <UserCheck className="w-3 h-3" />
-                        <span>{isActionLoading ? "Reactivating..." : "Reactivate"}</span>
-                      </Button>
-                    ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setTargetUserToDeactivate(user)}
-                        disabled={isActionLoading}
-                        className="h-7 px-2 text-[11px] gap-1 border-destructive/30 text-destructive hover:bg-destructive/10 hover:border-destructive/60 cursor-pointer"
-                      >
-                        <UserX className="w-3 h-3" />
-                        <span>Deactivate</span>
-                      </Button>
+                  <div className="flex items-center justify-end gap-1.5 ml-auto">
+                    {isCurrentUser && (
+                      <span className="text-[10px] text-muted-foreground italic px-1">You</span>
                     )}
+                    {isPrimaryAdmin && !isCurrentUser && (
+                      <span className="text-[10px] text-muted-foreground italic px-1">Protected</span>
+                    )}
+                    <div className="inline-flex items-center rounded-lg border border-border/80 divide-x divide-border/80 bg-background overflow-hidden">
+                      <button
+                        type="button"
+                        onClick={() => setTargetUserToManage(user)}
+                        className="h-7 px-2 text-[11px] font-medium text-foreground hover:bg-muted inline-flex items-center gap-1 cursor-pointer"
+                        title="Edit user details, permissions & sessions"
+                      >
+                        <UserCog className="w-3 h-3 text-indigo-500" />
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTargetUserToResetPassword(user);
+                          setNewPasswordInput("");
+                          setPasswordCopied(false);
+                          setShowNewPassword(false);
+                        }}
+                        className="h-7 px-2 text-[11px] text-foreground hover:bg-muted inline-flex items-center cursor-pointer"
+                        title="Set or reset password"
+                      >
+                        <KeyRound className="w-3 h-3 text-amber-500" />
+                      </button>
+                      {!isCurrentUser && !isPrimaryAdmin && (
+                        isDeactivated ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(user.id, "active")}
+                            disabled={isActionLoading}
+                            className="h-7 px-2 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            title="Reactivate counselor"
+                          >
+                            <UserCheck className="w-3 h-3" />
+                            <span>{isActionLoading ? "..." : "Reactivate"}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setTargetUserToDeactivate(user)}
+                            disabled={isActionLoading}
+                            className="h-7 px-2 text-[11px] text-destructive hover:bg-destructive/10 inline-flex items-center cursor-pointer disabled:opacity-50"
+                            title="Deactivate counselor"
+                          >
+                            <UserX className="w-3 h-3" />
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -1017,6 +1046,8 @@ export function TeamWorkspace({
           );
         })}
         </div>
+      )}
+        </>
       )}
 
       {/* Confirmation Modal for Immediate Session Revocation & Deactivation */}

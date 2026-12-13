@@ -181,11 +181,11 @@ export function SpeedDialerWorkspace({
 
   if (!leads || leads.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-12 bg-card rounded-2xl border border-border/80 text-center min-h-[400px]">
-        <div className="w-12 h-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground mb-3">
-          <PhoneCall className="w-6 h-6" />
+      <div className="flex flex-col items-center justify-center p-6 bg-card rounded-2xl border border-border/80 text-center min-h-[220px]">
+        <div className="w-10 h-10 rounded-xl bg-muted/60 flex items-center justify-center text-muted-foreground mb-2">
+          <PhoneCall className="w-5 h-5" />
         </div>
-        <h3 className="text-base font-bold text-foreground">No students in this dialer queue</h3>
+        <h3 className="text-sm font-bold text-foreground">No students in this dialer queue</h3>
         <p className="text-xs text-muted-foreground max-w-sm mt-1">
           Select another queue or clear your search/filters to populate the dialer with candidates.
         </p>
@@ -460,25 +460,19 @@ export function SpeedDialerWorkspace({
         </div>
 
         {/* Consultation Desk Body */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-3">
-          {/* School / Institution Banner */}
-          {currentLead.raw_attributes?.school && (
-            <div className="p-2 rounded-lg border border-border/60 bg-muted/20 text-xs flex items-center gap-2">
-              <School className="w-3.5 h-3.5 text-primary shrink-0" />
-              <div className="min-w-0">
-                <span className="text-[10px] text-muted-foreground uppercase font-bold block">School / Institution</span>
-                <span className="font-semibold text-foreground break-words text-xs">{String(currentLead.raw_attributes.school)}</span>
-              </div>
-            </div>
-          )}
-
-          {/* 4-Card Mini Briefing Strip */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+          {/* 4-Card Mini Briefing Strip (with School folded into Stream/Location) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
             <div className="p-2 rounded-lg border border-border/60 bg-muted/20 space-y-0.5">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">Stream & Program</span>
-              <p className="font-semibold text-foreground truncate text-xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase">Stream &amp; School</span>
+              <p className="font-semibold text-foreground truncate text-xs" title={currentLead.raw_attributes?.school ? String(currentLead.raw_attributes.school) : undefined}>
                 {String(currentLead.raw_attributes?.stream || "Unspecified")}
               </p>
+              {currentLead.raw_attributes?.school && (
+                <p className="text-[10px] text-muted-foreground truncate" title={String(currentLead.raw_attributes.school)}>
+                  {String(currentLead.raw_attributes.school)}
+                </p>
+              )}
             </div>
             <div className="p-2 rounded-lg border border-border/60 bg-muted/20 space-y-0.5">
               <span className="text-[10px] font-bold text-muted-foreground uppercase">City / Location</span>
@@ -506,7 +500,7 @@ export function SpeedDialerWorkspace({
 
           {/* Pinned Latest Remark Banner */}
           {latestRemark ? (
-            <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs space-y-1">
+            <div className="px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs space-y-0.5">
               <div className="flex items-center justify-between text-amber-700 dark:text-amber-400 font-bold text-[11px]">
                 <span className="flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5" />
@@ -516,24 +510,27 @@ export function SpeedDialerWorkspace({
                   {new Date(latestRemark.created_at).toLocaleDateString([], { month: "short", day: "numeric" })}
                 </span>
               </div>
-              <p className="text-foreground leading-relaxed font-medium text-xs">
+              <p className="text-foreground leading-snug font-medium text-xs">
                 {latestRemark.description}
               </p>
             </div>
           ) : (
-            <div className="p-2 rounded-lg bg-muted/30 border border-border/50 text-[11px] text-muted-foreground text-center">
-              No previous notes logged. Be the first counselor to log consultation notes below.
+            <div className="p-1.5 rounded-lg bg-muted/30 border border-border/50 text-[11px] text-muted-foreground text-center">
+              No previous notes logged yet.
             </div>
           )}
 
           {/* 2-ZONE CALL OUTCOME & DISPOSITION CONTROLLER */}
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {/* ZONE 1: UNREACHABLE / MISSED CALL (1-CLICK RETRY LOGGING) */}
-            <div className="p-2.5 sm:p-3 rounded-xl bg-orange-500/[0.04] border border-orange-500/25 space-y-1.5">
+            <div className="p-2.5 rounded-xl bg-orange-500/[0.04] border border-orange-500/25 space-y-1.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-orange-700 dark:text-orange-400 uppercase tracking-wider">
+                <div
+                  className="flex items-center gap-1.5 text-xs font-bold text-orange-700 dark:text-orange-400 uppercase tracking-wider"
+                  title="Clicking logs an outreach attempt, applies a 3h cooldown, and keeps the lead in the retry queue"
+                >
                   <PhoneOff className="w-3.5 h-3.5 text-orange-600" />
-                  <span>Unreachable (Logs Attempt & Sets Cooldown)</span>
+                  <span>Unreachable (1-Click Attempt + 3h Cooldown)</span>
                 </div>
                 <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-medium cursor-pointer select-none">
                   <input
@@ -545,11 +542,8 @@ export function SpeedDialerWorkspace({
                   <span>Auto-next lead</span>
                 </label>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Clicking any button logs an outreach attempt, applies a 3h cooldown, and keeps the lead in the retry queue without prematurely marking as &ldquo;Contacted&rdquo;.
-              </p>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-0.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {(dispositions.filter((d) => d.category === "unreachable" || ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code)).length > 0
                   ? dispositions.filter((d) => d.category === "unreachable" || ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code))
                   : [
@@ -695,35 +689,45 @@ export function SpeedDialerWorkspace({
                 );
               })()}
 
-              {/* Save Connected Outcome CTA */}
-              {selectedConnectedDispId && (
-                <Button
-                  size="sm"
-                  disabled={savingOutcome}
-                  onClick={() => {
-                    const targetId = selectedConnectedDispId;
-                    setSavingOutcome(true);
-                    onQuickDispositionChange(currentLead.id, targetId, {
-                      call_outcome: "answered",
-                      callback_at: callbackDate || undefined,
-                      sub_disposition_id: selectedSubDispId || undefined,
-                      notes: remarkText.trim() || undefined,
-                    });
-                    setSelectedConnectedDispId("");
-                    setSelectedSubDispId("");
-                    setCallbackDate("");
-                    setRemarkText("");
-                    setSavingOutcome(false);
-                    if (autoAdvance && hasNextLead) {
-                      setTimeout(() => onNextLead(), 250);
-                    }
-                  }}
-                  className="w-full h-9 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-xs gap-1.5"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Save Call Outcome & Advance</span>
-                </Button>
-              )}
+              {/* Consultation Notes adjacent to Connected Outcomes */}
+              <div className="pt-2 border-t border-border/60 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold text-foreground uppercase tracking-wider">
+                    Consultation Notes
+                  </label>
+                  <span className="text-[10px] text-muted-foreground">Included when saving outcome</span>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {PRESET_NOTE_CHIPS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => handleAddRemark(chip)}
+                      className="text-[11px] px-2 py-0.5 rounded-md bg-muted/60 hover:bg-primary/10 hover:text-primary border border-border/60 transition-colors cursor-pointer text-muted-foreground font-medium"
+                    >
+                      + {chip}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative">
+                  <Textarea
+                    placeholder="Type specific discussion notes, scholarship questions, or objections..."
+                    value={remarkText}
+                    onChange={(e) => setRemarkText(e.target.value)}
+                    rows={2}
+                    className="text-xs rounded-lg bg-background border-border/80 resize-none pr-16"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!remarkText.trim() || savingRemark}
+                    onClick={() => handleAddRemark()}
+                    className="absolute right-2 bottom-2 h-6 px-2 text-[11px] rounded-md bg-primary text-primary-foreground font-semibold cursor-pointer"
+                  >
+                    <Send className="w-3 h-3 mr-1" /> Note
+                  </Button>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -738,45 +742,6 @@ export function SpeedDialerWorkspace({
               if (parsed.clean_notes) setRemarkText(parsed.clean_notes);
             }}
           />
-
-          {/* Quick Note Composer & Preset Chips */}
-          <div className="space-y-2 pt-1 border-t border-border/60">
-            <label className="text-xs font-bold text-foreground uppercase tracking-wider">
-              Consultation Notes
-            </label>
-
-            {/* Preset chips */}
-            <div className="flex flex-wrap gap-1.5">
-              {PRESET_NOTE_CHIPS.map((chip) => (
-                <button
-                  key={chip}
-                  onClick={() => handleAddRemark(chip)}
-                  className="text-[11px] px-2.5 py-1 rounded-lg bg-muted/60 hover:bg-primary/10 hover:text-primary border border-border/60 transition-colors cursor-pointer text-muted-foreground font-medium"
-                >
-                  + {chip}
-                </button>
-              ))}
-            </div>
-
-            {/* Custom note textarea */}
-            <div className="relative">
-              <Textarea
-                placeholder="Type specific discussion notes, scholarship questions, or objections..."
-                value={remarkText}
-                onChange={(e) => setRemarkText(e.target.value)}
-                rows={2}
-                className="text-xs rounded-xl bg-background border-border/80 resize-none pr-12"
-              />
-              <Button
-                size="sm"
-                disabled={!remarkText.trim() || savingRemark}
-                onClick={() => handleAddRemark()}
-                className="absolute right-2 bottom-2 h-7 px-2.5 text-xs rounded-lg bg-primary text-primary-foreground font-semibold cursor-pointer"
-              >
-                <Send className="w-3 h-3 mr-1" /> Save
-              </Button>
-            </div>
-          </div>
 
           {/* Compact Activity History Stream */}
           <div className="space-y-2 pt-1 border-t border-border/60">
@@ -805,6 +770,38 @@ export function SpeedDialerWorkspace({
             </div>
           </div>
         </div>
+
+        {/* Sticky Bottom Save Call Outcome & Advance Bar */}
+        {selectedConnectedDispId && (
+          <div className="p-2.5 bg-card/95 backdrop-blur-sm border-t border-emerald-500/30 shrink-0">
+            <Button
+              size="sm"
+              disabled={savingOutcome}
+              onClick={() => {
+                const targetId = selectedConnectedDispId;
+                setSavingOutcome(true);
+                onQuickDispositionChange(currentLead.id, targetId, {
+                  call_outcome: "answered",
+                  callback_at: callbackDate || undefined,
+                  sub_disposition_id: selectedSubDispId || undefined,
+                  notes: remarkText.trim() || undefined,
+                });
+                setSelectedConnectedDispId("");
+                setSelectedSubDispId("");
+                setCallbackDate("");
+                setRemarkText("");
+                setSavingOutcome(false);
+                if (autoAdvance && hasNextLead) {
+                  setTimeout(() => onNextLead(), 250);
+                }
+              }}
+              className="w-full h-9 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-xs gap-1.5"
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Save Call Outcome &amp; Advance</span>
+            </Button>
+          </div>
+        )}
 
         {/* Mobile Fixed Bottom Calling & Stepper Toolbar */}
         <div className="lg:hidden p-2.5 bg-card border-t border-border/80 flex items-center justify-between gap-2 shrink-0">

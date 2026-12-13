@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { Disposition, Campaign } from "@/types/crm";
+import { Disposition, Campaign, DispositionCategory } from "@/types/crm";
+import { getFunnelColorClasses, getFunnelIcon } from "@/lib/utils/funnelTheme";
 import {
   Dialog,
   DialogContent,
@@ -31,6 +32,8 @@ export interface PlaybookOutcomeModalProps {
   onClose: () => void;
   disposition: Disposition | null;
   campaigns: Campaign[];
+  categories?: DispositionCategory[];
+  defaultCategory?: string;
   onSaved: () => void;
 }
 
@@ -176,12 +179,41 @@ export function PlaybookOutcomeModal({
   onClose,
   disposition,
   campaigns,
+  categories,
+  defaultCategory,
   onSaved,
 }: PlaybookOutcomeModalProps) {
+  const [fetchedCategories, setFetchedCategories] = useState<DispositionCategory[]>([]);
+  const activeCategories = useMemo<DispositionCategory[]>(() => {
+    if (categories && categories.length > 0) return categories;
+    if (fetchedCategories.length > 0) return fetchedCategories;
+    return TRAYS.map((t, i) => ({
+      id: t.id,
+      label: t.label,
+      subtitle: t.subtitle,
+      behavior: t.id,
+      color: t.color,
+      icon: t.id === "positive" ? "flame" : t.id === "neutral" ? "clock" : t.id === "unreachable" ? "phone" : "x-circle",
+      display_order: i + 1,
+      is_funnel_stage: t.id === "negative" ? 0 : 1,
+    }));
+  }, [categories, fetchedCategories]);
+
+  useEffect(() => {
+    if (isOpen && (!categories || categories.length === 0)) {
+      fetch("/api/dispositions/categories")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.categories) setFetchedCategories(d.categories);
+        })
+        .catch(() => {});
+    }
+  }, [isOpen, categories]);
+
   // Form State
   const [name, setName] = useState("");
   const [selectedEmoji, setSelectedEmoji] = useState("🔥");
-  const [tray, setTray] = useState<"positive" | "neutral" | "unreachable" | "negative">("positive");
+  const [tray, setTray] = useState<string>(defaultCategory || "positive");
   const [intentId, setIntentId] = useState<string>("hot");
   const [requiresCallback, setRequiresCallback] = useState(true);
   const [cooldownHours, setCooldownHours] = useState<number>(0);
@@ -244,7 +276,7 @@ export function PlaybookOutcomeModal({
     } else {
       setName("");
       setSelectedEmoji("🔥");
-      setTray("positive");
+      setTray(defaultCategory || activeCategories[0]?.id || "positive");
       setIntentId("hot");
       setRequiresCallback(true);
       setCooldownHours(0);
@@ -258,20 +290,22 @@ export function PlaybookOutcomeModal({
     return INTENT_LEVELS.find((i) => i.id === intentId) || INTENT_LEVELS[1];
   }, [intentId]);
 
-  const handleSelectTray = (newTray: "positive" | "neutral" | "unreachable" | "negative") => {
+  const handleSelectTray = (newTray: string) => {
     setTray(newTray);
+    const cat = activeCategories.find((c) => c.id === newTray);
+    const behavior = cat?.behavior || newTray;
     // Smart defaults so user rarely has to touch secondary controls
-    if (newTray === "positive") {
+    if (behavior === "positive") {
       setIntentId(intentId === "enrolled" ? "enrolled" : "hot");
       setRequiresCallback(true);
-    } else if (newTray === "neutral") {
+    } else if (behavior === "neutral") {
       setIntentId("warm");
       setRequiresCallback(true);
-    } else if (newTray === "unreachable") {
+    } else if (behavior === "unreachable") {
       setIntentId("cold");
       setRequiresCallback(true);
       if (cooldownHours === 0) setCooldownHours(4);
-    } else if (newTray === "negative") {
+    } else if (behavior === "negative") {
       setIntentId("closed");
       setRequiresCallback(false);
     }
@@ -502,17 +536,18 @@ export function PlaybookOutcomeModal({
               <span className="text-[11px] text-muted-foreground">Select one</span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {TRAYS.map((t) => {
+              {activeCategories.map((t) => {
                 const isSelected = tray === t.id;
-                const Icon = t.icon;
+                const Icon = getFunnelIcon(t.icon);
+                const styles = getFunnelColorClasses(t.color);
                 return (
                   <button
                     key={t.id}
                     type="button"
                     onClick={() => handleSelectTray(t.id)}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[74px] ${
+                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[70px] ${
                       isSelected
-                        ? t.activeClass
+                        ? styles.activeCard
                         : "bg-card border-border/70 hover:bg-muted/40 text-muted-foreground"
                     }`}
                   >
@@ -521,8 +556,8 @@ export function PlaybookOutcomeModal({
                       {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                     </div>
                     <div>
-                      <div className="text-xs font-bold text-foreground leading-tight">{t.label}</div>
-                      <div className="text-[10px] text-muted-foreground truncate">{t.subtitle}</div>
+                      <div className="text-xs font-bold text-foreground leading-tight truncate">{t.label}</div>
+                      <div className="text-[10px] text-muted-foreground truncate">{t.subtitle || t.behavior}</div>
                     </div>
                   </button>
                 );

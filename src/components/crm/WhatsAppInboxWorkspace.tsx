@@ -76,6 +76,7 @@ export function WhatsAppInboxWorkspace({
   const isAdmin = currentUser?.role === "admin";
   const canManageTemplates = ["admin", "team_lead"].includes(currentUser?.role || "");
   const [activeTab, setActiveTab] = useState<"inbox" | "templates" | "setup">("inbox");
+  const [mobilePane, setMobilePane] = useState<"list" | "chat">("list");
 
   // Inbox state
   const [conversations, setConversations] = useState<WhatsAppConversation[]>([]);
@@ -650,43 +651,34 @@ export function WhatsAppInboxWorkspace({
       <div
         className={
           activeTab === "inbox"
-            ? "flex flex-col sm:flex-row sm:items-center justify-between gap-2 px-4 py-2.5 border-b border-border/70 bg-card shrink-0"
-            : "flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            ? "flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-border/70 bg-card shrink-0"
+            : "flex flex-wrap items-center justify-between gap-3"
         }
       >
-        <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl bg-emerald-600/15 text-emerald-600 flex items-center justify-center">
-            <MessageSquare className="w-5 h-5" />
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-lg bg-emerald-600/15 text-emerald-600 flex items-center justify-center shrink-0">
+            <MessageSquare className="w-4 h-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-foreground">
-                {settings.provider === "evolution"
-                  ? "WhatsApp Inbox (Evolution API)"
-                  : "WhatsApp Business API (Direct Meta)"}
-              </h2>
-              <Badge
-                variant="outline"
-                className={`text-[10px] font-semibold ${
-                  settings.is_connected
-                    ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
-                    : "bg-amber-500/10 text-amber-600 border-amber-500/30"
-                }`}
-              >
-                {settings.is_connected
-                  ? settings.provider === "evolution"
-                    ? "● Evolution Connected"
-                    : "● Meta WABA Connected"
-                  : "Setup Required"}
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {canManageTemplates
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="text-sm sm:text-base font-bold text-foreground">
+              {settings.provider === "evolution"
+                ? "WhatsApp Inbox (Evolution API)"
+                : "WhatsApp Business API"}
+            </h2>
+            <Badge
+              variant="outline"
+              className={`text-[10px] font-semibold ${
+                settings.is_connected
+                  ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
+                  : "bg-amber-500/10 text-amber-600 border-amber-500/30"
+              }`}
+            >
+              {settings.is_connected
                 ? settings.provider === "evolution"
-                  ? "Two-way WhatsApp inbox via self-hosted Evolution API with custom templates & QR pairing."
-                  : "Official WhatsApp Business Cloud API connected directly to Meta — zero third-party middleman."
-                : "View full WhatsApp chat history and reply directly to your assigned leads."}
-            </p>
+                  ? "● Evolution Connected"
+                  : "● Meta WABA Connected"
+                : "Setup Required"}
+            </Badge>
           </div>
         </div>
 
@@ -701,28 +693,7 @@ export function WhatsAppInboxWorkspace({
               className="h-8 text-xs gap-1.5 cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncingHistory ? "animate-spin" : ""}`} />
-              <span>{syncingHistory ? "Syncing..." : "Sync WhatsApp History"}</span>
-            </Button>
-          )}
-          {isAdmin && (
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={async () => {
-                if (!await appConfirm("Clear all cached WhatsApp chats & messages from local CRM cache? You can re-sync from Evolution API right after.")) return;
-                const res = await fetch("/api/whatsapp/conversations", { method: "DELETE" });
-                if (res.ok) {
-                  setConversations([]);
-                  setSelectedConvId(null);
-                  setActiveConv(null);
-                  setMessages([]);
-                  onShowToast?.("Cleared stale WhatsApp cache. Click Sync WhatsApp History to pull fresh chats.", "success");
-                }
-              }}
-              className="h-8 text-xs text-rose-600 border-rose-500/30 hover:bg-rose-500/10 cursor-pointer"
-            >
-              Purge Stale Chats
+              <span>{syncingHistory ? "Syncing..." : "Sync History"}</span>
             </Button>
           )}
 
@@ -767,9 +738,40 @@ export function WhatsAppInboxWorkspace({
 
       {/* TAB 1: 2-PANE INBOX */}
       {activeTab === "inbox" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 bg-card overflow-hidden flex-1 min-h-0">
-          {/* Left Pane: Conversation List */}
-          <div className="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border/70 flex flex-col min-h-0">
+        <>
+          {/* Mobile List | Chat Toggle (< lg) */}
+          <div className="flex lg:hidden items-center p-1.5 border-b border-border/70 bg-muted/30 gap-1 text-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobilePane("list")}
+              className={`flex-1 py-1.5 px-3 rounded-lg font-semibold transition-colors cursor-pointer ${
+                mobilePane === "list"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              Chats ({conversations.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobilePane("chat")}
+              className={`flex-1 py-1.5 px-3 rounded-lg font-semibold transition-colors truncate cursor-pointer ${
+                mobilePane === "chat"
+                  ? "bg-card text-emerald-600 shadow-2xs"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {activeConv ? `Chat: ${activeConv.contact_name || activeConv.lead_name || activeConv.phone_number}` : "Active Chat"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 bg-card overflow-hidden flex-1 min-h-0">
+            {/* Left Pane: Conversation List */}
+            <div
+              className={`lg:col-span-4 border-b lg:border-b-0 lg:border-r border-border/70 flex-col min-h-0 ${
+                mobilePane === "chat" ? "hidden lg:flex" : "flex"
+              }`}
+            >
             <div className="p-3 border-b border-border/60 space-y-2.5">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
@@ -828,7 +830,10 @@ export function WhatsAppInboxWorkspace({
                     <button
                       key={c.id}
                       type="button"
-                      onClick={() => setSelectedConvId(c.id)}
+                      onClick={() => {
+                        setSelectedConvId(c.id);
+                        setMobilePane("chat");
+                      }}
                       className={`w-full text-left px-3.5 py-3 transition-colors cursor-pointer flex items-start gap-2.5 border-l-2 ${
                         selected
                           ? "bg-emerald-500/10 border-l-emerald-600"
@@ -895,7 +900,11 @@ export function WhatsAppInboxWorkspace({
           </div>
 
           {/* Right Pane: Thread & Rich Composer */}
-          <div className="lg:col-span-8 flex flex-col min-h-0 bg-[#efeae2]/45 dark:bg-zinc-950/60">
+          <div
+            className={`lg:col-span-8 flex-col min-h-0 bg-[#efeae2]/45 dark:bg-zinc-950/60 ${
+              mobilePane === "list" ? "hidden lg:flex" : "flex"
+            }`}
+          >
             {!activeConv ? (
               <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-xs text-muted-foreground space-y-2">
                 <MessageSquare className="w-10 h-10 opacity-25" />
@@ -1401,6 +1410,7 @@ export function WhatsAppInboxWorkspace({
             )}
           </div>
         </div>
+        </>
       )}
 
       {/* TAB 2: WHATSAPP TEMPLATE STUDIO */}
@@ -1413,27 +1423,48 @@ export function WhatsAppInboxWorkspace({
 
       {/* TAB 3: WHATSAPP PROVIDER & AI SETUP (ADMIN ONLY) */}
       {activeTab === "setup" && isAdmin && (
-        <div className="space-y-5 max-w-2xl">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <form
           onSubmit={handleSaveSettings}
-          className="bg-card border border-border/80 rounded-2xl p-5 space-y-4 shadow-2xs"
+          className="bg-card border border-border/80 rounded-2xl p-4 space-y-3.5 shadow-2xs"
         >
-          <div className="flex items-center justify-between border-b border-border/60 pb-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
               <KeyRound className="w-4 h-4 text-emerald-600" />
               <span className="text-sm font-bold text-foreground">WhatsApp Connection (Zero Middleman)</span>
             </div>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={testingConn}
-              onClick={handleTestConnection}
-              className="h-8 text-xs gap-1.5 cursor-pointer"
-            >
-              {testingConn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5 text-emerald-600" />}
-              <span>Test Connection</span>
-            </Button>
+            <div className="flex items-center gap-1.5">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={async () => {
+                  if (!await appConfirm("Clear all cached WhatsApp chats & messages from local CRM cache? You can re-sync from Evolution API right after.")) return;
+                  const res = await fetch("/api/whatsapp/conversations", { method: "DELETE" });
+                  if (res.ok) {
+                    setConversations([]);
+                    setSelectedConvId(null);
+                    setActiveConv(null);
+                    setMessages([]);
+                    onShowToast?.("Cleared stale WhatsApp cache. Click Sync History to pull fresh chats.", "success");
+                  }
+                }}
+                className="h-8 text-xs text-rose-600 border-rose-500/30 hover:bg-rose-500/10 cursor-pointer"
+              >
+                Purge Stale Chats
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={testingConn}
+                onClick={handleTestConnection}
+                className="h-8 text-xs gap-1.5 cursor-pointer"
+              >
+                {testingConn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5 text-emerald-600" />}
+                <span>Test Connection</span>
+              </Button>
+            </div>
           </div>
 
           {/* 2-Option Provider Switcher */}

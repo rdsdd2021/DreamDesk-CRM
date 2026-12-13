@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import Papa from "papaparse";
 import { uploadCsvInChunks } from "@/lib/utils/chunkedUpload";
 import { Campaign, SchemaMeta } from "@/types/crm";
+import { appToast } from "@/components/ui/FeedbackProvider";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -12,19 +13,19 @@ import {
   FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   Target,
   ShieldCheck,
   ArrowRight,
-  ArrowLeft,
   Download,
   Trash2,
   RefreshCw,
   SlidersHorizontal,
   Table as TableIcon,
   Check,
-  HelpCircle,
+  ChevronDown,
+  ChevronUp,
   Layers,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -104,8 +105,8 @@ export function ImportWorkspace({
   onImportComplete,
   onNavigateToLeads,
 }: ImportWorkspaceProps) {
-  // Stepper State: 1 = Upload, 2 = Field Mapping & Preview, 3 = Ingestion Result
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
+  // Progressive UI State
+  const [showPreview, setShowPreview] = useState(false);
 
   // File & Data State
   const [file, setFile] = useState<File | null>(null);
@@ -162,7 +163,7 @@ export function ImportWorkspace({
           setCsvHeaders(headers);
           const autoMap = autoDetectFieldMapping(headers);
           setFieldMapping(autoMap);
-          setCurrentStep(2);
+          setImportResult(null);
         } else {
           setError("CSV file contains no data rows.");
         }
@@ -284,14 +285,15 @@ export function ImportWorkspace({
 
       window.dispatchEvent(new CustomEvent("background-job-queued", { detail: data?.job }));
 
+      const queuedCount = data?.estimatedRows ?? parsedData.length;
       setImportResult({
-        importedCount: data?.estimatedRows ?? parsedData.length,
+        importedCount: queuedCount,
         skippedDuplicates: 0,
         newHeadersFound: [],
       });
 
+      appToast.success(`Queued ${queuedCount.toLocaleString()} leads for background ingestion.`);
       onImportComplete(0, []);
-      setCurrentStep(3);
     } catch (err: any) {
       setError(err.message || "Failed to import leads");
     } finally {
@@ -323,172 +325,250 @@ export function ImportWorkspace({
     setFieldMapping({});
     setImportResult(null);
     setError(null);
-    setCurrentStep(1);
+    setShowPreview(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   return (
-    <div className="space-y-3 max-w-6xl mx-auto pb-8">
-      {/* Workspace Header */}
-      <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+    <div className="space-y-3 max-w-6xl mx-auto pb-16">
+      {/* Compact Workspace Header */}
+      <div className="bg-card border border-border/80 rounded-xl px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <div className="flex items-center gap-1.5 text-primary font-semibold text-[11px] tracking-wider uppercase mb-0.5">
+          <div className="flex items-center gap-1.5 text-primary font-semibold text-[11px] tracking-wider uppercase">
             <Upload className="w-3.5 h-3.5" />
-            <span>Enterprise Data Ingestion & Field Mapping Center</span>
+            <span>Batch CSV Lead Ingestion</span>
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
-            Batch CSV Lead Ingestion
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
-            Upload student spreadsheets with intelligent column auto-matching,
-            phone deduplication, and dynamic schema auto-registration.
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Upload spreadsheets with auto-matched columns, phone deduplication, and dynamic schema registration.
           </p>
         </div>
 
-        {/* Stepper Indicator */}
-        <div className="flex items-center gap-1.5 self-start md:self-auto bg-muted/40 p-1 rounded-lg border border-border/60 text-xs">
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors ${
-              currentStep === 1 ? "bg-primary text-primary-foreground font-semibold shadow-2xs" : "text-muted-foreground"
-            }`}
-          >
-            <span>1</span>
-            <span className="hidden sm:inline">Upload</span>
-          </div>
-          <div className="w-2.5 h-0.5 bg-border" />
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors ${
-              currentStep === 2 ? "bg-primary text-primary-foreground font-semibold shadow-2xs" : "text-muted-foreground"
-            }`}
-          >
-            <span>2</span>
-            <span className="hidden sm:inline">Field Mapping</span>
-          </div>
-          <div className="w-2.5 h-0.5 bg-border" />
-          <div
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md font-medium transition-colors ${
-              currentStep === 3 ? "bg-emerald-600 text-white font-semibold shadow-2xs" : "text-muted-foreground"
-            }`}
-          >
-            <span>3</span>
-            <span className="hidden sm:inline">Results</span>
-          </div>
-        </div>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={downloadSampleTemplate}
+          className="h-8 text-xs gap-1.5 self-start sm:self-auto shrink-0 cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5" />
+          <span>Sample CSV</span>
+        </Button>
       </div>
 
       {error && (
-        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive flex items-center gap-2.5 text-xs animate-in fade-in duration-150">
+        <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive flex items-center gap-2 text-xs animate-in fade-in duration-150">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span className="font-semibold">{error}</span>
         </div>
       )}
 
-      {/* STEP 1: UPLOAD CSV FILE */}
-      {currentStep === 1 && (
-        <div className="space-y-3">
-          <div
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={handleDragOver}
-            onDragEnter={handleDragEnter}
-            onDragLeave={handleDragLeave}
-            onDrop={handleDrop}
-            className={cn(
-              "border-2 border-dashed rounded-xl p-8 text-center cursor-pointer transition-all bg-card group shadow-2xs",
-              isDragging
-                ? "border-primary bg-primary/10 ring-2 ring-primary/20 scale-[1.005]"
-                : "border-border/80 hover:border-primary/60 hover:bg-muted/30"
-            )}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv"
-              onChange={handleFileChange}
-              className="hidden"
-            />
+      {/* Inline Ingestion Status Banner (replaces Step 3 summary screen) */}
+      {importResult && (
+        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-in fade-in duration-150">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="font-bold text-foreground">
+                Ingestion Queued — {importResult.importedCount.toLocaleString()} rows streaming to CRM
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Leads are being processed in the background and will appear in Leads Workspace shortly.
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleReset}
+              className="h-7 text-xs gap-1 cursor-pointer"
+            >
+              <Upload className="w-3 h-3" />
+              <span>Import Another</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={onNavigateToLeads}
+              className="h-7 px-3 text-xs font-semibold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+            >
+              <span>Go to Leads</span>
+              <ArrowRight className="w-3 h-3" />
+            </Button>
+            <button
+              type="button"
+              onClick={() => setImportResult(null)}
+              className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+              aria-label="Dismiss status"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Hidden File Input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv"
+        onChange={handleFileChange}
+        className="hidden"
+      />
+
+      {/* File Dropzone OR Active File Summary Bar */}
+      {!file ? (
+        <div
+          onClick={() => fileInputRef.current?.click()}
+          onDragOver={handleDragOver}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          className={cn(
+            "border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all bg-card group shadow-2xs",
+            isDragging
+              ? "border-primary bg-primary/10 ring-2 ring-primary/20 scale-[1.005]"
+              : "border-border/80 hover:border-primary/60 hover:bg-muted/30"
+          )}
+        >
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <div
               className={cn(
-                "w-12 h-12 rounded-xl text-primary flex items-center justify-center mx-auto mb-3 transition-transform",
+                "w-10 h-10 rounded-xl text-primary flex items-center justify-center shrink-0 transition-transform",
                 isDragging
                   ? "bg-primary text-primary-foreground scale-110 shadow-md animate-bounce"
                   : "bg-primary/10 group-hover:scale-105"
               )}
             >
-              <FileSpreadsheet className="w-6 h-6" />
+              <FileSpreadsheet className="w-5 h-5" />
             </div>
-            <h3 className="text-sm font-bold text-foreground">
-              {isDragging ? "Drop your CSV file here to start parsing!" : "Click to select or drag and drop your CSV spreadsheet"}
-            </h3>
-            <p className="text-xs text-muted-foreground mt-0.5 max-w-md mx-auto">
-              {isDragging
-                ? "Release file now to auto-detect columns and start field mapping."
-                : "Supports files with 50,000+ rows. Any custom column names are supported and can be mapped in the next step."}
-            </p>
-            <div className="mt-4 flex items-center justify-center gap-2">
-              <Button size="sm" variant={isDragging ? "default" : "outline"} className="h-8 text-xs gap-1.5 pointer-events-none">
-                <Upload className="w-3.5 h-3.5" />
-                <span>{isDragging ? "Release to Drop" : "Browse Local Computer"}</span>
-              </Button>
+            <div className="text-center sm:text-left">
+              <h3 className="text-xs sm:text-sm font-bold text-foreground">
+                {isDragging ? "Drop your CSV file here to start parsing!" : "Click to select or drag & drop your CSV spreadsheet"}
+              </h3>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Supports 50,000+ rows. Custom columns are auto-detected and mapped below.
+              </p>
             </div>
-          </div>
-
-          <div className="flex items-center justify-between p-4 rounded-xl bg-muted/20 border border-border/60 text-xs text-muted-foreground">
-            <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-primary" />
-              <span>Need a standard format? Download our ready-to-use sample template.</span>
-            </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={downloadSampleTemplate}
-              className="h-7 text-xs gap-1.5 text-primary hover:text-primary"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Download Sample CSV</span>
+            <Button size="sm" variant={isDragging ? "default" : "outline"} className="h-8 text-xs gap-1.5 pointer-events-none sm:ml-2">
+              <Upload className="w-3.5 h-3.5" />
+              <span>{isDragging ? "Release to Drop" : "Browse CSV"}</span>
             </Button>
           </div>
         </div>
-      )}
-
-      {/* STEP 2: FIELD MAPPING ENGINE & LIVE PREVIEW */}
-      {currentStep === 2 && (
-        <div className="space-y-6">
-          {/* File summary banner */}
-          <div className="flex items-center justify-between p-4 rounded-xl bg-card border border-border/80 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
-                <FileSpreadsheet className="w-5 h-5" />
+      ) : (
+        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-card border border-border/80 shadow-2xs gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-foreground flex items-center gap-1.5 flex-wrap">
+                <span className="truncate max-w-[260px]">{file.name}</span>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {parsedData.length.toLocaleString()} Preview Rows
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {csvHeaders.length} Columns
+                </Badge>
               </div>
-              <div>
-                <div className="text-xs font-bold text-foreground flex items-center gap-2">
-                  <span>{file?.name || "Uploaded Spreadsheet"}</span>
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {parsedData.length.toLocaleString()} Rows
-                  </Badge>
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {csvHeaders.length} Columns
-                  </Badge>
-                </div>
-                <div className="text-[11px] text-muted-foreground mt-0.5">
-                  Review and customize how each CSV column maps to student profile fields.
-                </div>
+              <div className="text-[11px] text-muted-foreground">
+                Configure mapping and settings below, then queue ingestion.
               </div>
             </div>
-
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={handleReset}
-              className="h-8 text-xs gap-1.5 text-muted-foreground hover:text-destructive"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Change File</span>
-            </Button>
           </div>
 
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleReset}
+            className="h-7 text-xs gap-1 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+            <span>Change File</span>
+          </Button>
+        </div>
+      )}
+
+      {/* Ingestion Settings & Controls (Always Accessible) */}
+      <div className="bg-card border border-border/80 rounded-xl p-3.5 shadow-2xs space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+          {/* Campaign Attribution */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-foreground flex items-center gap-1">
+              <Target className="w-3 h-3 text-primary" />
+              <span>Campaign Attribution</span>
+            </label>
+            <select
+              value={selectedCampaignId}
+              onChange={(e) => setSelectedCampaignId(e.target.value)}
+              className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="none">Direct / Organic (No Campaign)</option>
+              {campaigns.map((camp) => (
+                <option key={camp.id} value={camp.id}>
+                  {camp.name} ({camp.channel})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Default Status */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-foreground flex items-center gap-1">
+              <Layers className="w-3 h-3 text-primary" />
+              <span>Default Lead Status</span>
+            </label>
+            <select
+              value={defaultStatus}
+              onChange={(e) => setDefaultStatus(e.target.value)}
+              className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="New">New (Uncontacted)</option>
+              <option value="Contacted">Contacted</option>
+              <option value="Interested">Interested / Qualified</option>
+              <option value="Follow-up">Follow-up Scheduled</option>
+            </select>
+          </div>
+
+          {/* Source Name Tag */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-foreground">
+              Source / Batch Tag
+            </label>
+            <Input
+              value={sourceName}
+              onChange={(e) => setSourceName(e.target.value)}
+              placeholder="e.g. Education Fair 2026 Batch"
+              className="h-8 text-xs"
+            />
+          </div>
+
+          {/* Deduplication Mode */}
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-foreground flex items-center gap-1">
+              <ShieldCheck className="w-3 h-3 text-emerald-500" />
+              <span>Duplicate Handling</span>
+            </label>
+            <select
+              value={duplicateMode}
+              onChange={(e) => setDuplicateMode(e.target.value as "skip" | "merge" | "allow")}
+              className="w-full h-8 px-2.5 rounded-lg border border-border/80 bg-background text-xs font-medium text-foreground cursor-pointer"
+            >
+              <option value="skip">Skip Duplicates (Default)</option>
+              <option value="merge">Merge Missing Fields</option>
+              <option value="allow">Import Anyway (Flag Radar)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Progressive Mapping & Preview (Shown once CSV is selected) */}
+      {file && csvHeaders.length > 0 && (
+        <div className="space-y-3">
           {/* Validation Warnings */}
           {(!isPhoneMapped || !isNameMapped) && (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 flex items-center gap-2.5 text-xs">
+            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 flex items-center gap-2 text-xs">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>
                 <strong>Attention:</strong>
@@ -498,27 +578,27 @@ export function ImportWorkspace({
             </div>
           )}
 
-          {/* Interactive Mapping Grid */}
-          <div className="bg-card border border-border/80 rounded-2xl overflow-hidden shadow-xs">
-            <div className="p-4 bg-muted/30 border-b flex items-center justify-between">
+          {/* Interactive Mapping Grid with max-h scroll container */}
+          <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-2xs">
+            <div className="px-3.5 py-2.5 bg-muted/30 border-b flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-primary" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
                 <span className="text-xs font-bold text-foreground">
                   Column Field Mapping Configuration
                 </span>
               </div>
               <Badge variant="secondary" className="text-[10px]">
-                {Object.values(fieldMapping).filter((v) => v !== "__skip__").length} of {csvHeaders.length} Columns Mapped
+                {Object.values(fieldMapping).filter((v) => v !== "__skip__").length} of {csvHeaders.length} Mapped
               </Badge>
             </div>
 
-            <div className="divide-y divide-border/60">
-              <div className="grid grid-cols-12 gap-3 px-4 py-2.5 bg-muted/10 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                <div className="col-span-4">CSV Column Header</div>
-                <div className="col-span-3">Sample Value (Row 1)</div>
-                <div className="col-span-5">Maps To CRM Field</div>
-              </div>
+            <div className="grid grid-cols-12 gap-3 px-3.5 py-2 bg-muted/10 border-b border-border/60 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              <div className="col-span-4">CSV Column Header</div>
+              <div className="col-span-3">Sample Value (Row 1)</div>
+              <div className="col-span-5">Maps To CRM Field</div>
+            </div>
 
+            <div className="max-h-[320px] overflow-y-auto divide-y divide-border/60">
               {csvHeaders.map((header) => {
                 const sampleVal = parsedData[0]?.[header];
                 const currentMapped = fieldMapping[header] || "";
@@ -527,7 +607,7 @@ export function ImportWorkspace({
                 return (
                   <div
                     key={header}
-                    className={`grid grid-cols-12 gap-3 px-4 py-3 items-center text-xs transition-colors ${
+                    className={`grid grid-cols-12 gap-3 px-3.5 py-1.5 items-center text-xs transition-colors ${
                       isSkipped ? "opacity-50 bg-muted/10" : "hover:bg-muted/15"
                     }`}
                   >
@@ -552,7 +632,7 @@ export function ImportWorkspace({
                       <select
                         value={currentMapped}
                         onChange={(e) => handleMappingChange(header, e.target.value)}
-                        className="flex-1 h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                        className="flex-1 h-7 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
                       >
                         <option value="__skip__">❌ Do Not Import (Skip Column)</option>
 
@@ -601,159 +681,87 @@ export function ImportWorkspace({
             </div>
           </div>
 
-          {/* Live 5-Row Interactive Preview */}
-          <div className="bg-card border border-border/80 rounded-2xl overflow-hidden shadow-xs">
-            <div className="p-4 bg-muted/30 border-b flex items-center justify-between">
+          {/* Collapsible Live 5-Row Interactive Preview */}
+          <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setShowPreview((p) => !p)}
+              className="w-full px-3.5 py-2.5 bg-muted/30 flex items-center justify-between text-left hover:bg-muted/50 transition-colors cursor-pointer"
+            >
               <div className="flex items-center gap-2">
-                <TableIcon className="w-4 h-4 text-primary" />
+                <TableIcon className="w-3.5 h-3.5 text-primary" />
                 <span className="text-xs font-bold text-foreground">
-                  Live Preview: Transformed DreamDesk Lead Records (First 5 Rows)
+                  Live 5-Row Transformed Preview
+                </span>
+                <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                  Updates in real-time as you change mappings
                 </span>
               </div>
-              <span className="text-[11px] text-muted-foreground">
-                Updates in real-time as you modify column mappings above
-              </span>
-            </div>
+              <div className="flex items-center gap-1 text-xs font-semibold text-primary">
+                <span>{showPreview ? "Hide Preview" : "Show Preview"}</span>
+                {showPreview ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </div>
+            </button>
 
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-muted/20 text-[10px] uppercase font-bold text-muted-foreground border-b">
-                  <tr>
-                    <th className="px-4 py-2.5 w-12">#</th>
-                    <th className="px-4 py-2.5">Name</th>
-                    <th className="px-4 py-2.5">Phone</th>
-                    <th className="px-4 py-2.5">Email</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5">Mapped Dynamic Attributes</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/60">
-                  {previewRows.map((r) => (
-                    <tr key={r.index} className="hover:bg-muted/15">
-                      <td className="px-4 py-2.5 font-mono text-[11px] text-muted-foreground">{r.index}</td>
-                      <td className="px-4 py-2.5 font-semibold text-foreground">{r.name}</td>
-                      <td className="px-4 py-2.5 font-mono text-muted-foreground">{r.phone}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground truncate max-w-[150px]">{r.email}</td>
-                      <td className="px-4 py-2.5">
-                        <Badge variant="secondary" className="text-[10px] font-medium">
-                          {r.status}
-                        </Badge>
-                      </td>
-                      <td className="px-4 py-2.5">
-                        <div className="flex flex-wrap gap-1">
-                          {Object.entries(r.attributes).slice(0, 4).map(([k, v]) => (
-                            <span
-                              key={k}
-                              className="inline-flex items-center gap-1 text-[10px] bg-muted/60 px-1.5 py-0.5 rounded border font-mono"
-                            >
-                              <strong className="text-foreground">{k}:</strong> {v}
-                            </span>
-                          ))}
-                          {Object.keys(r.attributes).length > 4 && (
-                            <span className="text-[10px] text-muted-foreground font-mono self-center">
-                              +{Object.keys(r.attributes).length - 4} more
-                            </span>
-                          )}
-                        </div>
-                      </td>
+            {showPreview && (
+              <div className="overflow-x-auto border-t border-border/60">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/20 text-[10px] uppercase font-bold text-muted-foreground border-b">
+                    <tr>
+                      <th className="px-3.5 py-2 w-10">#</th>
+                      <th className="px-3.5 py-2">Name</th>
+                      <th className="px-3.5 py-2">Phone</th>
+                      <th className="px-3.5 py-2">Email</th>
+                      <th className="px-3.5 py-2">Status</th>
+                      <th className="px-3.5 py-2">Mapped Dynamic Attributes</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {previewRows.map((r) => (
+                      <tr key={r.index} className="hover:bg-muted/15">
+                        <td className="px-3.5 py-2 font-mono text-[11px] text-muted-foreground">{r.index}</td>
+                        <td className="px-3.5 py-2 font-semibold text-foreground">{r.name}</td>
+                        <td className="px-3.5 py-2 font-mono text-muted-foreground">{r.phone}</td>
+                        <td className="px-3.5 py-2 text-muted-foreground truncate max-w-[150px]">{r.email}</td>
+                        <td className="px-3.5 py-2">
+                          <Badge variant="secondary" className="text-[10px] font-medium">
+                            {r.status}
+                          </Badge>
+                        </td>
+                        <td className="px-3.5 py-2">
+                          <div className="flex flex-wrap gap-1">
+                            {Object.entries(r.attributes).slice(0, 4).map(([k, v]) => (
+                              <span
+                                key={k}
+                                className="inline-flex items-center gap-1 text-[10px] bg-muted/60 px-1.5 py-0.5 rounded border font-mono"
+                              >
+                                <strong className="text-foreground">{k}:</strong> {v}
+                              </span>
+                            ))}
+                            {Object.keys(r.attributes).length > 4 && (
+                              <span className="text-[10px] text-muted-foreground font-mono self-center">
+                                +{Object.keys(r.attributes).length - 4} more
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
-          {/* Ingestion Settings & Controls */}
-          <div className="bg-card border border-border/80 rounded-2xl p-5 shadow-xs space-y-4">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-              Ingestion Hygiene & Campaign Settings
-            </h4>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Campaign Attribution */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <Target className="w-3.5 h-3.5 text-primary" />
-                  <span>Campaign Attribution</span>
-                </label>
-                <select
-                  value={selectedCampaignId}
-                  onChange={(e) => setSelectedCampaignId(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-border/80 bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value="none">Direct / Organic (No Campaign)</option>
-                  {campaigns.map((camp) => (
-                    <option key={camp.id} value={camp.id}>
-                      {camp.name} ({camp.channel})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Default Status */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-primary" />
-                  <span>Default Lead Status</span>
-                </label>
-                <select
-                  value={defaultStatus}
-                  onChange={(e) => setDefaultStatus(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-border/80 bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                >
-                  <option value="New">New (Uncontacted)</option>
-                  <option value="Contacted">Contacted</option>
-                  <option value="Interested">Interested / Qualified</option>
-                  <option value="Follow-up">Follow-up Scheduled</option>
-                </select>
-              </div>
-
-              {/* Source Name Tag */}
-              <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">
-                  Source Identifier / Batch Tag
-                </label>
-                <Input
-                  value={sourceName}
-                  onChange={(e) => setSourceName(e.target.value)}
-                  placeholder="e.g. Education Fair 2026 Batch"
-                  className="h-9 text-xs"
-                />
-              </div>
-            </div>
-
-            {/* Deduplication Toggle */}
-            <div className="flex items-center justify-between p-3.5 rounded-xl border bg-muted/20">
-              <div className="flex items-center gap-2.5">
-                <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0" />
-                <div>
-                  <div className="text-xs font-bold text-foreground">
-                    Intelligent Duplicate &amp; Phone Validation
-                  </div>
-                  <div className="text-[11px] text-muted-foreground">
-                    Normalizes valid numbers to E.164 (+91), rejects invalid numbers, and checks both primary &amp; guardian/secondary contacts.
-                  </div>
-                </div>
-              </div>
-              <select
-                value={duplicateMode}
-                onChange={(e) => setDuplicateMode(e.target.value as "skip" | "merge" | "allow")}
-                className="h-8 px-2.5 rounded-md border bg-background text-xs font-medium text-foreground cursor-pointer"
-              >
-                <option value="skip">Skip Duplicates (Default)</option>
-                <option value="merge">Merge Missing Fields</option>
-                <option value="allow">Import Anyway (Flag Radar)</option>
-              </select>
-            </div>
-
-            {/* Execution Buttons */}
+          {/* Sticky Bottom Upload & Queue Ingestion Bar */}
+          <div className="sticky bottom-2 z-20 bg-card/95 backdrop-blur-md border border-border/80 rounded-xl p-3 shadow-lg space-y-2">
             {isImporting && (
-              <div className="space-y-1.5 pt-1">
+              <div className="space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-indigo-600">
                   <span>Streaming 2MB chunks to server...</span>
                   <span>{uploadProgress}%</span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                   <div
                     className="h-full bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-150"
                     style={{ width: `${uploadProgress}%` }}
@@ -762,115 +770,44 @@ export function ImportWorkspace({
               </div>
             )}
 
-            <div className="pt-2 flex items-center justify-between">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setCurrentStep(1)}
-                className="h-9 text-xs gap-1.5"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Back to File</span>
-              </Button>
-
-              <Button
-                size="sm"
-                onClick={handleExecuteImport}
-                disabled={isImporting}
-                className="h-9 px-6 text-xs font-bold gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm"
-              >
-                {isImporting ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    <span>Uploading {uploadProgress}%...</span>
-                  </>
-                ) : (
-                  <>
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>
-                      Upload &amp; Queue Ingestion{" "}
-                      {file ? `(${(file.size / (1024 * 1024)).toFixed(1)} MB)` : ""}
-                    </span>
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* STEP 3: RESULTS & REPORT */}
-      {currentStep === 3 && importResult && (
-        <div className="bg-card border border-border/80 rounded-2xl p-8 text-center shadow-sm space-y-6 max-w-2xl mx-auto">
-          <div className="w-16 h-16 rounded-full bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto ring-8 ring-emerald-500/5">
-            <CheckCircle2 className="w-8 h-8" />
-          </div>
-
-          <div>
-            <h2 className="text-xl font-bold text-foreground">
-              Ingestion Completed Successfully!
-            </h2>
-            <p className="text-xs text-muted-foreground mt-1">
-              Your leads have been saved to DreamDesk CRM and are immediately available for routing and calls.
-            </p>
-          </div>
-
-          {/* Metrics Summary */}
-          <div className="grid grid-cols-3 gap-3 p-4 rounded-xl bg-muted/20 border text-left">
-            <div>
-              <div className="text-[10px] font-bold uppercase text-muted-foreground">Successfully Added</div>
-              <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono mt-0.5">
-                +{importResult.importedCount.toLocaleString()}
+            <div className="flex items-center justify-between gap-3">
+              <div className="text-xs text-muted-foreground hidden sm:block">
+                Ready to ingest <strong className="text-foreground">{file.name}</strong> ({(file.size / (1024 * 1024)).toFixed(1)} MB)
+              </div>
+              <div className="flex items-center gap-2 ml-auto w-full sm:w-auto justify-end">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleReset}
+                  disabled={isImporting}
+                  className="h-8 text-xs gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Reset</span>
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={handleExecuteImport}
+                  disabled={isImporting}
+                  className="h-8 px-5 text-xs font-bold gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm cursor-pointer"
+                >
+                  {isImporting ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Uploading {uploadProgress}%...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        Upload &amp; Queue Ingestion{" "}
+                        {file ? `(${(file.size / (1024 * 1024)).toFixed(1)} MB)` : ""}
+                      </span>
+                    </>
+                  )}
+                </Button>
               </div>
             </div>
-
-            <div>
-              <div className="text-[10px] font-bold uppercase text-muted-foreground">Duplicates Skipped</div>
-              <div className="text-xl font-bold text-amber-500 font-mono mt-0.5">
-                {importResult.skippedDuplicates.toLocaleString()}
-              </div>
-            </div>
-
-            <div>
-              <div className="text-[10px] font-bold uppercase text-muted-foreground">New Dynamic Fields</div>
-              <div className="text-xl font-bold text-primary font-mono mt-0.5">
-                +{importResult.newHeadersFound.length}
-              </div>
-            </div>
-          </div>
-
-          {importResult.newHeadersFound.length > 0 && (
-            <div className="text-left p-3.5 rounded-xl bg-primary/5 border border-primary/20 text-xs">
-              <span className="font-semibold text-primary">New Faceted Filter Attributes Registered:</span>
-              <div className="flex flex-wrap gap-1.5 mt-1.5">
-                {importResult.newHeadersFound.map((h) => (
-                  <Badge key={h} variant="secondary" className="font-mono text-[10px]">
-                    {h}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleReset}
-              className="h-9 text-xs gap-1.5"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>Import Another CSV</span>
-            </Button>
-
-            <Button
-              size="sm"
-              onClick={onNavigateToLeads}
-              className="h-9 px-6 text-xs font-bold gap-1.5 bg-primary text-primary-foreground shadow-sm"
-            >
-              <span>Go to Leads Workspace</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </Button>
           </div>
         </div>
       )}

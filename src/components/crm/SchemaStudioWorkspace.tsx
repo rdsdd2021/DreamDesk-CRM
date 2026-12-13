@@ -3,7 +3,6 @@
 import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useMemo } from "react";
 import { SchemaMeta } from "@/types/crm";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -38,9 +37,9 @@ import {
   ToggleLeft,
   Sparkles,
   AlertCircle,
-  CheckCircle2,
-  Layers,
-  ArrowRight,
+  Check,
+  X,
+  Loader2,
   ShieldAlert,
 } from "lucide-react";
 
@@ -69,6 +68,13 @@ export function SchemaStudioWorkspace({
   const [fieldIsVisible, setFieldIsVisible] = useState(true);
   const [fieldSubmitting, setFieldSubmitting] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
+
+  // Inline row editing state
+  const [inlineEditKey, setInlineEditKey] = useState<string | null>(null);
+  const [inlineLabel, setInlineLabel] = useState("");
+  const [inlineDataType, setInlineDataType] = useState<"string" | "number" | "date" | "boolean">("string");
+  const [inlineFilterType, setInlineFilterType] = useState<"faceted" | "range" | "search">("faceted");
+  const [inlineSaving, setInlineSaving] = useState(false);
 
   // Field Deletion state
   const [fieldToDelete, setFieldToDelete] = useState<SchemaMeta | null>(null);
@@ -126,6 +132,43 @@ export function SchemaStudioWorkspace({
     setFieldIsVisible(Boolean(field.is_visible));
     setFieldError(null);
     setIsAddFieldOpen(true);
+  };
+
+  const handleStartInlineEdit = (field: SchemaMeta) => {
+    setInlineEditKey(field.key_name);
+    setInlineLabel(field.display_label);
+    setInlineDataType(field.data_type);
+    setInlineFilterType(field.filter_type);
+  };
+
+  const handleSaveInlineEdit = async (keyName: string) => {
+    if (!inlineLabel.trim()) {
+      appToast.error("Display label is required");
+      return;
+    }
+    setInlineSaving(true);
+    try {
+      const res = await fetch("/api/schema", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key_name: keyName,
+          updates: {
+            display_label: inlineLabel.trim(),
+            data_type: inlineDataType,
+            filter_type: inlineFilterType,
+          },
+        }),
+      });
+      if (!res.ok) throw new Error("Failed to update field");
+      setInlineEditKey(null);
+      onSchemaChange();
+      appToast.success("Field updated");
+    } catch (err: any) {
+      appToast.error(err.message || "Failed to update field");
+    } finally {
+      setInlineSaving(false);
+    }
   };
 
   const handleSaveField = async (e: React.FormEvent) => {
@@ -257,93 +300,50 @@ export function SchemaStudioWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Workspace Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shadow-xs">
-            <SlidersHorizontal className="w-5 h-5" />
+    <div className="space-y-3">
+      {/* Compact Workspace Header with Inline Count Pills */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-card border border-border/80 rounded-xl px-4 py-2.5 shadow-2xs">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+            <SlidersHorizontal className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
-              <span>Dynamic Schema & Fields Studio</span>
-              <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/30 text-emerald-600 bg-emerald-500/5">
-                Dynamic Custom Fields
-              </Badge>
+            <h2 className="text-sm sm:text-base font-bold text-foreground tracking-tight">
+              Dynamic Schema &amp; Fields Studio
             </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Define arbitrary lead attributes, configure instant faceted sidebar filters, and toggle table visibility without running migrations.
-            </p>
+          </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <Badge variant="secondary" className="text-[11px] font-mono gap-1 px-2 py-0.5">
+              <Database className="w-3 h-3 text-primary" />
+              <span>{schemaMeta.length} Fields</span>
+            </Badge>
+            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-emerald-500/30 text-emerald-600 bg-emerald-500/5">
+              <Filter className="w-3 h-3" />
+              <span>{filterableCount} Filterable</span>
+            </Badge>
+            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-blue-500/30 text-blue-600 bg-blue-500/5">
+              <Eye className="w-3 h-3" />
+              <span>{visibleCount} Visible</span>
+            </Badge>
+            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5">
+              <Sparkles className="w-3 h-3 text-purple-500" />
+              <span>{totalLeadsCount.toLocaleString()} Leads</span>
+            </Badge>
           </div>
         </div>
 
         <Button
           size="sm"
           onClick={handleOpenAddField}
-          className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground"
+          className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Add Dynamic Field</span>
         </Button>
       </div>
 
-      {/* KPI Cards Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Dynamic Custom Headers</span>
-            <Database className="w-3.5 h-3.5 text-primary" />
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums">
-            {schemaMeta.length}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Registered lead attributes
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Filterable Facets</span>
-            <Filter className="w-3.5 h-3.5 text-emerald-500" />
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-emerald-600 font-sans tabular-nums">
-            {filterableCount} <span className="text-xs font-normal text-muted-foreground">/ {schemaMeta.length}</span>
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Active in filter sidebar
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Visible in Table</span>
-            <Eye className="w-3.5 h-3.5 text-blue-500" />
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-blue-600 font-sans tabular-nums">
-            {visibleCount}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Default leads table columns
-          </p>
-        </div>
-
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Indexed Records</span>
-            <Sparkles className="w-3.5 h-3.5 text-purple-500" />
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums">
-            {totalLeadsCount.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Total student leads
-          </p>
-        </div>
-      </div>
-
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-card px-3 py-2 rounded-xl border border-border/80 shadow-2xs">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -354,13 +354,13 @@ export function SchemaStudioWorkspace({
           />
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[11px] font-semibold text-muted-foreground uppercase mr-1">Data Type:</span>
+        <div className="flex items-center gap-1 flex-wrap">
+          <span className="text-[10px] font-semibold text-muted-foreground uppercase mr-1">Type:</span>
           {["all", "string", "number", "date", "boolean"].map((dt) => (
             <button
               key={dt}
               onClick={() => setTypeFilter(dt)}
-              className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize transition-all ${
+              className={`px-2 py-1 text-xs rounded-md font-medium capitalize transition-all cursor-pointer ${
                 typeFilter === dt
                   ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
                   : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -374,31 +374,17 @@ export function SchemaStudioWorkspace({
 
       {/* Attributes Registry Table */}
       <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-muted/20">
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Dynamic Lead Attributes Registry ({filteredFields.length} Fields)
-            </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Changes take effect immediately across all counseling workspaces without server restarts.
-            </p>
-          </div>
-
-          <span className="text-[11px] text-muted-foreground font-medium">
-            Fast indexed JSON queries enabled
-          </span>
-        </div>
-
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 border-b border-border/80 text-muted-foreground font-semibold">
               <tr>
-                <th className="py-2.5 px-4 text-left">Display Label & System Key</th>
-                <th className="py-2.5 px-3 text-left">Data Type</th>
-                <th className="py-2.5 px-3 text-center">Faceted Filter</th>
-                <th className="py-2.5 px-3 text-left">Database Lead Usage</th>
-                <th className="py-2.5 px-3 text-center">Visible in Table</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+                <th className="py-2 px-3.5 text-left">Display Label &amp; System Key</th>
+                <th className="py-2 px-2.5 text-left">Data Type</th>
+                <th className="py-2 px-2.5 text-left">Filter Widget</th>
+                <th className="py-2 px-2.5 text-center">Faceted Filter</th>
+                <th className="py-2 px-2.5 text-left">Database Lead Usage</th>
+                <th className="py-2 px-2.5 text-center">Visible in Table</th>
+                <th className="py-2 px-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
@@ -406,18 +392,41 @@ export function SchemaStudioWorkspace({
                 const count = field.lead_count || 0;
                 const usagePercent =
                   totalLeadsCount > 0 ? ((count / totalLeadsCount) * 100).toFixed(0) : "0";
+                const isEditingRow = inlineEditKey === field.key_name;
 
                 return (
-                  <tr key={field.id} className="hover:bg-muted/30 transition-colors h-12">
-                    <td className="py-2 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <span className="p-1.5 rounded-lg bg-muted/60 border border-border/60">
-                          {getDataTypeIcon(field.data_type)}
+                  <tr key={field.id} className="hover:bg-muted/30 transition-colors h-11">
+                    <td className="py-1.5 px-3.5">
+                      <div className="flex items-center gap-2">
+                        <span className="p-1.5 rounded-lg bg-muted/60 border border-border/60 shrink-0">
+                          {getDataTypeIcon(isEditingRow ? inlineDataType : field.data_type)}
                         </span>
-                        <div>
-                          <div className="font-semibold text-foreground tracking-tight">
-                            {field.display_label}
-                          </div>
+                        <div className="min-w-0">
+                          {isEditingRow ? (
+                            <Input
+                              value={inlineLabel}
+                              onChange={(e) => setInlineLabel(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  handleSaveInlineEdit(field.key_name);
+                                } else if (e.key === "Escape") {
+                                  setInlineEditKey(null);
+                                }
+                              }}
+                              className="h-7 text-xs font-semibold w-44"
+                              autoFocus
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleStartInlineEdit(field)}
+                              className="font-semibold text-foreground tracking-tight hover:text-primary text-left cursor-pointer"
+                              title="Click to edit inline"
+                            >
+                              {field.display_label}
+                            </button>
+                          )}
                           <div className="text-[10px] font-mono text-muted-foreground">
                             raw_attributes.{field.key_name}
                           </div>
@@ -425,16 +434,47 @@ export function SchemaStudioWorkspace({
                       </div>
                     </td>
 
-                    <td className="py-2 px-3">
-                      <Badge variant="outline" className="text-[10px] capitalize font-medium">
-                        {field.data_type}
-                      </Badge>
+                    <td className="py-1.5 px-2.5">
+                      {isEditingRow ? (
+                        <select
+                          value={inlineDataType}
+                          onChange={(e) => setInlineDataType(e.target.value as any)}
+                          className="h-7 rounded-md border border-border/80 bg-background px-1.5 text-xs"
+                        >
+                          <option value="string">string</option>
+                          <option value="number">number</option>
+                          <option value="date">date</option>
+                          <option value="boolean">boolean</option>
+                        </select>
+                      ) : (
+                        <Badge variant="outline" className="text-[10px] capitalize font-medium">
+                          {field.data_type}
+                        </Badge>
+                      )}
                     </td>
 
-                    <td className="py-2 px-3 text-center">
+                    <td className="py-1.5 px-2.5">
+                      {isEditingRow ? (
+                        <select
+                          value={inlineFilterType}
+                          onChange={(e) => setInlineFilterType(e.target.value as any)}
+                          className="h-7 rounded-md border border-border/80 bg-background px-1.5 text-xs"
+                        >
+                          <option value="faceted">faceted</option>
+                          <option value="range">range</option>
+                          <option value="search">search</option>
+                        </select>
+                      ) : (
+                        <span className="text-[11px] text-muted-foreground capitalize">
+                          {field.filter_type}
+                        </span>
+                      )}
+                    </td>
+
+                    <td className="py-1.5 px-2.5 text-center">
                       <button
                         onClick={() => handleToggleFieldFilterable(field)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-all cursor-pointer ${
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all cursor-pointer ${
                           field.is_filterable
                             ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/20"
                             : "bg-muted text-muted-foreground border-border/80 hover:bg-muted/80"
@@ -450,7 +490,7 @@ export function SchemaStudioWorkspace({
                       </button>
                     </td>
 
-                    <td className="py-2 px-3 min-w-[180px]">
+                    <td className="py-1.5 px-2.5 min-w-[160px]">
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
                           <span className="font-medium text-foreground">
@@ -462,14 +502,15 @@ export function SchemaStudioWorkspace({
                       </div>
                     </td>
 
-                    <td className="py-2 px-3 text-center">
+                    <td className="py-1.5 px-2.5 text-center">
                       <Button
                         size="icon"
                         variant="ghost"
                         onClick={() => handleToggleFieldVisibility(field)}
-                        className="h-7 w-7 text-muted-foreground hover:text-foreground"
+                        className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
                         title={field.is_visible ? "Visible in table (click to hide)" : "Hidden from table (click to show)"}
-                       aria-label="Action">
+                        aria-label="Toggle visibility"
+                      >
                         {field.is_visible ? (
                           <Eye className="w-3.5 h-3.5 text-primary" />
                         ) : (
@@ -478,27 +519,56 @@ export function SchemaStudioWorkspace({
                       </Button>
                     </td>
 
-                    <td className="py-2 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => handleOpenEditField(field)}
-                          className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                          title="Edit Field Configuration"
-                         aria-label="Edit Field Configuration">
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => setFieldToDelete(field)}
-                          className="h-7 w-7 hover:bg-rose-50 hover:text-rose-600 text-muted-foreground"
-                          title="Delete Field"
-                         aria-label="Delete Field">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </Button>
-                      </div>
+                    <td className="py-1.5 px-3.5 text-right">
+                      {isEditingRow ? (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            disabled={inlineSaving}
+                            onClick={() => handleSaveInlineEdit(field.key_name)}
+                            className="h-7 w-7 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+                            title="Save changes"
+                            aria-label="Save changes"
+                          >
+                            {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            disabled={inlineSaving}
+                            onClick={() => setInlineEditKey(null)}
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Cancel inline edit"
+                            aria-label="Cancel inline edit"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => handleStartInlineEdit(field)}
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Edit Inline"
+                            aria-label="Edit Field Configuration"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            onClick={() => setFieldToDelete(field)}
+                            className="h-7 w-7 hover:bg-rose-50 hover:text-rose-600 text-muted-foreground cursor-pointer"
+                            title="Delete Field"
+                            aria-label="Delete Field"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );

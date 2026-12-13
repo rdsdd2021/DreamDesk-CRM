@@ -2960,8 +2960,15 @@ export class LeadsService {
     } catch {}
 
     let disp: Disposition | undefined = undefined;
+    let dispBehavior: string | undefined = undefined;
     if (dispositionId) {
       disp = db.prepare("SELECT * FROM dispositions WHERE id = ?").get(dispositionId) as Disposition | undefined;
+      if (disp?.category) {
+        const catRow = db
+          .prepare("SELECT behavior FROM disposition_categories WHERE id = ?")
+          .get(disp.category) as { behavior: string } | undefined;
+        dispBehavior = catRow?.behavior || disp.category;
+      }
     }
 
     // Determine if call was unreachable
@@ -2970,6 +2977,7 @@ export class LeadsService {
       callOutcome === "no_answer" ||
       callOutcome === "busy" ||
       callOutcome === "switched_off" ||
+      dispBehavior === "unreachable" ||
       disp?.category === "unreachable" ||
       ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(disp?.code || "");
 
@@ -2999,7 +3007,7 @@ export class LeadsService {
         if (disp.code === "ADM_SUBMITTED") targetStatus = "Admitted";
         else if (disp.code === "COUNS_BOOKED" || disp.code === "INT_HIGH") targetStatus = "Interested";
         else if (disp.requires_callback) targetStatus = "Follow-up";
-        else if (disp.category === "negative") targetStatus = "Not Interested";
+        else if (dispBehavior === "negative" || disp.category === "negative") targetStatus = "Not Interested";
         else targetStatus = "Contacted";
       }
     }

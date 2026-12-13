@@ -8,8 +8,10 @@ import {
   FunnelStage,
   Campaign,
   Disposition,
+  DispositionCategory,
   AnalyticsReportData,
 } from "@/types/crm";
+import { VisualSalesFunnel } from "@/components/crm/VisualSalesFunnel";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -137,6 +139,10 @@ export function AnalyticsDashboard({
   const [selectedStream, setSelectedStream] = useState<string>("all");
   const [minScore, setMinScore] = useState<number>(0);
 
+  // Active Top-Level Section Tab & Filter Drawer Toggle
+  const [activeSectionTab, setActiveSectionTab] = useState<"overview" | "charts" | "tables">("overview");
+  const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
+
   // Active Report Tab: counselor, campaigns, sample
   const [activeReportTab, setActiveReportTab] = useState<"counselors" | "campaigns" | "drilldown">("counselors");
 
@@ -155,6 +161,27 @@ export function AnalyticsDashboard({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
+  const [customFunnelCategories, setCustomFunnelCategories] = useState<DispositionCategory[]>([]);
+  const [customFunnelTotals, setCustomFunnelTotals] = useState<{ totalLeads: number; unloggedLeads: number }>({
+    totalLeads: 0,
+    unloggedLeads: 0,
+  });
+  const [funnelViewMode, setFunnelViewMode] = useState<"status" | "custom">("status");
+
+  useEffect(() => {
+    fetch("/api/dispositions/categories")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.categories) {
+          setCustomFunnelCategories(d.categories);
+          setCustomFunnelTotals({
+            totalLeads: d.totalLeads || 0,
+            unloggedLeads: d.unloggedLeads || 0,
+          });
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   // Debounce numbers search
   useEffect(() => {
@@ -513,25 +540,24 @@ export function AnalyticsDashboard({
     };
   }, [reportData?.counselorBreakdown]);
 
+  const advancedFiltersCount =
+    (selectedStatus !== "all" ? 1 : 0) +
+    (selectedStream !== "all" ? 1 : 0) +
+    (minScore > 0 ? 1 : 0);
+
   return (
-    <div className="space-y-4 pb-8">
-      {/* Header & Comprehensive Filter Control Center */}
-      <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 shadow-2xs space-y-3">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-1.5 text-primary font-semibold text-[11px] tracking-wider uppercase mb-0.5">
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Admissions Intelligence & Reporting Suite</span>
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-              <span>Executive Analytics & Performance</span>
+    <div className="space-y-3 pb-6">
+      {/* Compact Header & Filter Control Center */}
+      <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs space-y-2.5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <BarChart3 className="w-4 h-4 text-primary shrink-0" />
+            <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+              <span>Executive Analytics &amp; Performance</span>
               {loading && (
                 <span className="w-3.5 h-3.5 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
               )}
             </h1>
-            <p className="text-xs text-muted-foreground mt-0.5 max-w-xl">
-              Real-time multi-dimensional reports filtered by date, time window, counselor, campaign attribution, academic stream, and quality score.
-            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 self-start md:self-auto">
@@ -540,10 +566,10 @@ export function AnalyticsDashboard({
                 size="sm"
                 variant="outline"
                 onClick={handleResetFilters}
-                className="h-8 text-xs font-semibold gap-1.5 border-destructive/30 text-destructive hover:bg-destructive/10 cursor-pointer"
+                className="h-7 text-xs font-semibold gap-1 border-destructive/30 text-destructive hover:bg-destructive/10 cursor-pointer"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Filters ({activeFiltersCount})</span>
+                <RotateCcw className="w-3 h-3" />
+                <span>Reset ({activeFiltersCount})</span>
               </Button>
             )}
 
@@ -552,10 +578,10 @@ export function AnalyticsDashboard({
               variant="outline"
               onClick={() => fetchReport()}
               disabled={loading}
-              className="h-8 text-xs font-semibold gap-1.5 border-border/80 hover:bg-accent cursor-pointer"
+              className="h-7 text-xs font-semibold gap-1 border-border/80 hover:bg-accent cursor-pointer"
               title={`Last updated at ${lastRefreshedAt.toLocaleTimeString()}`}
             >
-              <RotateCcw className={`w-3.5 h-3.5 ${loading ? "animate-spin text-primary" : ""}`} />
+              <RotateCcw className={`w-3 h-3 ${loading ? "animate-spin text-primary" : ""}`} />
               <span>{loading ? "Refreshing..." : "Refresh"}</span>
             </Button>
 
@@ -563,32 +589,32 @@ export function AnalyticsDashboard({
               size="sm"
               onClick={handleExportCSV}
               disabled={loading || !reportData}
-              className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-2xs cursor-pointer"
+              className="h-7 text-xs font-semibold gap-1 bg-primary text-primary-foreground shadow-2xs cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
+              <Download className="w-3 h-3" />
               <span>Export CSV</span>
             </Button>
           </div>
         </div>
 
         {/* INTERACTIVE FILTER CONTROL BAR */}
-        <div className="pt-3 border-t border-border/60 space-y-3">
+        <div className="pt-2 border-t border-border/60 space-y-2">
           {/* Row 1: Date & Time Quick Presets */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-bold text-muted-foreground mr-1.5 flex items-center gap-1">
-              <Calendar className="w-3.5 h-3.5 text-primary" />
-              <span>Timeframe:</span>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[11px] font-bold text-muted-foreground mr-1 flex items-center gap-1">
+              <Calendar className="w-3 h-3 text-primary" />
+              <span>Time:</span>
             </span>
 
             {[
               { id: "all", label: "All Time" },
               { id: "today", label: "Today" },
               { id: "yesterday", label: "Yesterday" },
-              { id: "7days", label: "Last 7 Days" },
-              { id: "30days", label: "Last 30 Days" },
+              { id: "7days", label: "Last 7D" },
+              { id: "30days", label: "Last 30D" },
               { id: "this_month", label: "This Month" },
               { id: "last_month", label: "Last Month" },
-              { id: "custom", label: "Custom Date & Time" },
+              { id: "custom", label: "Custom" },
             ].map((preset) => (
               <button
                 key={preset.id}
@@ -601,7 +627,7 @@ export function AnalyticsDashboard({
                     setShowCustomDate(false);
                   }
                 }}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                   datePreset === preset.id
                     ? "bg-primary text-primary-foreground shadow-2xs font-bold"
                     : "bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60"
@@ -610,96 +636,28 @@ export function AnalyticsDashboard({
                 {preset.label}
               </button>
             ))}
-          </div>
 
-          {/* Expandable Custom Date & Time Picker */}
-          {showCustomDate && (
-            <div className="p-3.5 rounded-xl bg-muted/40 border border-primary/30 space-y-3 animate-in fade-in duration-150">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-primary" />
-                  <span>Specify Precise Date & Time Interval</span>
-                </span>
-                <span className="text-[11px] text-muted-foreground">Standard 24-hr format</span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-muted-foreground">From Date</label>
-                  <Input
-                    type="date"
-                    value={dateFrom}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                    className="h-8 text-xs bg-background"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-muted-foreground">From Time</label>
-                  <Input
-                    type="time"
-                    value={timeFrom}
-                    onChange={(e) => setTimeFrom(e.target.value)}
-                    className="h-8 text-xs bg-background"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-muted-foreground">To Date</label>
-                  <Input
-                    type="date"
-                    value={dateTo}
-                    onChange={(e) => setDateTo(e.target.value)}
-                    className="h-8 text-xs bg-background"
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-muted-foreground">To Time</label>
-                  <Input
-                    type="time"
-                    value={timeTo}
-                    onChange={(e) => setTimeTo(e.target.value)}
-                    className="h-8 text-xs bg-background"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Row 2: Dimension Dropdowns (Counselor, Campaign, Status, Stream, Quality) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2.5 pt-1">
-            {/* Counselor Filter */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                <Users className="w-3 h-3 text-primary" />
-                <span>Counselor</span>
-              </label>
+            <div className="ml-auto flex items-center gap-1.5 flex-wrap">
               <select
                 value={selectedCounselor}
                 onChange={(e) => setSelectedCounselor(e.target.value)}
-                className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                aria-label="Counselor filter"
+                className="h-7 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
               >
                 <option value="all">All Counselors</option>
                 <option value="unassigned">Unassigned Only</option>
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.name} ({u.role})
+                    {u.name}
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Campaign Attribution Filter */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                <Target className="w-3 h-3 text-amber-500" />
-                <span>Campaign</span>
-              </label>
               <select
                 value={selectedCampaign}
                 onChange={(e) => setSelectedCampaign(e.target.value)}
-                className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                aria-label="Campaign filter"
+                className="h-7 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
               >
                 <option value="all">All Campaigns</option>
                 {campaigns.map((c) => (
@@ -708,75 +666,115 @@ export function AnalyticsDashboard({
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Lead Status Filter */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                <SlidersHorizontal className="w-3 h-3 text-emerald-500" />
-                <span>Stage / Status</span>
-              </label>
-              <select
-                value={selectedStatus}
-                onChange={(e) => setSelectedStatus(e.target.value)}
-                className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+              <Button
+                type="button"
+                size="sm"
+                variant={showMoreFilters || advancedFiltersCount > 0 ? "secondary" : "outline"}
+                onClick={() => setShowMoreFilters((v) => !v)}
+                className="h-7 text-xs gap-1 px-2.5 cursor-pointer"
               >
-                <option value="all">All Statuses</option>
-                <option value="New">New</option>
-                <option value="Contacted">Contacted</option>
-                <option value="Interested">Interested</option>
-                <option value="Follow-up">Follow-up</option>
-                <option value="Admitted">Admitted</option>
-                <option value="Not Interested">Not Interested</option>
-              </select>
-            </div>
-
-            {/* Academic Stream Filter */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                <GraduationCap className="w-3 h-3 text-purple-500" />
-                <span>Academic Stream</span>
-              </label>
-              <select
-                value={selectedStream}
-                onChange={(e) => setSelectedStream(e.target.value)}
-                className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                <option value="all">All Courses / Streams</option>
-                {streamOptions.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.value} ({opt.count.toLocaleString()})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Minimum Lead Score Filter */}
-            <div className="space-y-1">
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-amber-500" />
-                <span>Intent / Score</span>
-              </label>
-              <select
-                value={minScore}
-                onChange={(e) => setMinScore(parseInt(e.target.value, 10))}
-                className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                <option value="0">All Lead Scores</option>
-                <option value="80">Score 80+ (High Intent)</option>
-                <option value="60">Score 60+ (Qualified)</option>
-                <option value="40">Score 40+ (Moderate)</option>
-              </select>
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>More Filters</span>
+                {advancedFiltersCount > 0 && (
+                  <Badge variant="default" className="h-4 px-1 text-[10px] font-mono">
+                    {advancedFiltersCount}
+                  </Badge>
+                )}
+              </Button>
             </div>
           </div>
 
+          {/* Expandable Custom Date & Time Picker */}
+          {showCustomDate && (
+            <div className="p-2.5 rounded-lg bg-muted/40 border border-primary/30 grid grid-cols-2 sm:grid-cols-4 gap-2 animate-in fade-in duration-150">
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-semibold text-muted-foreground">From Date</label>
+                <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-7 text-xs bg-background" />
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-semibold text-muted-foreground">From Time</label>
+                <Input type="time" value={timeFrom} onChange={(e) => setTimeFrom(e.target.value)} className="h-7 text-xs bg-background" />
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-semibold text-muted-foreground">To Date</label>
+                <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-7 text-xs bg-background" />
+              </div>
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-semibold text-muted-foreground">To Time</label>
+                <Input type="time" value={timeTo} onChange={(e) => setTimeTo(e.target.value)} className="h-7 text-xs bg-background" />
+              </div>
+            </div>
+          )}
+
+          {/* Collapsible More Filters (Stage/Status, Academic Stream, Intent/Score) */}
+          {showMoreFilters && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-border/50 animate-in fade-in duration-150">
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <SlidersHorizontal className="w-3 h-3 text-emerald-500" />
+                  <span>Stage / Status</span>
+                </label>
+                <select
+                  value={selectedStatus}
+                  onChange={(e) => setSelectedStatus(e.target.value)}
+                  className="w-full h-7 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="New">New</option>
+                  <option value="Contacted">Contacted</option>
+                  <option value="Interested">Interested</option>
+                  <option value="Follow-up">Follow-up</option>
+                  <option value="Admitted">Admitted</option>
+                  <option value="Not Interested">Not Interested</option>
+                </select>
+              </div>
+
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <GraduationCap className="w-3 h-3 text-purple-500" />
+                  <span>Academic Stream</span>
+                </label>
+                <select
+                  value={selectedStream}
+                  onChange={(e) => setSelectedStream(e.target.value)}
+                  className="w-full h-7 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  <option value="all">All Courses / Streams</option>
+                  {streamOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.value} ({opt.count.toLocaleString()})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-0.5">
+                <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                  <Sparkles className="w-3 h-3 text-amber-500" />
+                  <span>Intent / Score</span>
+                </label>
+                <select
+                  value={minScore}
+                  onChange={(e) => setMinScore(parseInt(e.target.value, 10))}
+                  className="w-full h-7 rounded-md border border-border/80 bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  <option value="0">All Lead Scores</option>
+                  <option value="80">Score 80+ (High Intent)</option>
+                  <option value="60">Score 60+ (Qualified)</option>
+                  <option value="40">Score 40+ (Moderate)</option>
+                </select>
+              </div>
+            </div>
+          )}
+
           {/* Active Filter Chips Bar */}
           {activeFiltersCount > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[11px] font-medium text-muted-foreground">Active filter set:</span>
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[10px] font-medium text-muted-foreground">Active:</span>
 
               {datePreset !== "all" && (
-                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0.5">
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <Calendar className="w-2.5 h-2.5 text-primary" />
                   <span>
                     {datePreset === "custom"
@@ -794,37 +792,37 @@ export function AnalyticsDashboard({
               )}
 
               {selectedCounselor !== "all" && (
-                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0.5">
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <Users className="w-2.5 h-2.5 text-primary" />
-                  <span>Counselor: {users.find((u) => u.id === selectedCounselor)?.name || selectedCounselor}</span>
+                  <span>{users.find((u) => u.id === selectedCounselor)?.name || selectedCounselor}</span>
                   <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setSelectedCounselor("all")} />
                 </Badge>
               )}
 
               {selectedCampaign !== "all" && (
-                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0.5">
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <Target className="w-2.5 h-2.5 text-amber-500" />
-                  <span>Campaign: {campaigns.find((c) => c.id === selectedCampaign)?.name || selectedCampaign}</span>
+                  <span>{campaigns.find((c) => c.id === selectedCampaign)?.name || selectedCampaign}</span>
                   <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setSelectedCampaign("all")} />
                 </Badge>
               )}
 
               {selectedStatus !== "all" && (
-                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0.5">
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <span>Status: {selectedStatus}</span>
                   <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setSelectedStatus("all")} />
                 </Badge>
               )}
 
               {selectedStream !== "all" && (
-                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0.5">
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <span>Stream: {selectedStream}</span>
                   <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setSelectedStream("all")} />
                 </Badge>
               )}
 
               {minScore > 0 && (
-                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0.5">
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <span>Score: {minScore}+</span>
                   <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setMinScore(0)} />
                 </Badge>
@@ -834,295 +832,218 @@ export function AnalyticsDashboard({
         </div>
       </div>
 
+      {/* Section Sub-Tabs */}
+      <div className="inline-flex items-center p-1 rounded-xl border border-border/80 bg-muted/40 gap-1">
+        {[
+          { id: "overview" as const, label: "Overview & Call Sync" },
+          { id: "charts" as const, label: "Funnel & Charts" },
+          { id: "tables" as const, label: "Numbers & Breakdowns" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setActiveSectionTab(tab.id)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeSectionTab === tab.id
+                ? "bg-card text-foreground shadow-2xs font-bold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {error && (
-        <div className="p-3.5 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
+        <div className="p-3 rounded-xl bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
       )}
 
-      {/* TOP FILTERED KPI CARDS */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        {/* Total Ingested in Range */}
-        <Card className="rounded-xl shadow-2xs hover:border-primary/40 transition-colors">
-          <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Filtered Leads
-            </span>
-            <div className="w-6 h-6 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
+      {/* TAB 1: OVERVIEW & CALL SYNC */}
+      {activeSectionTab === "overview" && (
+      <div className="space-y-3">
+      {/* TOP FILTERED KPI TILES (compact, no Card double-padding) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Filtered Leads</span>
+            <div className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
               <GraduationCap className="w-3 h-3" />
             </div>
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-black text-foreground">
-              {summary.totalLeads.toLocaleString()}
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              Matching active filter criteria
-            </p>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="text-lg font-black text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</div>
+          <p className="text-[10px] text-muted-foreground">Matching active filters</p>
+        </div>
 
-        {/* Assigned in Pipeline */}
-        <Card className="rounded-xl shadow-2xs hover:border-emerald-500/40 transition-colors">
-          <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Active Pipeline
-            </span>
-            <div className="w-6 h-6 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-emerald-500/40 transition-colors space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Active Pipeline</span>
+            <div className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
               <UserCheck className="w-3 h-3" />
             </div>
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-black text-emerald-600 dark:text-emerald-400">
-              {summary.assignedCount.toLocaleString()}
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              In counseling queues
-            </p>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{summary.assignedCount.toLocaleString()}</div>
+          <p className="text-[10px] text-muted-foreground">In counseling queues</p>
+        </div>
 
-        {/* Unassigned Pool */}
-        <Card className="rounded-xl shadow-2xs hover:border-amber-500/40 transition-colors">
-          <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Unassigned Pool
-            </span>
-            <div className="w-6 h-6 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
+        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-amber-500/40 transition-colors space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unassigned Pool</span>
+            <div className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
               <UserX className="w-3 h-3" />
             </div>
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-black text-amber-600">
-              {summary.unassignedCount.toLocaleString()}
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              Awaiting counselor claim
-            </p>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="text-lg font-black text-amber-600 tabular-nums">{summary.unassignedCount.toLocaleString()}</div>
+          <p className="text-[10px] text-muted-foreground">Awaiting counselor claim</p>
+        </div>
 
-        {/* Conversion Rate */}
-        <Card className="rounded-xl shadow-2xs hover:border-purple-500/40 transition-colors">
-          <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Positive Ratio
-            </span>
-            <div className="w-6 h-6 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
+        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-purple-500/40 transition-colors space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Positive Ratio</span>
+            <div className="w-5 h-5 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
               <TrendingUp className="w-3 h-3" />
             </div>
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-black text-purple-600 dark:text-purple-400">
-              {summary.conversionRate}%
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              Interested / Admitted
-            </p>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="text-lg font-black text-purple-600 dark:text-purple-400 tabular-nums">{summary.conversionRate}%</div>
+          <p className="text-[10px] text-muted-foreground">Interested / Admitted</p>
+        </div>
 
-        {/* Calls Logged */}
-        <Card className="rounded-xl shadow-2xs hover:border-violet-500/40 transition-colors">
-          <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Calls Logged
-            </span>
-            <div className="w-6 h-6 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
+        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-violet-500/40 transition-colors space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Calls Logged</span>
+            <div className="w-5 h-5 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
               <PhoneCall className="w-3 h-3" />
             </div>
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-black text-violet-600 dark:text-violet-400">
-              {summary.callsLogged.toLocaleString()}
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
-              {reportData?.summary.connectedCalls !== undefined && (
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{reportData.summary.connectedCalls} connected</span>
-              )}
-              {reportData?.summary.unreachableCalls !== undefined && (
-                <span className="text-orange-600 dark:text-orange-400 font-semibold">• {reportData.summary.unreachableCalls} unreachable</span>
-              )}
-              {reportData?.summary.connectedCalls === undefined && "In selected time window"}
-            </p>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="text-lg font-black text-violet-600 dark:text-violet-400 tabular-nums">{summary.callsLogged.toLocaleString()}</div>
+          <p className="text-[10px] text-muted-foreground flex items-center gap-1 flex-wrap">
+            {reportData?.summary.connectedCalls !== undefined ? (
+              <>
+                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{reportData.summary.connectedCalls} conn</span>
+                {reportData?.summary.unreachableCalls !== undefined && (
+                  <span className="text-orange-600 dark:text-orange-400 font-semibold">· {reportData.summary.unreachableCalls} unreach</span>
+                )}
+              </>
+            ) : (
+              "In selected window"
+            )}
+          </p>
+        </div>
 
-        {/* Avg Lead Quality Score */}
-        <Card className="rounded-xl shadow-2xs hover:border-amber-500/40 transition-colors">
-          <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-              Avg Quality
-            </span>
-            <div className="w-6 h-6 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
+        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-amber-500/40 transition-colors space-y-1">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Avg Quality</span>
+            <div className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
               <Sparkles className="w-3 h-3" />
             </div>
-          </CardHeader>
-          <CardContent className="p-3 pt-0">
-            <div className="text-xl font-black text-foreground">
-              {summary.avgScore} <span className="text-xs font-normal text-muted-foreground">/ 100</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-0.5">
-              Average academic intent
-            </p>
-          </CardContent>
-        </Card>
+          </div>
+          <div className="text-lg font-black text-foreground tabular-nums">
+            {summary.avgScore} <span className="text-xs font-normal text-muted-foreground">/ 100</span>
+          </div>
+          <p className="text-[10px] text-muted-foreground">Average academic intent</p>
+        </div>
       </div>
 
       {/* CALL SYNC & CALLING INTELLIGENCE SECTION */}
       {reportData?.callSync && (
-        <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-semibold text-[11px] tracking-wider uppercase">
-                <PhoneCall className="w-3.5 h-3.5" />
-                <span>Call Sync &amp; Calling Intelligence</span>
+        <div className="space-y-3">
+          {/* 6 Call Sync KPI Tiles */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
+            <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Calls</span>
+                <div className="w-5 h-5 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
+                  <PhoneCall className="w-3 h-3" />
+                </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Authoritative phone call logs, unique-number reach, talk duration, and disposition reconciliation health.
+              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalCalls.toLocaleString()}</div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Dial <strong className="text-foreground">{reportData.callSync.totalDialled}</strong> · In{" "}
+                <strong className="text-foreground">{reportData.callSync.totalInbound}</strong> · Miss{" "}
+                <strong className="text-amber-600">{reportData.callSync.totalMissed}</strong> · Rej{" "}
+                <strong className="text-rose-600">{reportData.callSync.totalRejected}</strong>
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Dialled</span>
+                <div className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
+                  <PhoneOutgoing className="w-3 h-3" />
+                </div>
+              </div>
+              <div className="text-lg font-black text-blue-600 dark:text-blue-400 tabular-nums">{reportData.callSync.totalDialled.toLocaleString()}</div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                &ge;5s <strong className="text-emerald-600">{reportData.callSync.outboundConnected}</strong> · 1–4s{" "}
+                <strong className="text-amber-600">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
+                <strong className="text-rose-600">{reportData.callSync.outboundUnanswered}</strong>
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Calls</span>
+                <div className="w-5 h-5 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
+                  <Users className="w-3 h-3" />
+                </div>
+              </div>
+              <div className="text-lg font-black text-purple-600 dark:text-purple-400 tabular-nums">{reportData.callSync.totalUniqueCalls.toLocaleString()}</div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Match <strong className="text-emerald-600">{reportData.callSync.matchedCallsCount}</strong> · Unmatch{" "}
+                <strong className="text-amber-600">{reportData.callSync.unmatchedCallsCount}</strong>
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Connected</span>
+                <div className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                  <CheckCircle2 className="w-3 h-3" />
+                </div>
+              </div>
+              <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{reportData.callSync.totalUniqueConnected.toLocaleString()}</div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Connect Rate <strong className="text-emerald-600">{reportData.callSync.uniqueConnectRate}%</strong>
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Talk Duration</span>
+                <div className="w-5 h-5 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
+                  <Timer className="w-3 h-3" />
+                </div>
+              </div>
+              <div className="text-lg font-black text-violet-600 dark:text-violet-400 tabular-nums">{formatDuration(reportData.callSync.totalDurationSec)}</div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Conn <strong className="text-foreground">{formatDuration(reportData.callSync.connectedDurationSec)}</strong> · Avg{" "}
+                <strong className="text-foreground">{formatDuration(reportData.callSync.avgConnectedDurationSec)}</strong>
+              </p>
+            </div>
+
+            <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Verification</span>
+                <div className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                  <ShieldCheck className="w-3 h-3" />
+                </div>
+              </div>
+              <div className="text-lg font-black text-foreground tabular-nums">
+                {reportData.callSync.verifiedDispositions.toLocaleString()} <span className="text-xs font-semibold text-emerald-600">OK</span>
+              </div>
+              <p className="text-[10px] text-muted-foreground leading-snug">
+                Mismatch <strong className="text-rose-600">{reportData.callSync.mismatchCount}</strong> · Unlogged{" "}
+                <strong className="text-amber-600">{reportData.callSync.unloggedConnectedCount}</strong>
               </p>
             </div>
           </div>
 
-          {/* 6 Call Sync KPI Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
-            {/* 1. Total Calls */}
-            <Card className="rounded-xl shadow-2xs border-border/80">
-              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Total Calls
-                </span>
-                <div className="w-6 h-6 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
-                  <PhoneCall className="w-3 h-3" />
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-xl font-black text-foreground tabular-nums">
-                  {reportData.callSync.totalCalls.toLocaleString()}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                  Dialled <strong className="text-foreground">{reportData.callSync.totalDialled}</strong> · In{" "}
-                  <strong className="text-foreground">{reportData.callSync.totalInbound}</strong> · Missed{" "}
-                  <strong className="text-amber-600">{reportData.callSync.totalMissed}</strong> · Rej{" "}
-                  <strong className="text-rose-600">{reportData.callSync.totalRejected}</strong>
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* 2. Total Dialled */}
-            <Card className="rounded-xl shadow-2xs border-border/80">
-              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Total Dialled
-                </span>
-                <div className="w-6 h-6 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                  <PhoneOutgoing className="w-3 h-3" />
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-xl font-black text-blue-600 dark:text-blue-400 tabular-nums">
-                  {reportData.callSync.totalDialled.toLocaleString()}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                  Conn &ge;5s <strong className="text-emerald-600">{reportData.callSync.outboundConnected}</strong> · Short 1–4s{" "}
-                  <strong className="text-amber-600">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
-                  <strong className="text-rose-600">{reportData.callSync.outboundUnanswered}</strong>
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* 3. Total Unique Calls */}
-            <Card className="rounded-xl shadow-2xs border-border/80">
-              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Total Unique Calls
-                </span>
-                <div className="w-6 h-6 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
-                  <Users className="w-3 h-3" />
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-xl font-black text-purple-600 dark:text-purple-400 tabular-nums">
-                  {reportData.callSync.totalUniqueCalls.toLocaleString()}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                  Matched <strong className="text-emerald-600">{reportData.callSync.matchedCallsCount}</strong> · Unmatched{" "}
-                  <strong className="text-amber-600">{reportData.callSync.unmatchedCallsCount}</strong>
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* 4. Total Unique Connected */}
-            <Card className="rounded-xl shadow-2xs border-border/80">
-              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Unique Connected
-                </span>
-                <div className="w-6 h-6 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-                  <CheckCircle2 className="w-3 h-3" />
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
-                  {reportData.callSync.totalUniqueConnected.toLocaleString()}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                  Unique Connect Rate{" "}
-                  <strong className="text-emerald-600">{reportData.callSync.uniqueConnectRate}%</strong>
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* 5. Total Talk Duration */}
-            <Card className="rounded-xl shadow-2xs border-border/80">
-              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Total Talk Duration
-                </span>
-                <div className="w-6 h-6 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
-                  <Timer className="w-3 h-3" />
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-xl font-black text-violet-600 dark:text-violet-400 tabular-nums">
-                  {formatDuration(reportData.callSync.totalDurationSec)}
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                  Conn <strong className="text-foreground">{formatDuration(reportData.callSync.connectedDurationSec)}</strong> · Avg Conn{" "}
-                  <strong className="text-foreground">{formatDuration(reportData.callSync.avgConnectedDurationSec)}</strong> · Avg Ring{" "}
-                  <strong className="text-foreground">{formatDuration(reportData.callSync.avgRingSec)}</strong>
-                </p>
-              </CardContent>
-            </Card>
-
-            {/* 6. Verification & Tally Health */}
-            <Card className="rounded-xl shadow-2xs border-border/80">
-              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Verification Health
-                </span>
-                <div className="w-6 h-6 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
-                  <ShieldCheck className="w-3 h-3" />
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 pt-0">
-                <div className="text-xl font-black text-foreground tabular-nums">
-                  {reportData.callSync.verifiedDispositions.toLocaleString()}{" "}
-                  <span className="text-xs font-semibold text-emerald-600">Verified</span>
-                </div>
-                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
-                  Mismatches <strong className="text-rose-600">{reportData.callSync.mismatchCount}</strong> · Unlogged Conn{" "}
-                  <strong className="text-amber-600">{reportData.callSync.unloggedConnectedCount}</strong>
-                </p>
-              </CardContent>
-            </Card>
-          </div>
-
           {/* Call Sync Trend Chart */}
           {reportData.callSyncTrend && reportData.callSyncTrend.length > 0 && (
-            <Card className="shadow-xs border-border/80">
-              <CardHeader className="pb-3">
+            <Card size="sm" className="shadow-xs border-border/80">
+              <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
                     <CardTitle className="text-sm font-bold flex items-center gap-2">
@@ -1240,10 +1161,153 @@ export function AnalyticsDashboard({
             </Card>
           )}
 
+        </div>
+      )}
+
+      {/* DAILY CALLING & OUTREACH VELOCITY TREND (Overview tab) */}
+      {callingTrendData.length > 0 && (
+        <Card size="sm" className="shadow-xs border-border/80">
+          <CardHeader>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div>
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <PhoneCall className="w-4 h-4 text-primary" />
+                  <span>Daily Calling & Outreach Velocity Trend</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Operational outreach output: Total dials, answered conversations, and unreachable attempts over time
+                </CardDescription>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="text-xs font-medium gap-1.5 py-1 px-2.5 bg-muted/30">
+                  <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                  <span className="text-muted-foreground">Total Dials:</span>
+                  <span className="font-mono font-bold text-foreground">{callingStats.dials.toLocaleString()}</span>
+                </Badge>
+
+                <Badge variant="outline" className="text-xs font-medium gap-1.5 py-1 px-2.5 bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span>Connected:</span>
+                  <span className="font-mono font-bold">{callingStats.connected.toLocaleString()} ({callingStats.rate}%)</span>
+                </Badge>
+
+                <Badge variant="outline" className="text-xs font-medium gap-1.5 py-1 px-2.5 bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  <span>Unreachable:</span>
+                  <span className="font-mono font-bold">{callingStats.unreachable.toLocaleString()}</span>
+                </Badge>
+
+                <Badge variant="secondary" className="font-mono text-xs">
+                  {callingTrendData.length} {callingTrendData[0]?.time_label ? "Hour Slots" : "Days"}
+                </Badge>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={callingTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
+                  <defs>
+                    <linearGradient id="connectedGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                    </linearGradient>
+                    <linearGradient id="unreachableGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.35} />
+                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0} />
+                    </linearGradient>
+                    <linearGradient id="totalCallsGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#6366f1" stopOpacity={0.0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis 
+                    dataKey="date" 
+                    tick={{ fontSize: 10 }} 
+                    tickFormatter={(val: string) => {
+                      if (val && val.length === 10 && val.includes("-")) {
+                        try {
+                          const parts = val.split("-");
+                          const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+                          return d.toLocaleDateString("en-IN", { month: "short", day: "numeric" });
+                        } catch {
+                          return val;
+                        }
+                      }
+                      return val;
+                    }}
+                  />
+                  <YAxis tick={{ fontSize: 10 }} />
+                  <Tooltip
+                    content={({ active, payload, label }) => {
+                      if (!active || !payload || !payload.length) return null;
+                      const item = payload[0]?.payload;
+                      const total = item?.total_calls ?? item?.calls ?? 0;
+                      const connected = item?.connected_calls ?? item?.connected ?? 0;
+                      const unreachable = item?.unreachable_calls ?? item?.unreachable ?? 0;
+                      const rate = total > 0 ? Math.round((connected / total) * 100) : 0;
+                      let formattedLabel = String(label);
+                      if (formattedLabel.length === 10 && formattedLabel.includes("-")) {
+                        const parts = formattedLabel.split("-");
+                        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+                        formattedLabel = d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+                      } else if (item?.time_label) {
+                        formattedLabel = `Time Slot: ${item.time_label}`;
+                      }
+
+                      return (
+                        <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-xl shadow-lg text-xs space-y-1.5 min-w-[200px]">
+                          <div className="font-bold text-foreground border-b border-border/60 pb-1.5 flex items-center justify-between">
+                            <span>{formattedLabel}</span>
+                            <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 bg-primary/10 border-primary/20 text-primary">
+                              {rate}% Connected
+                            </Badge>
+                          </div>
+                          <div className="flex items-center justify-between text-muted-foreground pt-0.5">
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                              Total Calls Dialed:
+                            </span>
+                            <span className="font-mono font-bold text-foreground">{Number(total).toLocaleString()}</span>
+                          </div>
+                          <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                              Connected Calls:
+                            </span>
+                            <span className="font-mono font-bold">{Number(connected).toLocaleString()}</span>
+                          </div>
+                          <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
+                            <span className="flex items-center gap-1.5">
+                              <span className="w-2 h-2 rounded-full bg-amber-500" />
+                              Unreachable Attempts:
+                            </span>
+                            <span className="font-mono font-bold">{Number(unreachable).toLocaleString()}</span>
+                          </div>
+                        </div>
+                      );
+                    }}
+                  />
+                  <Area type="monotone" dataKey="unreachable_calls" name="Unreachable Attempts" stroke="#f59e0b" strokeWidth={2} fillOpacity={1} fill="url(#unreachableGrad)" />
+                  <Area type="monotone" dataKey="connected_calls" name="Connected Calls" stroke="#10b981" strokeWidth={2} fillOpacity={1} fill="url(#connectedGrad)" />
+                  <Area type="monotone" dataKey="total_calls" name="Total Dials" stroke="#6366f1" strokeWidth={2} fillOpacity={1} fill="url(#totalCallsGrad)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+      </div>
+      )}
+
+      {/* TAB 3: NUMBERS & BREAKDOWNS (Tally + Numbers Called + Detailed Breakdown) */}
+      {activeSectionTab === "tables" && (
+        <div className="space-y-3">
           {/* Counselor Call Tally Table */}
-          {reportData.counselorBreakdown && reportData.counselorBreakdown.length > 0 && (
-            <Card className="shadow-xs border-border/80 overflow-hidden">
-              <CardHeader className="p-4 bg-muted/20 border-b">
+          {reportData?.counselorBreakdown && reportData.counselorBreakdown.length > 0 && (
+            <Card className="py-0 gap-0 shadow-xs border-border/80 overflow-hidden">
+              <CardHeader className="p-3 bg-muted/20 border-b">
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
                   <Users className="w-4 h-4 text-indigo-500" />
                   <span>Counselor Call Tally (Synced Phone Logs &amp; Verification)</span>
@@ -1389,9 +1453,9 @@ export function AnalyticsDashboard({
           )}
 
           {/* Numbers Called Drill-Down Table */}
-          {reportData.numbersCalled && (
-            <Card className="shadow-xs border-border/80 overflow-hidden">
-              <CardHeader className="p-4 bg-muted/20 border-b space-y-3">
+          {reportData?.numbersCalled && (
+            <Card className="py-0 gap-0 shadow-xs border-border/80 overflow-hidden">
+              <CardHeader className="p-3 bg-muted/20 border-b space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
                     <CardTitle className="text-sm font-bold flex items-center gap-2">
@@ -1607,169 +1671,13 @@ export function AnalyticsDashboard({
         </div>
       )}
 
-      {/* DAILY CALLING & OUTREACH VELOCITY TREND */}
-      {callingTrendData.length > 0 && (
-        <Card className="shadow-xs border-border/80">
-          <CardHeader className="pb-3">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div>
-                <CardTitle className="text-sm font-bold flex items-center gap-2">
-                  <PhoneCall className="w-4 h-4 text-primary" />
-                  <span>Daily Calling & Outreach Velocity Trend</span>
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Operational outreach output: Total dials, answered conversations, and unreachable attempts over time
-                </CardDescription>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="text-xs font-medium gap-1.5 py-1 px-2.5 bg-muted/30">
-                  <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                  <span className="text-muted-foreground">Total Dials:</span>
-                  <span className="font-mono font-bold text-foreground">{callingStats.dials.toLocaleString()}</span>
-                </Badge>
-
-                <Badge variant="outline" className="text-xs font-medium gap-1.5 py-1 px-2.5 bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>Connected:</span>
-                  <span className="font-mono font-bold">{callingStats.connected.toLocaleString()} ({callingStats.rate}%)</span>
-                </Badge>
-
-                <Badge variant="outline" className="text-xs font-medium gap-1.5 py-1 px-2.5 bg-amber-500/10 border-amber-500/20 text-amber-600 dark:text-amber-400">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  <span>Unreachable:</span>
-                  <span className="font-mono font-bold">{callingStats.unreachable.toLocaleString()}</span>
-                </Badge>
-
-                <Badge variant="secondary" className="font-mono text-xs">
-                  {callingTrendData.length} {callingTrendData[0]?.time_label ? "Hour Slots" : "Days"}
-                </Badge>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={callingTrendData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
-                  <defs>
-                    <linearGradient id="connectedGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="unreachableGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.35} />
-                      <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0} />
-                    </linearGradient>
-                    <linearGradient id="totalCallsGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6366f1" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#6366f1" stopOpacity={0.0} />
-                    </linearGradient>
-                  </defs>
-                  <XAxis 
-                    dataKey="date" 
-                    tick={{ fontSize: 10 }} 
-                    tickFormatter={(val: string) => {
-                      if (val && val.length === 10 && val.includes("-")) {
-                        try {
-                          const parts = val.split("-");
-                          const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-                          return d.toLocaleDateString("en-IN", { month: "short", day: "numeric" });
-                        } catch {
-                          return val;
-                        }
-                      }
-                      return val;
-                    }}
-                  />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip
-                    content={({ active, payload, label }) => {
-                      if (!active || !payload || !payload.length) return null;
-                      const item = payload[0]?.payload;
-                      const total = item?.total_calls ?? item?.calls ?? 0;
-                      const connected = item?.connected_calls ?? item?.connected ?? 0;
-                      const unreachable = item?.unreachable_calls ?? item?.unreachable ?? 0;
-                      const rate = total > 0 ? Math.round((connected / total) * 100) : 0;
-                      let formattedLabel = String(label);
-                      if (formattedLabel.length === 10 && formattedLabel.includes("-")) {
-                        const parts = formattedLabel.split("-");
-                        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-                        formattedLabel = d.toLocaleDateString("en-IN", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
-                      } else if (item?.time_label) {
-                        formattedLabel = `Time Slot: ${item.time_label}`;
-                      }
-
-                      return (
-                        <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-xl shadow-lg text-xs space-y-1.5 min-w-[200px]">
-                          <div className="font-bold text-foreground border-b border-border/60 pb-1.5 flex items-center justify-between">
-                            <span>{formattedLabel}</span>
-                            <Badge variant="outline" className="text-[10px] font-mono px-1.5 py-0 bg-primary/10 border-primary/20 text-primary">
-                              {rate}% Connected
-                            </Badge>
-                          </div>
-                          <div className="flex items-center justify-between text-muted-foreground pt-0.5">
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-indigo-500" />
-                              Total Calls Dialed:
-                            </span>
-                            <span className="font-mono font-bold text-foreground">{Number(total).toLocaleString()}</span>
-                          </div>
-                          <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400">
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                              Connected Calls:
-                            </span>
-                            <span className="font-mono font-bold">{Number(connected).toLocaleString()}</span>
-                          </div>
-                          <div className="flex items-center justify-between text-amber-600 dark:text-amber-400">
-                            <span className="flex items-center gap-1.5">
-                              <span className="w-2 h-2 rounded-full bg-amber-500" />
-                              Unreachable Attempts:
-                            </span>
-                            <span className="font-mono font-bold">{Number(unreachable).toLocaleString()}</span>
-                          </div>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="unreachable_calls"
-                    name="Unreachable Attempts"
-                    stroke="#f59e0b"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#unreachableGrad)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="connected_calls"
-                    name="Connected Calls"
-                    stroke="#10b981"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#connectedGrad)"
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="total_calls"
-                    name="Total Dials"
-                    stroke="#6366f1"
-                    strokeWidth={2}
-                    fillOpacity={1}
-                    fill="url(#totalCallsGrad)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
+      {/* TAB 2: FUNNEL & CHARTS */}
+      {activeSectionTab === "charts" && (
+      <div className="space-y-3">
       {/* ADMISSIONS CONVERSION FUNNEL */}
       {funnel.length > 0 && (
-        <Card className="shadow-xs border-primary/20 bg-gradient-to-b from-card to-muted/10">
-          <CardHeader className="pb-3">
+        <Card size="sm" className="shadow-xs border-primary/20 bg-gradient-to-b from-card to-muted/10">
+          <CardHeader>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
@@ -1780,12 +1688,48 @@ export function AnalyticsDashboard({
                   Stage-by-stage conversion and student drop-off metrics for selected filters
                 </CardDescription>
               </div>
-              <Badge variant="outline" className="font-mono text-xs w-fit">
-                {funnel[funnel.length - 1]?.percentage}% Overall Conversion
-              </Badge>
+              <div className="flex flex-wrap items-center gap-2">
+                {customFunnelCategories.length > 0 && (
+                  <div className="inline-flex items-center p-0.5 rounded-lg bg-muted/50 border border-border/70">
+                    <button
+                      type="button"
+                      onClick={() => setFunnelViewMode("status")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                        funnelViewMode === "status"
+                          ? "bg-background text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Pipeline Status
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setFunnelViewMode("custom")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                        funnelViewMode === "custom"
+                          ? "bg-background text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Custom Outcome Funnel
+                    </button>
+                  </div>
+                )}
+                <Badge variant="outline" className="font-mono text-xs w-fit">
+                  {funnel[funnel.length - 1]?.percentage}% Overall Conversion
+                </Badge>
+              </div>
             </div>
           </CardHeader>
           <CardContent>
+            {funnelViewMode === "custom" && customFunnelCategories.length > 0 ? (
+              <VisualSalesFunnel
+                categories={customFunnelCategories}
+                dispositions={dispositions}
+                totalLeads={customFunnelTotals.totalLeads}
+                unloggedLeads={customFunnelTotals.unloggedLeads}
+              />
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 relative">
               {funnel.map((stage, idx) => {
                 const colors = [
@@ -1836,15 +1780,16 @@ export function AnalyticsDashboard({
                 );
               })}
             </div>
+            )}
           </CardContent>
         </Card>
       )}
 
       {/* CHARTS GRID */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         {/* Status Distribution */}
-        <Card className="shadow-xs">
-          <CardHeader className="pb-2">
+        <Card size="sm" className="shadow-xs">
+          <CardHeader>
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <PieIcon className="w-4 h-4 text-primary" />
               <span>Lead Status Distribution</span>
@@ -1882,8 +1827,8 @@ export function AnalyticsDashboard({
         </Card>
 
         {/* Academic Stream Distribution */}
-        <Card className="shadow-xs">
-          <CardHeader className="pb-2">
+        <Card size="sm" className="shadow-xs">
+          <CardHeader>
             <CardTitle className="text-sm font-bold flex items-center gap-2">
               <BarChart3 className="w-4 h-4 text-primary" />
               <span>Students by Stream / Course</span>
@@ -1918,8 +1863,8 @@ export function AnalyticsDashboard({
 
         {/* Campaign Acquisition Performance */}
         {campaignData.length > 0 && (
-          <Card className="shadow-xs">
-            <CardHeader className="pb-2">
+          <Card size="sm" className="shadow-xs">
+            <CardHeader>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Target className="w-4 h-4 text-amber-500" />
                 <span>Campaign Attribution & Intake</span>
@@ -1951,8 +1896,8 @@ export function AnalyticsDashboard({
 
         {/* Telecalling Dispositions Breakdown */}
         {dispositionData.length > 0 && (
-          <Card className="shadow-xs">
-            <CardHeader className="pb-2">
+          <Card size="sm" className="shadow-xs">
+            <CardHeader>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <PhoneCall className="w-4 h-4 text-violet-500" />
                 <span>Logged Call Dispositions</span>
@@ -1988,8 +1933,8 @@ export function AnalyticsDashboard({
 
         {/* Counselor Workload Distribution */}
         {counselorData.length > 0 && (
-          <Card className="shadow-xs lg:col-span-2">
-            <CardHeader className="pb-2">
+          <Card size="sm" className="shadow-xs lg:col-span-2">
+            <CardHeader>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
                 <Users className="w-4 h-4 text-emerald-500" />
                 <span>Counselor Lead Workloads (Filtered Scope)</span>
@@ -2023,10 +1968,13 @@ export function AnalyticsDashboard({
           </Card>
         )}
       </div>
+      </div>
+      )}
 
-      {/* DETAILED TABULAR REPORTS SECTION */}
-      <Card className="shadow-xs border-border/80 overflow-hidden">
-        <CardHeader className="p-4 sm:p-5 bg-muted/20 border-b space-y-3">
+      {/* DETAILED TABULAR REPORTS SECTION (in Tables tab) */}
+      {activeSectionTab === "tables" && (
+      <Card className="py-0 gap-0 shadow-xs border-border/80 overflow-hidden">
+        <CardHeader className="p-3 bg-muted/20 border-b space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
@@ -2289,6 +2237,7 @@ export function AnalyticsDashboard({
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }

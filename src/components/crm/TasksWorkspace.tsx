@@ -356,150 +356,70 @@ export function TasksWorkspace({
         </div>
       )}
 
-      {/* Redesigned 2-Tab Mode Switcher: Calling Tasks vs Daily & Team Tasks */}
-      <div className="print:hidden flex items-center justify-between gap-3 flex-wrap">
-        <div className="inline-flex items-center p-1 rounded-xl border border-border/80 bg-muted/40 w-full sm:w-auto">
-          <button
-            type="button"
-            onClick={() => setTaskMode("calling")}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-              taskMode === "calling"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <PhoneCall className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Calling Tasks</span>
-            {tasksData.totalCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600">
-                {tasksData.totalCount}
-              </span>
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTaskMode("work")}
-            className={`flex-1 sm:flex-initial flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-              taskMode === "work"
-                ? "bg-background text-foreground shadow-sm"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            <ListChecks className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Daily &amp; Team Tasks</span>
-          </button>
+      {/* Compact Merged Mode Switcher & Workspace Header */}
+      <div className="print:hidden bg-card border border-border/80 rounded-xl px-3 py-2 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-3 flex-wrap">
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-border/80 bg-muted/40">
+            <button
+              type="button"
+              onClick={() => setTaskMode("calling")}
+              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                taskMode === "calling"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <PhoneCall className="w-3.5 h-3.5 text-indigo-500" />
+              <span>Calling Tasks</span>
+              {tasksData.totalCount > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600">
+                  {tasksData.totalCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTaskMode("work")}
+              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                taskMode === "work"
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <ListChecks className="w-3.5 h-3.5 text-emerald-500" />
+              <span>Daily &amp; Team Tasks</span>
+            </button>
+          </div>
+
+          {taskMode === "calling" && (
+            <div className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span className="font-semibold text-foreground">Callbacks &amp; Priorities</span>
+              <span>· SLA-sorted follow-up queue</span>
+            </div>
+          )}
         </div>
+
+        {taskMode === "calling" && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={loadTasks}
+            disabled={loading}
+            className="h-7 text-xs gap-1.5 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </Button>
+        )}
       </div>
 
       {taskMode === "work" ? (
         <WorkTasksBoard roleMode={roleMode} users={users} />
       ) : (
         <>
-      {/* Header */}
-      <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-1.5 text-primary font-semibold text-[11px] tracking-wider uppercase mb-0.5">
-            <Clock className="w-3.5 h-3.5 text-amber-500" />
-            <span>Prioritized Follow-Up & Callbacks Command Center</span>
-          </div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
-            Tasks, Callbacks & Counselor Priorities
-          </h1>
-          <p className="text-xs text-muted-foreground mt-0.5 max-w-xl">
-            Never drop a lead. Follow-up tasks auto-generated from bulk assignments, campaign switches,
-            and tag updates are routed here sorted by TL priority and SLA.
-          </p>
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={loadTasks}
-          disabled={loading}
-          className="h-8 text-xs gap-1.5 self-start md:self-auto cursor-pointer"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh Tasks</span>
-        </Button>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <div
-          onClick={() => setActiveTab("overdue")}
-          className={`p-3 rounded-xl border transition-all cursor-pointer ${
-            activeTab === "overdue"
-              ? "bg-red-500/10 border-red-500/40 shadow-2xs ring-1 ring-red-500/30"
-              : "bg-card border-border/80 hover:bg-muted/30"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">Overdue SLA</span>
-            <AlertTriangle className="w-3.5 h-3.5 text-red-500" />
-          </div>
-          <div className="text-xl font-bold font-mono text-red-600 dark:text-red-400 mt-1">
-            {tasksData.overdue.length}
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Missed SLA: needs immediate attention</p>
-        </div>
-
-        <div
-          onClick={() => setActiveTab("today")}
-          className={`p-3 rounded-xl border transition-all cursor-pointer ${
-            activeTab === "today"
-              ? "bg-amber-500/10 border-amber-500/40 shadow-2xs ring-1 ring-amber-500/30"
-              : "bg-card border-border/80 hover:bg-muted/30"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">Due Today</span>
-            <Clock className="w-3.5 h-3.5 text-amber-500" />
-          </div>
-          <div className="text-xl font-bold font-mono text-amber-600 dark:text-amber-400 mt-1">
-            {tasksData.today.length}
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Today&apos;s active calling queue</p>
-        </div>
-
-        <div
-          onClick={() => setActiveTab("upcoming")}
-          className={`p-3 rounded-xl border transition-all cursor-pointer ${
-            activeTab === "upcoming"
-              ? "bg-blue-500/10 border-blue-500/40 shadow-2xs ring-1 ring-blue-500/30"
-              : "bg-card border-border/80 hover:bg-muted/30"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">Upcoming</span>
-            <Calendar className="w-3.5 h-3.5 text-blue-500" />
-          </div>
-          <div className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1">
-            {tasksData.upcoming.length}
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Future booked consultations & tasks</p>
-        </div>
-
-        <div
-          onClick={() => setActiveTab("completed")}
-          className={`p-3 rounded-xl border transition-all cursor-pointer ${
-            activeTab === "completed"
-              ? "bg-emerald-500/10 border-emerald-500/40 shadow-2xs ring-1 ring-emerald-500/30"
-              : "bg-card border-border/80 hover:bg-muted/30"
-          }`}
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted-foreground">Completed Tasks</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-          </div>
-          <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-            {tasksData.completed.length}
-          </div>
-          <p className="text-[10px] text-muted-foreground mt-0.5">Resolved follow-up items</p>
-        </div>
-      </div>
-
       {/* Filter Toolbar */}
-      <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
+      <div className="bg-card border border-border/80 rounded-xl p-2.5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
         {/* Tab Pills */}
         <div className="flex items-center gap-1.5 p-1 bg-muted/40 rounded-xl border w-full md:w-auto overflow-x-auto">
           <button
@@ -611,16 +531,16 @@ export function TasksWorkspace({
 
       {/* Task Cards List */}
       {loading ? (
-        <div className="py-24 text-center text-xs text-muted-foreground bg-card border rounded-2xl">
-          <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary opacity-60" />
+        <div className="py-10 text-center text-xs text-muted-foreground bg-card border rounded-xl">
+          <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-primary opacity-60" />
           <span>Loading priority tasks from database...</span>
         </div>
       ) : currentList.length === 0 ? (
-        <div className="py-24 text-center bg-card border rounded-2xl shadow-sm space-y-3">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
-            <CheckCircle2 className="w-7 h-7" />
+        <div className="py-10 text-center bg-card border rounded-xl shadow-2xs space-y-2">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-5 h-5" />
           </div>
-          <h3 className="text-base font-bold text-foreground">
+          <h3 className="text-sm font-bold text-foreground">
             Zero Pending Tasks in This Category
           </h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
@@ -628,7 +548,7 @@ export function TasksWorkspace({
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
           {currentList.map((task) => {
             const timeInfo = formatTaskTime(task.due_date || task.callback_at);
             const studentName = task.name || task.lead_name || "Student Lead";
@@ -638,7 +558,7 @@ export function TasksWorkspace({
             return (
               <div
                 key={task.id}
-                className={`bg-card border rounded-xl p-3 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between gap-2.5 group ${
+                className={`bg-card border rounded-xl p-2.5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between gap-1.5 group ${
                   isCompleted
                     ? "opacity-60 bg-muted/20 border-border/50"
                     : task.priority === "urgent"
@@ -687,7 +607,7 @@ export function TasksWorkspace({
                   </div>
 
                   {/* Task Title & Instructions */}
-                  <div className="mt-2.5 p-2.5 rounded-xl bg-muted/30 border border-border/60 text-xs text-foreground/90 space-y-1">
+                  <div className="mt-1.5 p-2 rounded-lg bg-muted/30 border border-border/60 text-xs text-foreground/90 space-y-0.5">
                     <div className="font-semibold text-foreground flex items-center gap-1.5">
                       {isCompleted ? (
                         <CheckCheck className="w-3.5 h-3.5 text-emerald-500" />
@@ -705,7 +625,7 @@ export function TasksWorkspace({
                 </div>
 
                 {/* Bottom Actions Bar */}
-                <div className="flex items-center justify-between pt-2 border-t border-border/60">
+                <div className="flex items-center justify-between pt-1.5 border-t border-border/60">
                   <div className="flex items-center gap-1.5">
                     {/* Mark Complete Button */}
                     {!isCompleted && (

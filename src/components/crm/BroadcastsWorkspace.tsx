@@ -14,16 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
-  Eye,
+  Loader2,
   Megaphone,
   Plus,
   RefreshCw,
@@ -82,12 +77,18 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
   const [newBtnVariant, setNewBtnVariant] = useState<BroadcastActionVariant>("primary");
   const [requireAck, setRequireAck] = useState(false);
 
-  // Audit Detail Modal
-  const [auditLoading, setAuditLoading] = useState(false);
-  const [auditDetail, setAuditDetail] = useState<{
-    broadcast: BroadcastRecord;
-    recipients: BroadcastRecipientRecord[];
-  } | null>(null);
+  // Inline Audit Accordion State
+  const [expandedAuditId, setExpandedAuditId] = useState<number | null>(null);
+  const [auditLoadingId, setAuditLoadingId] = useState<number | null>(null);
+  const [auditCache, setAuditCache] = useState<
+    Record<
+      number,
+      {
+        broadcast: BroadcastRecord;
+        recipients: BroadcastRecipientRecord[];
+      }
+    >
+  >({});
 
   const loadBroadcasts = useCallback(async () => {
     setLoading(true);
@@ -200,83 +201,88 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
     }
   };
 
-  const openAudit = async (broadcastId: number) => {
-    setAuditLoading(true);
+  const toggleAudit = async (broadcastId: number) => {
+    if (expandedAuditId === broadcastId) {
+      setExpandedAuditId(null);
+      return;
+    }
+    setExpandedAuditId(broadcastId);
+    if (auditCache[broadcastId]) return;
+    setAuditLoadingId(broadcastId);
     try {
       const res = await fetch(`/api/broadcasts/${broadcastId}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setAuditDetail(data);
+        setAuditCache((prev) => ({ ...prev, [broadcastId]: data }));
       }
     } finally {
-      setAuditLoading(false);
+      setAuditLoadingId(null);
     }
   };
 
   return (
-    <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
+    <div className="p-3 sm:p-4 max-w-7xl mx-auto space-y-3">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-foreground flex items-center gap-2">
-            <Megaphone className="w-5 h-5 text-indigo-600" />
-            <span>Broadcast & Action Alerts</span>
-          </h2>
-          <p className="text-xs text-muted-foreground mt-0.5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Megaphone className="w-4 h-4 text-indigo-600 shrink-0" />
+          <h2 className="text-base font-bold text-foreground truncate">Broadcast & Action Alerts</h2>
+          <span className="hidden md:inline text-xs text-muted-foreground truncate">
+            ·{" "}
             {currentUser?.role === "team_lead"
-              ? "Send targeted announcements & action prompts to your team pod with full delivery and response tracking."
-              : "Broadcast announcements & interactive action prompts to all users, specific roles, or individuals across web & Android."}
-          </p>
+              ? "Team pod announcements & response tracking"
+              : "Targeted announcements & action prompts across web & Android"}
+          </span>
         </div>
-        <Button variant="outline" size="sm" onClick={loadBroadcasts} disabled={loading} className="h-8 gap-1.5 text-xs">
+        <Button variant="outline" size="sm" onClick={loadBroadcasts} disabled={loading} className="h-7 gap-1.5 text-xs shrink-0">
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh</span>
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Composer Card */}
         <form
           onSubmit={handleSend}
-          className="lg:col-span-5 bg-card border border-border/80 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs"
+          className="lg:col-span-5 bg-card border border-border/80 rounded-xl p-3.5 space-y-2.5 shadow-2xs"
         >
-          <div className="flex items-center justify-between border-b border-border/60 pb-3">
-            <span className="text-sm font-bold text-foreground">Compose Broadcast</span>
+          <div className="flex items-center justify-between border-b border-border/60 pb-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-foreground">Compose Broadcast</span>
             <Badge variant="outline" className="text-[11px] font-semibold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20">
               {previewRecipientCount} recipient{previewRecipientCount === 1 ? "" : "s"}
             </Badge>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Title *</label>
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-foreground">Title *</label>
             <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Urgent: Evening Calling Sprint at 5 PM"
-              className="h-9 text-xs"
+              className="h-8 text-xs"
               required
             />
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-semibold text-foreground">Message *</label>
+          <div className="space-y-1">
+            <label className="text-[11px] font-semibold text-foreground">Message *</label>
             <textarea
-              rows={3}
+              rows={2}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Write clear instructions for your team..."
-              className="w-full rounded-xl border border-border bg-background p-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-y"
+              className="w-full rounded-lg border border-border bg-background p-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-y"
               required
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Priority</label>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-foreground">Priority</label>
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full h-9 rounded-lg border border-border bg-background px-2.5 text-xs"
+                className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs"
               >
                 <option value="normal">Normal</option>
                 <option value="high">High</option>
@@ -285,12 +291,12 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
               </select>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-foreground">Target Audience</label>
+            <div className="space-y-1">
+              <label className="text-[11px] font-semibold text-foreground">Target Audience</label>
               <select
                 value={targetType}
                 onChange={(e) => setTargetType(e.target.value as BroadcastTargetType)}
-                className="w-full h-9 rounded-lg border border-border bg-background px-2.5 text-xs"
+                className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs"
               >
                 <option value="all">
                   {currentUser?.role === "team_lead" ? "All My Team Pod" : "All Active Users"}
@@ -302,9 +308,9 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
           </div>
 
           {targetType === "roles" && (
-            <div className="space-y-1.5 p-3 rounded-xl bg-muted/30 border border-border/60">
+            <div className="space-y-1 p-2.5 rounded-lg bg-muted/30 border border-border/60">
               <div className="text-[11px] font-semibold text-muted-foreground">Select Roles</div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1">
                 {availableRoles.map((r) => {
                   const active = selectedRoles.includes(r.value);
                   return (
@@ -312,7 +318,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
                       key={r.value}
                       type="button"
                       onClick={() => toggleRole(r.value)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer transition-colors ${
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
                         active
                           ? "bg-indigo-600 text-white border-indigo-600"
                           : "bg-background text-foreground border-border hover:bg-muted"
@@ -327,9 +333,9 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
           )}
 
           {targetType === "users" && (
-            <div className="space-y-1.5 p-3 rounded-xl bg-muted/30 border border-border/60 max-h-40 overflow-y-auto">
+            <div className="space-y-1 p-2.5 rounded-lg bg-muted/30 border border-border/60 max-h-32 overflow-y-auto">
               <div className="text-[11px] font-semibold text-muted-foreground">Select Users</div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
                 {eligibleUsers.map((u) => {
                   const active = selectedUserIds.includes(u.id);
                   return (
@@ -337,7 +343,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
                       key={u.id}
                       type="button"
                       onClick={() => toggleUser(u.id)}
-                      className={`px-2.5 py-1.5 rounded-lg text-left text-xs border cursor-pointer flex items-center justify-between gap-1.5 ${
+                      className={`px-2 py-1 rounded-md text-left text-[11px] border cursor-pointer flex items-center justify-between gap-1 ${
                         active
                           ? "bg-indigo-600/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/40 font-semibold"
                           : "bg-background text-foreground border-border hover:bg-muted"
@@ -355,20 +361,20 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
           )}
 
           {/* Dynamic Action Buttons Builder */}
-          <div className="space-y-2.5 p-3 rounded-xl bg-muted/20 border border-border/60">
+          <div className="space-y-2 p-2.5 rounded-lg bg-muted/20 border border-border/60">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-foreground">
-                Dynamic Action Buttons ({actionButtons.length}/6)
+              <label className="text-[11px] font-semibold text-foreground">
+                Action Buttons ({actionButtons.length}/6)
               </label>
               <span className="text-[10px] text-muted-foreground">Single-click tracked</span>
             </div>
 
             {actionButtons.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1">
                 {actionButtons.map((btn) => (
                   <span
                     key={btn.id}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border ${VARIANT_CLASSES[btn.variant]}`}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${VARIANT_CLASSES[btn.variant]}`}
                   >
                     <span>{btn.label}</span>
                     <button
@@ -377,7 +383,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
                       className="opacity-80 hover:opacity-100 cursor-pointer"
                       title="Remove button"
                     >
-                      <Trash2 className="w-3 h-3" />
+                      <Trash2 className="w-2.5 h-2.5" />
                     </button>
                   </span>
                 ))}
@@ -389,12 +395,12 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
                 value={newBtnLabel}
                 onChange={(e) => setNewBtnLabel(e.target.value)}
                 placeholder="Custom button label..."
-                className="h-8 text-xs flex-1"
+                className="h-7 text-xs flex-1"
               />
               <select
                 value={newBtnVariant}
                 onChange={(e) => setNewBtnVariant(e.target.value as BroadcastActionVariant)}
-                className="h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                className="h-7 rounded-md border border-border bg-background px-1.5 text-[11px]"
               >
                 <option value="primary">Primary</option>
                 <option value="success">Success</option>
@@ -408,21 +414,21 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
                 size="sm"
                 onClick={handleAddButton}
                 disabled={!newBtnLabel.trim() || actionButtons.length >= 6}
-                className="h-8 px-2.5 text-xs gap-1 cursor-pointer"
+                className="h-7 px-2 text-xs gap-1 cursor-pointer"
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className="w-3 h-3" />
                 <span>Add</span>
               </Button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1">
               <span className="text-[10px] text-muted-foreground font-medium">Presets:</span>
               {BUTTON_PRESETS.map((p) => (
                 <button
                   key={p.id}
                   type="button"
                   onClick={() => handleAddPreset(p)}
-                  className="text-[11px] px-2 py-0.5 rounded-md border border-border bg-background hover:bg-muted text-foreground cursor-pointer"
+                  className="text-[10px] px-1.5 py-0.5 rounded border border-border bg-background hover:bg-muted text-foreground cursor-pointer"
                 >
                   + {p.label}
                 </button>
@@ -430,7 +436,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
             </div>
           </div>
 
-          <label className="flex items-center gap-2 text-xs cursor-pointer select-none">
+          <label className="flex items-center gap-2 text-[11px] cursor-pointer select-none">
             <input
               type="checkbox"
               checked={requireAck}
@@ -446,163 +452,171 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
           <Button
             type="submit"
             disabled={sending || previewRecipientCount === 0}
-            className="w-full h-9 text-xs font-semibold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+            className="w-full h-8 text-xs font-semibold gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{sending ? "Sending Broadcast..." : `Send Broadcast (${previewRecipientCount})`}</span>
           </Button>
         </form>
 
-        {/* Broadcast History & Audit List */}
-        <div className="lg:col-span-7 bg-card border border-border/80 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
-          <div className="flex items-center justify-between border-b border-border/60 pb-3">
-            <span className="text-sm font-bold text-foreground">Broadcast History & Audit</span>
-            <span className="text-xs text-muted-foreground">{broadcasts.length} recorded</span>
+        {/* Broadcast History & Inline Audit Accordion */}
+        <div className="lg:col-span-7 bg-card border border-border/80 rounded-xl p-3.5 space-y-2.5 shadow-2xs">
+          <div className="flex items-center justify-between border-b border-border/60 pb-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-foreground">Broadcast History & Audit</span>
+            <span className="text-[11px] text-muted-foreground">{broadcasts.length} recorded</span>
           </div>
 
           {broadcasts.length === 0 ? (
-            <div className="py-12 text-center text-xs text-muted-foreground space-y-1.5">
-              <Megaphone className="w-8 h-8 text-muted-foreground/30 mx-auto" />
+            <div className="py-8 text-center text-xs text-muted-foreground space-y-1">
+              <Megaphone className="w-7 h-7 text-muted-foreground/30 mx-auto" />
               <p className="font-semibold text-foreground">No broadcasts sent yet</p>
               <p>Use the composer to send your first team or role broadcast.</p>
             </div>
           ) : (
-            <div className="space-y-3">
-              {broadcasts.map((b) => (
-                <div
-                  key={b.id}
-                  className="p-3.5 rounded-xl border border-border/70 bg-muted/15 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold text-foreground">{b.title}</span>
-                        <Badge variant="outline" className="text-[10px] capitalize">
-                          {b.priority}
-                        </Badge>
-                        {b.require_ack && (
-                          <Badge variant="destructive" className="text-[10px] gap-1">
-                            <ShieldAlert className="w-2.5 h-2.5" />
-                            <span>Ack Required</span>
-                          </Badge>
+            <div className="space-y-2">
+              {broadcasts.map((b) => {
+                const isExpanded = expandedAuditId === b.id;
+                const detail = auditCache[b.id];
+                const isLoadingDetail = auditLoadingId === b.id;
+
+                return (
+                  <div
+                    key={b.id}
+                    className="rounded-lg border border-border/70 bg-muted/15 overflow-hidden"
+                  >
+                    <div className="p-3 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-xs font-bold text-foreground">{b.title}</span>
+                            <Badge variant="outline" className="text-[10px] py-0 capitalize">
+                              {b.priority}
+                            </Badge>
+                            {b.require_ack && (
+                              <Badge variant="destructive" className="text-[10px] py-0 gap-1">
+                                <ShieldAlert className="w-2.5 h-2.5" />
+                                <span>Ack Required</span>
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">{b.message}</p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => toggleAudit(b.id)}
+                          className="h-7 px-2 text-[11px] gap-1 shrink-0 cursor-pointer"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="w-3 h-3 text-primary" />
+                          ) : (
+                            <ChevronRight className="w-3 h-3" />
+                          )}
+                          <span>{isExpanded ? "Hide Audit" : "Audit"}</span>
+                        </Button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-border/50 text-[11px] text-muted-foreground">
+                        <div className="flex items-center gap-2.5 flex-wrap">
+                          <span className="flex items-center gap-1">
+                            <Users className="w-3 h-3" />
+                            <span>
+                              {b.read_count ?? 0}/{b.total_recipients} read
+                            </span>
+                          </span>
+                          <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>
+                              {b.responded_count ?? 0}/{b.total_recipients} responded
+                            </span>
+                          </span>
+                          {b.action_breakdown &&
+                            Object.entries(b.action_breakdown).map(([label, count]) => (
+                              <Badge key={label} variant="outline" className="text-[10px] py-0 bg-background">
+                                {label}: {count}
+                              </Badge>
+                            ))}
+                        </div>
+                        <span className="flex items-center gap-1 font-mono text-[10px]">
+                          <Clock className="w-3 h-3" />
+                          {new Date(b.created_at).toLocaleString("en-IN", {
+                            dateStyle: "short",
+                            timeStyle: "short",
+                          })}
+                          {" · "}
+                          {b.created_by_name}
+                        </span>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="border-t border-border/60 bg-background/70">
+                        {isLoadingDetail && !detail ? (
+                          <div className="p-4 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Loading recipient audit...</span>
+                          </div>
+                        ) : detail ? (
+                          <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                            <table className="w-full text-[11px]">
+                              <thead className="bg-muted/50 text-muted-foreground border-b border-border/70">
+                                <tr>
+                                  <th className="text-left px-3 py-1.5 font-semibold">Recipient</th>
+                                  <th className="text-left px-2.5 py-1.5 font-semibold">Role</th>
+                                  <th className="text-left px-2.5 py-1.5 font-semibold">Read At</th>
+                                  <th className="text-left px-2.5 py-1.5 font-semibold">Response</th>
+                                  <th className="text-left px-3 py-1.5 font-semibold">Responded At</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-border/50">
+                                {detail.recipients.map((r) => (
+                                  <tr key={r.id} className="hover:bg-muted/20">
+                                    <td className="px-3 py-1.5 font-medium text-foreground">
+                                      <div>{r.user_name}</div>
+                                      <div className="text-[10px] text-muted-foreground">{r.user_email}</div>
+                                    </td>
+                                    <td className="px-2.5 py-1.5 capitalize text-muted-foreground">
+                                      {r.user_role.replace("_", " ")}
+                                    </td>
+                                    <td className="px-2.5 py-1.5 text-muted-foreground">
+                                      {r.read_at
+                                        ? new Date(r.read_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
+                                        : "Unread"}
+                                    </td>
+                                    <td className="px-2.5 py-1.5">
+                                      {r.response_action_label ? (
+                                        <Badge className="text-[10px] py-0 bg-emerald-600 text-white">
+                                          {r.response_action_label}
+                                        </Badge>
+                                      ) : (
+                                        <span className="text-muted-foreground italic">Pending</span>
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-1.5 text-muted-foreground">
+                                      {r.responded_at
+                                        ? new Date(r.responded_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
+                                        : "—"}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        ) : (
+                          <div className="p-3 text-xs text-muted-foreground text-center">
+                            Unable to load recipient details.
+                          </div>
                         )}
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1">{b.message}</p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => openAudit(b.id)}
-                      disabled={auditLoading}
-                      className="h-7 px-2.5 text-[11px] gap-1 shrink-0 cursor-pointer"
-                    >
-                      <Eye className="w-3 h-3" />
-                      <span>Audit</span>
-                    </Button>
+                    )}
                   </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-[11px] text-muted-foreground">
-                    <div className="flex items-center gap-3 flex-wrap">
-                      <span className="flex items-center gap-1">
-                        <Users className="w-3 h-3" />
-                        <span>
-                          {b.read_count ?? 0}/{b.total_recipients} read
-                        </span>
-                      </span>
-                      <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
-                        <CheckCircle2 className="w-3 h-3" />
-                        <span>
-                          {b.responded_count ?? 0}/{b.total_recipients} responded
-                        </span>
-                      </span>
-                      {b.action_breakdown &&
-                        Object.entries(b.action_breakdown).map(([label, count]) => (
-                          <Badge key={label} variant="outline" className="text-[10px] bg-background">
-                            {label}: {count}
-                          </Badge>
-                        ))}
-                    </div>
-                    <span className="flex items-center gap-1 font-mono text-[10px]">
-                      <Clock className="w-3 h-3" />
-                      {new Date(b.created_at).toLocaleString("en-IN", {
-                        dateStyle: "short",
-                        timeStyle: "short",
-                      })}
-                      {" · "}
-                      {b.created_by_name}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
       </div>
-
-      {/* Recipient Audit Drill-Down Modal */}
-      <Dialog open={Boolean(auditDetail)} onOpenChange={(open) => !open && setAuditDetail(null)}>
-        <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-          {auditDetail && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-base font-bold">{auditDetail.broadcast.title}</DialogTitle>
-                <DialogDescription className="text-xs">
-                  Sent by {auditDetail.broadcast.created_by_name} on{" "}
-                  {new Date(auditDetail.broadcast.created_at).toLocaleString("en-IN")} ·{" "}
-                  {auditDetail.recipients.length} recipient(s)
-                </DialogDescription>
-              </DialogHeader>
-
-              <div className="border border-border/70 rounded-xl overflow-hidden mt-2">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground border-b border-border/70">
-                    <tr>
-                      <th className="text-left p-2.5 font-semibold">Recipient</th>
-                      <th className="text-left p-2.5 font-semibold">Role</th>
-                      <th className="text-left p-2.5 font-semibold">Read At</th>
-                      <th className="text-left p-2.5 font-semibold">Action Response</th>
-                      <th className="text-left p-2.5 font-semibold">Responded At</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/50">
-                    {auditDetail.recipients.map((r) => (
-                      <tr key={r.id}>
-                        <td className="p-2.5 font-medium text-foreground">
-                          <div>{r.user_name}</div>
-                          <div className="text-[10px] text-muted-foreground">{r.user_email}</div>
-                        </td>
-                        <td className="p-2.5 capitalize text-muted-foreground">
-                          {r.user_role.replace("_", " ")}
-                        </td>
-                        <td className="p-2.5 text-muted-foreground">
-                          {r.read_at
-                            ? new Date(r.read_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
-                            : "Unread"}
-                        </td>
-                        <td className="p-2.5">
-                          {r.response_action_label ? (
-                            <Badge className="text-[10px] bg-emerald-600 text-white">
-                              {r.response_action_label}
-                            </Badge>
-                          ) : (
-                            <span className="text-muted-foreground italic">Pending</span>
-                          )}
-                        </td>
-                        <td className="p-2.5 text-muted-foreground">
-                          {r.responded_at
-                            ? new Date(r.responded_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
-                            : "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

@@ -137,6 +137,21 @@ function initializeSchema(db: Database.Database) {
 
   // 4. Customizable Dispositions Table
   db.exec(`
+    -- 4a. Disposition Categories / Customizable Sales Funnel Stages
+    CREATE TABLE IF NOT EXISTS disposition_categories (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      behavior TEXT NOT NULL DEFAULT 'neutral', -- 'positive' | 'neutral' | 'unreachable' | 'negative'
+      color TEXT NOT NULL DEFAULT 'emerald',
+      icon TEXT NOT NULL DEFAULT 'flame',
+      display_order INTEGER NOT NULL DEFAULT 0,
+      is_funnel_stage INTEGER NOT NULL DEFAULT 1,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    -- 4. Customizable Dispositions Table
     CREATE TABLE IF NOT EXISTS dispositions (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
@@ -1286,6 +1301,22 @@ function seedInitialData(db: Database.Database) {
     ];
 
     for (const c of defaultCampaigns) insertCamp.run(c);
+  }
+
+  // Seed customizable Disposition Categories / Funnel Stages if empty
+  const catCount = db.prepare("SELECT COUNT(*) as count FROM disposition_categories").get() as { count: number };
+  if (catCount.count === 0) {
+    const insertCat = db.prepare(`
+      INSERT OR IGNORE INTO disposition_categories (id, label, subtitle, behavior, color, icon, display_order, is_funnel_stage)
+      VALUES (@id, @label, @subtitle, @behavior, @color, @icon, @display_order, @is_funnel_stage)
+    `);
+    const defaultCategories = [
+      { id: "positive", label: "Progressing", subtitle: "High intent & applied", behavior: "positive", color: "emerald", icon: "flame", display_order: 1, is_funnel_stage: 1 },
+      { id: "neutral", label: "Follow-up", subtitle: "Needs another call", behavior: "neutral", color: "amber", icon: "clock", display_order: 2, is_funnel_stage: 1 },
+      { id: "unreachable", label: "Unreachable", subtitle: "No answer / busy", behavior: "unreachable", color: "blue", icon: "phone", display_order: 3, is_funnel_stage: 1 },
+      { id: "negative", label: "Closed", subtitle: "Not interested / lost", behavior: "negative", color: "rose", icon: "x-circle", display_order: 4, is_funnel_stage: 0 },
+    ];
+    for (const c of defaultCategories) insertCat.run(c);
   }
 
   // Seed customizable Dispositions if empty

@@ -27,6 +27,8 @@ import {
   Save,
   Flame,
   Check,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 
 interface DispositionsWorkspaceProps {
@@ -53,10 +55,11 @@ export function DispositionsWorkspace({
   const [savingScoring, setSavingScoring] = useState(false);
   const [recalculatingBatch, setRecalculatingBatch] = useState(false);
   const [scoringMessage, setScoringMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [isScoringPanelExpanded, setIsScoringPanelExpanded] = useState(true);
+  const [isScoringPanelExpanded, setIsScoringPanelExpanded] = useState(false);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingDisposition, setEditingDisposition] = useState<Disposition | null>(null);
 
   const loadData = useCallback(async () => {
     try {
@@ -183,22 +186,22 @@ export function DispositionsWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Workspace Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center shadow-xs">
-            <Tag className="w-5 h-5" />
+    <div className="space-y-3">
+      {/* Compact Workspace Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-500 flex items-center justify-center shrink-0">
+            <Tag className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
-              <span>Call Dispositions & Outcomes</span>
+            <h2 className="text-base font-bold text-foreground tracking-tight flex items-center gap-2">
+              <span>Call Dispositions &amp; Outcomes</span>
               <Badge variant="outline" className="text-[10px] font-mono border-rose-500/30 text-rose-600 bg-rose-500/5">
-                {dispositions.length} Outcomes Registered
+                {dispositions.length} Outcomes
               </Badge>
             </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Standardized telecalling outcome tags, conversion scoring impact, and automatic callback scheduling rules.
+            <p className="text-[11px] text-muted-foreground">
+              Telecalling outcome tags, conversion scoring weights, and callback triggers.
             </p>
           </div>
         </div>
@@ -218,7 +221,10 @@ export function DispositionsWorkspace({
 
           <Button
             size="sm"
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setEditingDisposition(null);
+              setIsModalOpen(true);
+            }}
             className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -227,233 +233,229 @@ export function DispositionsWorkspace({
         </div>
       </div>
 
-      {/* KPI Cards Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Total Dispositions</span>
-            <Tag className="w-3.5 h-3.5 text-primary" />
+      {/* Unified 4-Stat Strip */}
+      <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-border/70 overflow-hidden">
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Total Dispositions</div>
+            <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">{dispositions.length}</div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums">
-            {dispositions.length}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Standard telecalling tags
-          </p>
+          <Tag className="w-4 h-4 text-primary shrink-0" />
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>High-Intent Outcomes</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">High-Intent (&gt;20 pts)</div>
+            <div className="text-lg font-bold tracking-tight text-emerald-600 tabular-nums">{positiveCount}</div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-emerald-600 font-sans tabular-nums">
-            {positiveCount}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Score weight &gt; 20 points
-          </p>
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Callback Triggers</span>
-            <Clock className="w-3.5 h-3.5 text-amber-500" />
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Callback Triggers</div>
+            <div className="text-lg font-bold tracking-tight text-amber-600 tabular-nums">{callbackCount}</div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-amber-600 font-sans tabular-nums">
-            {callbackCount}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Requires follow-up scheduling
-          </p>
+          <Clock className="w-4 h-4 text-amber-500 shrink-0" />
         </div>
 
-        <div className="p-3.5 rounded-xl border border-border/70 bg-card shadow-2xs space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Average Score Impact</span>
-            <TrendingUp className="w-3.5 h-3.5 text-blue-500" />
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Avg Score Impact</div>
+            <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+              {avgScore > 0 ? `+${avgScore}` : avgScore} pts
+            </div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground font-sans tabular-nums">
-            {avgScore > 0 ? `+${avgScore}` : avgScore} pts
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            Mean conversion weight
-          </p>
+          <TrendingUp className="w-4 h-4 text-blue-500 shrink-0" />
         </div>
       </div>
 
-      {/* Lead Ranking & Composite Scoring Engine Control Card */}
-      <div className="bg-card border border-border/80 rounded-2xl p-4 sm:p-5 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-border/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shrink-0">
-              <Sliders className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-                <span>Lead Ranking & Composite Scoring Algorithm</span>
-                <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/30 text-emerald-600 bg-emerald-500/5">
-                  0–100 Normalized Scale
-                </Badge>
-              </h3>
-              <p className="text-[11px] text-muted-foreground mt-0.5">
-                Automatically calculates student priority scores in real time based on academic records, call engagement outcomes, and dial attempt penalties.
-              </p>
-            </div>
+      {/* Collapsible Lead Ranking & Composite Scoring Engine */}
+      <div className="bg-card border border-border/80 rounded-xl shadow-2xs overflow-hidden">
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => setIsScoringPanelExpanded((prev) => !prev)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsScoringPanelExpanded((prev) => !prev);
+            }
+          }}
+          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-muted/20 transition-colors"
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            {isScoringPanelExpanded ? (
+              <ChevronDown className="w-4 h-4 text-primary shrink-0" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-muted-foreground shrink-0" />
+            )}
+            <Sliders className="w-3.5 h-3.5 text-primary shrink-0" />
+            <span className="text-xs font-bold text-foreground">
+              Lead Ranking &amp; Composite Scoring Algorithm
+            </span>
+            <Badge variant="outline" className="text-[10px] font-mono border-emerald-500/30 text-emerald-600 bg-emerald-500/5">
+              Acad {scoringConfig.academic_weight}% · Disp {scoringConfig.disposition_weight}% · Cutoff &ge;{scoringConfig.high_intent_threshold}
+            </Badge>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+          <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
             <Button
               size="sm"
               variant="outline"
               disabled={recalculatingBatch || savingScoring}
               onClick={() => handleSaveScoringConfig(true)}
-              className="h-8 text-xs font-semibold gap-1.5 border-border hover:bg-muted text-foreground cursor-pointer"
+              className="h-7 text-[11px] font-semibold gap-1 border-border hover:bg-muted text-foreground cursor-pointer"
               title="Recalculate 0-100 priority score for all database leads"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${recalculatingBatch ? "animate-spin text-primary" : "text-muted-foreground"}`} />
-              <span>{recalculatingBatch ? "Re-ranking Leads..." : "Recalculate Entire Database"}</span>
+              <RefreshCw className={`w-3 h-3 ${recalculatingBatch ? "animate-spin text-primary" : "text-muted-foreground"}`} />
+              <span>{recalculatingBatch ? "Re-ranking..." : "Recalculate All"}</span>
             </Button>
-
-            <Button
-              size="sm"
-              disabled={savingScoring || recalculatingBatch}
-              onClick={() => handleSaveScoringConfig(false)}
-              className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{savingScoring ? "Saving..." : "Save Algorithm Weights"}</span>
-            </Button>
+            {isScoringPanelExpanded && (
+              <Button
+                size="sm"
+                disabled={savingScoring || recalculatingBatch}
+                onClick={() => handleSaveScoringConfig(false)}
+                className="h-7 text-[11px] font-semibold gap-1 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
+              >
+                <Save className="w-3 h-3" />
+                <span>{savingScoring ? "Saving..." : "Save Weights"}</span>
+              </Button>
+            )}
           </div>
         </div>
 
-        {scoringMessage && (
-          <div
-            className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
-              scoringMessage.type === "success"
-                ? "bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 dark:text-emerald-300"
-                : "bg-rose-500/10 text-rose-700 border border-rose-500/20 dark:text-rose-300"
-            }`}
-          >
-            {scoringMessage.type === "success" ? (
-              <Check className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+        {isScoringPanelExpanded && (
+          <div className="px-3.5 pb-3.5 pt-2 border-t border-border/60 space-y-3">
+            {scoringMessage && (
+              <div
+                className={`p-2.5 rounded-lg text-xs flex items-center gap-2 ${
+                  scoringMessage.type === "success"
+                    ? "bg-emerald-500/10 text-emerald-700 border border-emerald-500/20 dark:text-emerald-300"
+                    : "bg-rose-500/10 text-rose-700 border border-rose-500/20 dark:text-rose-300"
+                }`}
+              >
+                {scoringMessage.type === "success" ? (
+                  <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                )}
+                <span>{scoringMessage.text}</span>
+              </div>
             )}
-            <span>{scoringMessage.text}</span>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {/* Weight 1: Academic Baseline */}
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">Academic Baseline</span>
+                  <span className="font-mono text-xs font-bold text-primary">{scoringConfig.academic_weight}%</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground leading-tight">
+                  Weight given to school percentage or exam percentiles (JEE/NEET).
+                </p>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={scoringConfig.academic_weight}
+                  onChange={(e) => {
+                    const acad = Number(e.target.value);
+                    setScoringConfig((prev) => ({
+                      ...prev,
+                      academic_weight: acad,
+                      disposition_weight: 100 - acad,
+                    }));
+                  }}
+                  className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
+                />
+              </div>
+
+              {/* Weight 2: Disposition Engagement */}
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">Disposition Points</span>
+                  <span className="font-mono text-xs font-bold text-emerald-600">{scoringConfig.disposition_weight}%</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground leading-tight">
+                  Weight derived from caller disposition point values below.
+                </p>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={scoringConfig.disposition_weight}
+                  onChange={(e) => {
+                    const disp = Number(e.target.value);
+                    setScoringConfig((prev) => ({
+                      ...prev,
+                      disposition_weight: disp,
+                      academic_weight: 100 - disp,
+                    }));
+                  }}
+                  className="w-full accent-emerald-500 h-1.5 bg-muted rounded-lg cursor-pointer"
+                />
+              </div>
+
+              {/* Penalty: Dial Attempt Penalty */}
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground">Attempt Penalty</span>
+                  <span className="font-mono text-xs font-bold text-rose-600">-{scoringConfig.attempt_penalty} pts</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground leading-tight">
+                  Points subtracted for each failed / unreachable call attempt.
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={25}
+                    value={scoringConfig.attempt_penalty}
+                    onChange={(e) =>
+                      setScoringConfig((prev) => ({ ...prev, attempt_penalty: Number(e.target.value) || 0 }))
+                    }
+                    className="h-7 text-xs font-mono font-bold bg-background"
+                  />
+                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">pts / attempt</span>
+                </div>
+              </div>
+
+              {/* High Intent Threshold */}
+              <div className="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-foreground flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5 text-amber-500" />
+                    <span>High Intent Cutoff</span>
+                  </span>
+                  <span className="font-mono text-xs font-bold text-amber-600">&ge; {scoringConfig.high_intent_threshold}</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground leading-tight">
+                  Minimum score required to qualify for the High Intent Work Queue.
+                </p>
+                <div className="flex items-center gap-2">
+                  <Input
+                    type="number"
+                    min={40}
+                    max={95}
+                    value={scoringConfig.high_intent_threshold}
+                    onChange={(e) =>
+                      setScoringConfig((prev) => ({ ...prev, high_intent_threshold: Number(e.target.value) || 70 }))
+                    }
+                    className="h-7 text-xs font-mono font-bold bg-background"
+                  />
+                  <span className="text-[11px] text-muted-foreground whitespace-nowrap">min score</span>
+                </div>
+              </div>
+            </div>
           </div>
         )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 pt-1">
-          {/* Weight 1: Academic Baseline */}
-          <div className="p-3.5 rounded-xl border border-border/70 bg-muted/20 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">Academic Baseline</span>
-              <span className="font-mono text-xs font-bold text-primary">{scoringConfig.academic_weight}%</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground leading-tight">
-              Weight given to school percentage or exam percentiles (JEE/NEET).
-            </p>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={scoringConfig.academic_weight}
-              onChange={(e) => {
-                const acad = Number(e.target.value);
-                setScoringConfig((prev) => ({
-                  ...prev,
-                  academic_weight: acad,
-                  disposition_weight: 100 - acad,
-                }));
-              }}
-              className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
-            />
-          </div>
-
-          {/* Weight 2: Disposition Engagement */}
-          <div className="p-3.5 rounded-xl border border-border/70 bg-muted/20 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">Disposition Points</span>
-              <span className="font-mono text-xs font-bold text-emerald-600">{scoringConfig.disposition_weight}%</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground leading-tight">
-              Weight derived from caller disposition point values below.
-            </p>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={scoringConfig.disposition_weight}
-              onChange={(e) => {
-                const disp = Number(e.target.value);
-                setScoringConfig((prev) => ({
-                  ...prev,
-                  disposition_weight: disp,
-                  academic_weight: 100 - disp,
-                }));
-              }}
-              className="w-full accent-emerald-500 h-1.5 bg-muted rounded-lg cursor-pointer"
-            />
-          </div>
-
-          {/* Penalty: Dial Attempt Penalty */}
-          <div className="p-3.5 rounded-xl border border-border/70 bg-muted/20 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground">Attempt Penalty</span>
-              <span className="font-mono text-xs font-bold text-rose-600">-{scoringConfig.attempt_penalty} pts</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground leading-tight">
-              Points subtracted for each failed / unreachable call attempt.
-            </p>
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={0}
-                max={25}
-                value={scoringConfig.attempt_penalty}
-                onChange={(e) =>
-                  setScoringConfig((prev) => ({ ...prev, attempt_penalty: Number(e.target.value) || 0 }))
-                }
-                className="h-7 text-xs font-mono font-bold bg-background"
-              />
-              <span className="text-[11px] text-muted-foreground whitespace-nowrap">pts / attempt</span>
-            </div>
-          </div>
-
-          {/* High Intent Threshold */}
-          <div className="p-3.5 rounded-xl border border-border/70 bg-muted/20 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-foreground flex items-center gap-1">
-                <Flame className="w-3.5 h-3.5 text-amber-500" />
-                <span>High Intent Cutoff</span>
-              </span>
-              <span className="font-mono text-xs font-bold text-amber-600">&ge; {scoringConfig.high_intent_threshold}</span>
-            </div>
-            <p className="text-[10px] text-muted-foreground leading-tight">
-              Minimum score required to qualify for the High Intent Work Queue.
-            </p>
-            <div className="flex items-center gap-2">
-              <Input
-                type="number"
-                min={40}
-                max={95}
-                value={scoringConfig.high_intent_threshold}
-                onChange={(e) =>
-                  setScoringConfig((prev) => ({ ...prev, high_intent_threshold: Number(e.target.value) || 70 }))
-                }
-                className="h-7 text-xs font-mono font-bold bg-background"
-              />
-              <span className="text-[11px] text-muted-foreground whitespace-nowrap">min score</span>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card p-2.5 rounded-xl border border-border/80 shadow-2xs">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -494,27 +496,6 @@ export function DispositionsWorkspace({
 
       {/* Dispositions Table */}
       <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-xs">
-        <div className="p-4 border-b border-border/60 flex items-center justify-between bg-muted/20">
-          <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-foreground">
-              Call Outcomes Directory ({filteredDispositions.length} Displayed)
-            </h3>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              Counselors select these disposition outcomes during and after student counseling phone calls.
-            </p>
-          </div>
-
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setIsModalOpen(true)}
-            className="h-7 text-xs font-semibold gap-1.5"
-          >
-            <Plus className="w-3 h-3" />
-            <span>Add New</span>
-          </Button>
-        </div>
-
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-muted/40 border-b border-border/80 text-muted-foreground font-semibold">
@@ -613,7 +594,10 @@ export function DispositionsWorkspace({
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => setIsModalOpen(true)}
+                          onClick={() => {
+                            setEditingDisposition(d);
+                            setIsModalOpen(true);
+                          }}
                           className="h-7 text-xs gap-1 text-muted-foreground hover:text-foreground"
                           title="Edit disposition settings"
                         >
@@ -643,8 +627,11 @@ export function DispositionsWorkspace({
       {/* Dispositions Manager Modal */}
       <DispositionsManagerModal
         isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        dispositions={dispositions}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingDisposition(null);
+        }}
+        dispositions={editingDisposition ? [editingDisposition] : dispositions}
         campaigns={campaigns}
         onDispositionsChange={() => {
           loadData();

@@ -36,7 +36,13 @@ export function AssignmentReportsWorkspace() {
       const res = await fetch("/api/assignments/report");
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load assignment reports");
-      setBatches(data.batches || []);
+      const loaded: AssignmentBatchSummary[] = data.batches || [];
+      setBatches(loaded);
+      if (loaded.length > 0) {
+        setExpandedIds((prev) =>
+          Object.keys(prev).length === 0 ? { [loaded[0].id]: true } : prev
+        );
+      }
     } catch (err: any) {
       setError(err.message || "Failed to load assignment reports");
     } finally {
@@ -129,9 +135,9 @@ export function AssignmentReportsWorkspace() {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Header Toolbar */}
-      <div className="bg-card border border-border/80 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-2xs print:hidden">
+      <div className="bg-card border border-border/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs print:hidden">
         <div>
           <h2 className="text-base font-bold text-foreground flex items-center gap-2">
             <Layers className="w-4 h-4 text-primary" />
@@ -230,37 +236,44 @@ export function AssignmentReportsWorkspace() {
 
       {/* Summary KPI Strip */}
       {!loading && filtered.length > 0 && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 print:hidden">
-          <div className="bg-card border border-border/80 rounded-xl p-3.5 shadow-2xs">
-            <div className="text-[11px] font-semibold text-muted-foreground">Active Batches</div>
-            <div className="text-xl font-bold text-foreground mt-0.5">{filtered.length}</div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              {totals.assigned.toLocaleString("en-IN")} total assigned leads
+        <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden print:hidden">
+          <div className="py-2 px-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Active Batches</div>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-lg font-bold text-foreground tabular-nums">{filtered.length}</span>
+              <span className="text-[11px] text-muted-foreground">
+                {totals.assigned.toLocaleString("en-IN")} assigned
+              </span>
             </div>
           </div>
-          <div className="bg-card border border-border/80 rounded-xl p-3.5 shadow-2xs">
-            <div className="text-[11px] font-semibold text-muted-foreground">Dialed Progress</div>
-            <div className="text-xl font-bold text-foreground mt-0.5">{overallDialPct}%</div>
-            <div className="w-full h-1.5 bg-muted rounded-full mt-1.5 overflow-hidden">
-              <div className="h-full bg-primary rounded-full" style={{ width: `${Math.min(100, overallDialPct)}%` }} />
+          <div className="py-2 px-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Dialed Progress</div>
+            <div className="flex items-center gap-2 mt-0.5">
+              <span className="text-lg font-bold text-foreground tabular-nums">{overallDialPct}%</span>
+              <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+                <div className="h-full bg-primary rounded-full" style={{ width: `${Math.min(100, overallDialPct)}%` }} />
+              </div>
             </div>
           </div>
-          <div className="bg-card border border-border/80 rounded-xl p-3.5 shadow-2xs">
-            <div className="text-[11px] font-semibold text-muted-foreground">Follow-ups Scheduled</div>
-            <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-0.5">
-              {totals.followups.toLocaleString("en-IN")}
-            </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">
-              {totals.claimed.toLocaleString("en-IN")} leads claimed by callers
+          <div className="py-2 px-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Follow-ups Scheduled</div>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-lg font-bold text-amber-600 dark:text-amber-400 tabular-nums">
+                {totals.followups.toLocaleString("en-IN")}
+              </span>
+              <span className="text-[11px] text-muted-foreground">
+                {totals.claimed.toLocaleString("en-IN")} claimed
+              </span>
             </div>
           </div>
-          <div className="bg-card border border-border/80 rounded-xl p-3.5 shadow-2xs">
-            <div className="text-[11px] font-semibold text-muted-foreground">Positive Conversions</div>
-            <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-              {totals.positive.toLocaleString("en-IN")}{" "}
+          <div className="py-2 px-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Positive Conversions</div>
+            <div className="flex items-baseline gap-1.5 mt-0.5">
+              <span className="text-lg font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                {totals.positive.toLocaleString("en-IN")}
+              </span>
               <span className="text-xs font-semibold text-muted-foreground">({overallConvPct}%)</span>
             </div>
-            <div className="text-[11px] text-muted-foreground mt-0.5">Interested / Admitted rate</div>
           </div>
         </div>
       )}
@@ -272,12 +285,12 @@ export function AssignmentReportsWorkspace() {
       )}
 
       {loading ? (
-        <div className="bg-card border border-border/80 rounded-2xl p-10 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <div className="bg-card border border-border/80 rounded-xl p-6 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>Loading assignment batch reports...</span>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-card border border-dashed border-border/80 rounded-2xl p-10 text-center space-y-1.5">
+        <div className="bg-card border border-dashed border-border/80 rounded-xl p-6 text-center space-y-1">
           <p className="text-sm font-semibold text-foreground">No named assignment batches found yet</p>
           <p className="text-xs text-muted-foreground">
             Use Bulk Lead Allocation on the Leads page and give your assignment a name to track caller progress here.

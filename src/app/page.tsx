@@ -1664,7 +1664,7 @@ export default function CRMPage() {
       {/* Main App Container */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar */}
-        <header className="h-14 border-b border-border/80 bg-card/80 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4 shrink-0">
+        <header className="h-12 border-b border-border/80 bg-card/80 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           {/* Left Header: Logo + View Title */}
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <h1 className="text-xs sm:text-base font-bold text-foreground capitalize flex items-center gap-2 truncate">
@@ -1787,13 +1787,13 @@ export default function CRMPage() {
           <main
             className={
               currentView === "whatsapp"
-                ? "flex-1 overflow-hidden p-0 min-w-0 h-[calc(100vh-56px)]"
-                : "flex-1 overflow-y-auto p-3 sm:p-5 pb-24 md:pb-6 min-w-0"
+                ? "flex-1 overflow-hidden p-0 min-w-0 h-[calc(100vh-48px)]"
+                : "flex-1 overflow-y-auto p-2.5 sm:px-4 sm:pt-3 pb-20 md:pb-5 min-w-0"
             }
           >
           {/* VIEW 1: LEADS WORKSPACE */}
           {currentView === "leads" && (
-            <div className="space-y-3.5 max-w-[1600px] mx-auto">
+            <div className="space-y-2.5 max-w-[1600px] mx-auto">
               {/* Ultra-Clean Compact KPI Bar */}
               <CompactKpiBar
                 summary={summary}

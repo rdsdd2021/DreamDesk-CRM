@@ -49,7 +49,8 @@ export function CampaignsWorkspace({
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedChannel, setSelectedChannel] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "paused" | "completed">("all");
-  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("table");
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
   // Campaign Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -148,23 +149,47 @@ export function CampaignsWorkspace({
     }
   };
 
+  const handleToggleStatus = async (camp: Campaign) => {
+    const nextStatus = camp.status === "active" ? "paused" : "active";
+    setTogglingId(camp.id);
+    try {
+      const res = await fetch("/api/campaigns", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: camp.id, status: nextStatus }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to update status");
+      }
+      setCampaigns((prev) =>
+        prev.map((c) => (c.id === camp.id ? { ...c, status: nextStatus } : c))
+      );
+      appToast.success(`Campaign "${camp.name}" ${nextStatus === "active" ? "activated" : "paused"}`);
+    } catch (e: any) {
+      appToast.error(e.message || "Could not update campaign status");
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
   return (
-    <div className="space-y-6">
-      {/* Workspace Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center shadow-xs">
-            <Target className="w-5 h-5" />
+    <div className="space-y-3">
+      {/* Compact Workspace Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+            <Target className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-lg font-bold text-foreground tracking-tight flex items-center gap-2">
-              <span>Campaigns & Sources Management</span>
+            <h2 className="text-base font-bold text-foreground tracking-tight flex items-center gap-2">
+              <span>Campaigns &amp; Sources Management</span>
               <Badge variant="outline" className="text-[10px] font-mono border-amber-500/30 text-amber-600 bg-amber-500/5">
-                {campaigns.length} Sources Active
+                {campaigns.length} Sources
               </Badge>
             </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Multi-channel lead source attribution, campaign ROI metrics, and linked telecalling disposition workflows.
+            <p className="text-[11px] text-muted-foreground">
+              Lead source attribution, conversion metrics, and linked disposition workflows.
             </p>
           </div>
         </div>
@@ -193,57 +218,56 @@ export function CampaignsWorkspace({
         </div>
       </div>
 
-      {/* Unified KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 bg-card border border-border/80 rounded-2xl divide-y md:divide-y-0 md:divide-x divide-border/70 shadow-2xs overflow-hidden">
-        <div className="p-4 space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Active Campaigns</span>
-            <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20" />
+      {/* Unified Compact KPI Strip */}
+      <div className="grid grid-cols-2 md:grid-cols-4 bg-card border border-border/80 rounded-xl divide-y md:divide-y-0 md:divide-x divide-border/70 shadow-2xs overflow-hidden">
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Active Campaigns</div>
+            <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+              {activeCampaignsCount} <span className="text-xs font-normal text-muted-foreground">/ {campaigns.length}</span>
+            </div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-            {activeCampaignsCount} <span className="text-xs font-normal text-muted-foreground">/ {campaigns.length} total</span>
-          </div>
-          <p className="text-[11px] text-muted-foreground">Collecting student inquiries</p>
+          <span className="w-2 h-2 rounded-full bg-emerald-500 ring-2 ring-emerald-500/20 shrink-0" />
         </div>
 
-        <div className="p-4 space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Attributed Leads</span>
-            <Users className="w-3.5 h-3.5 text-primary" />
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Attributed Leads</div>
+            <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+              {totalAttributedLeads.toLocaleString()}
+              {totalLeadsCount > 0 && (
+                <span className="text-[11px] font-normal text-muted-foreground ml-1">
+                  ({((totalAttributedLeads / totalLeadsCount) * 100).toFixed(0)}%)
+                </span>
+              )}
+            </div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-            {totalAttributedLeads.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-muted-foreground">
-            {totalLeadsCount > 0 ? `${((totalAttributedLeads / totalLeadsCount) * 100).toFixed(0)}% of database linked` : "All leads tracked"}
-          </p>
+          <Users className="w-4 h-4 text-primary shrink-0" />
         </div>
 
-        <div className="p-4 space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Admissions Converted</span>
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Converted</div>
+            <div className="text-lg font-bold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {totalConvertedLeads.toLocaleString()}
+            </div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
-            {totalConvertedLeads.toLocaleString()}
-          </div>
-          <p className="text-[11px] text-muted-foreground">Enrollments secured</p>
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
         </div>
 
-        <div className="p-4 space-y-1">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Average Conversion</span>
-            <TrendingUp className="w-3.5 h-3.5 text-amber-500" />
+        <div className="py-2 px-3 flex items-center justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Avg Conversion</div>
+            <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">
+              {overallConversionRate}%
+            </div>
           </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground tabular-nums">
-            {overallConversionRate}%
-          </div>
-          <p className="text-[11px] text-muted-foreground">Inquiry-to-Admission rate</p>
+          <TrendingUp className="w-4 h-4 text-amber-500 shrink-0" />
         </div>
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-card p-3 rounded-xl border border-border/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card p-2.5 rounded-xl border border-border/80 shadow-2xs">
         <div className="flex items-center gap-2 flex-1">
           <div className="relative flex-1 max-w-sm">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -321,8 +345,8 @@ export function CampaignsWorkspace({
 
       {/* Campaigns Grid or Table */}
       {filteredCampaigns.length === 0 ? (
-        <div className="p-12 text-center border border-dashed rounded-2xl bg-muted/10 space-y-3">
-          <Target className="w-8 h-8 text-muted-foreground mx-auto opacity-50" />
+        <div className="p-6 text-center border border-dashed rounded-xl bg-muted/10 space-y-2">
+          <Target className="w-7 h-7 text-muted-foreground mx-auto opacity-50" />
           <h3 className="text-sm font-semibold text-foreground">No campaigns match your search</h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             Try adjusting your search query, clearing filters, or create a brand new campaign.
@@ -366,9 +390,14 @@ export function CampaignsWorkspace({
                         </Badge>
                       </td>
                       <td className="py-3 px-3">
-                        <Badge
-                          variant="secondary"
-                          className={`text-[10px] capitalize ${
+                        <button
+                          type="button"
+                          onClick={() => handleToggleStatus(camp)}
+                          disabled={togglingId === camp.id || camp.status === "completed"}
+                          title={camp.status === "completed" ? "Completed" : "Click to toggle Active / Paused"}
+                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize transition-opacity ${
+                            camp.status !== "completed" ? "cursor-pointer hover:opacity-80" : "cursor-default"
+                          } ${
                             camp.status === "active"
                               ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
                               : camp.status === "paused"
@@ -376,8 +405,17 @@ export function CampaignsWorkspace({
                               : "bg-muted text-muted-foreground"
                           }`}
                         >
-                          {camp.status}
-                        </Badge>
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              camp.status === "active"
+                                ? "bg-emerald-500"
+                                : camp.status === "paused"
+                                ? "bg-amber-500"
+                                : "bg-muted-foreground"
+                            }`}
+                          />
+                          <span>{togglingId === camp.id ? "..." : camp.status}</span>
+                        </button>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
                         {total.toLocaleString()}
@@ -449,9 +487,9 @@ export function CampaignsWorkspace({
             return (
               <Card
                 key={camp.id}
-                className="hover:border-primary/50 transition-all shadow-xs flex flex-col justify-between border-border/80"
+                className="hover:border-primary/50 transition-all shadow-xs flex flex-col justify-between border-border/80 py-0 gap-0"
               >
-                <CardHeader className="pb-3">
+                <CardHeader className="p-4 pb-2">
                   <div className="flex items-center justify-between">
                     <Badge variant="outline" className="text-[10px] font-medium bg-muted/40">
                       {camp.channel}
@@ -460,9 +498,14 @@ export function CampaignsWorkspace({
                       <span className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1 font-mono">
                         <TrendingUp className="w-3 h-3" /> {convRate}% Conversion
                       </span>
-                      <Badge
-                        variant="secondary"
-                        className={`text-[10px] capitalize ${
+                      <button
+                        type="button"
+                        onClick={() => handleToggleStatus(camp)}
+                        disabled={togglingId === camp.id || camp.status === "completed"}
+                        title={camp.status === "completed" ? "Completed" : "Click to toggle Active / Paused"}
+                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize transition-opacity ${
+                          camp.status !== "completed" ? "cursor-pointer hover:opacity-80" : "cursor-default"
+                        } ${
                           camp.status === "active"
                             ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
                             : camp.status === "paused"
@@ -470,8 +513,8 @@ export function CampaignsWorkspace({
                             : "bg-muted text-muted-foreground"
                         }`}
                       >
-                        {camp.status}
-                      </Badge>
+                        {togglingId === camp.id ? "..." : camp.status}
+                      </button>
                     </div>
                   </div>
 
@@ -492,7 +535,7 @@ export function CampaignsWorkspace({
                   )}
                 </CardHeader>
 
-                <CardContent className="space-y-4">
+                <CardContent className="p-4 pt-2 space-y-3">
                   {/* Lead Generation & Conversion Metrics */}
                   <div className="grid grid-cols-2 gap-3 p-3 bg-muted/30 rounded-xl text-xs border border-border/40">
                     <div>

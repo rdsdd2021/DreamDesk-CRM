@@ -6,22 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   History,
-  UserCheck,
-  Tag,
-  Trash2,
-  Upload,
-  Clock,
   Search,
   RefreshCw,
-  GitMerge,
-  Zap,
-  PhoneCall,
-  MessageSquare,
   FileText,
-  ShieldCheck,
-  ChevronDown,
-  ChevronRight,
 } from "lucide-react";
 
 export function ActivityWorkspace() {
@@ -29,7 +24,7 @@ export function ActivityWorkspace() {
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [selectedFilter, setSelectedFilter] = useState<string>("all");
-  const [expandedLogIds, setExpandedLogIds] = useState<number[]>([]);
+  const [payloadModalLog, setPayloadModalLog] = useState<{ log: ActivityLog; parsedMeta: any } | null>(null);
 
   const fetchLogs = () => {
     setLoading(true);
@@ -45,10 +40,13 @@ export function ActivityWorkspace() {
     fetchLogs();
   }, []);
 
-  const toggleExpand = (id: number) => {
-    setExpandedLogIds((prev) =>
-      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
-    );
+  const parseMetadata = (raw: string | null | undefined) => {
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw;
+    }
   };
 
   const getActionBadge = (actionType: string) => {
@@ -91,150 +89,168 @@ export function ActivityWorkspace() {
   });
 
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
-      {/* Header */}
-      <div className="bg-card border border-border/80 rounded-2xl p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 text-primary font-semibold text-xs tracking-wider uppercase mb-1">
-            <History className="w-4 h-4" />
-            <span>Compliance & Operations Audit Trail</span>
+    <div className="space-y-3 max-w-7xl mx-auto pb-6">
+      {/* Compact Header + Filter Toolbar */}
+      <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shrink-0">
+              <History className="w-4 h-4" />
+            </div>
+            <h1 className="text-base font-bold tracking-tight text-foreground">
+              Audit &amp; Activity Log
+            </h1>
+            <Badge variant="outline" className="text-[10px] font-mono text-muted-foreground">
+              {filteredLogs.length} events
+            </Badge>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            Audit & Activity Log
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1 max-w-xl">
-            Complete immutable log of all bulk assignments, duplicate merges, CSV ingestion batches,
-            and status changes across your CRM workspace.
-          </p>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={fetchLogs}
+            disabled={loading}
+            className="h-7 text-xs gap-1.5 px-2.5"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </Button>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={fetchLogs}
-          disabled={loading}
-          className="h-8 text-xs gap-1.5 self-start md:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh Audit Trail</span>
-        </Button>
-      </div>
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2 border-t border-border/60">
+          {/* Filter Pills */}
+          <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-lg border border-border/60 overflow-x-auto">
+            {[
+              { id: "all", label: "All Events" },
+              { id: "import", label: "CSV Ingestion" },
+              { id: "assign", label: "Assignments" },
+              { id: "merge", label: "Merges" },
+              { id: "status", label: "Status Changes" },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                onClick={() => setSelectedFilter(pill.id)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors shrink-0 cursor-pointer ${
+                  selectedFilter === pill.id
+                    ? "bg-card text-foreground shadow-2xs font-semibold"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
 
-      {/* Filter Toolbar */}
-      <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 p-1 bg-muted/40 rounded-xl border w-full sm:w-auto overflow-x-auto">
-          {[
-            { id: "all", label: "All Events" },
-            { id: "import", label: "CSV Ingestion" },
-            { id: "assign", label: "Assignments" },
-            { id: "merge", label: "Merges" },
-            { id: "status", label: "Status Changes" },
-          ].map((pill) => (
-            <button
-              key={pill.id}
-              onClick={() => setSelectedFilter(pill.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
-                selectedFilter === pill.id
-                  ? "bg-card text-foreground shadow-2xs font-bold"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {pill.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Search Input */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search events, counselor, description..."
-            className="h-8 pl-8 text-xs bg-background"
-          />
+          {/* Search Input */}
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search events, actor, description..."
+              className="h-8 pl-8 text-xs bg-background"
+            />
+          </div>
         </div>
       </div>
 
-      {/* Log Feed */}
+      {/* Dense Log Table */}
       {loading ? (
-        <div className="py-24 text-center text-xs text-muted-foreground bg-card border rounded-2xl">
-          <RefreshCw className="w-6 h-6 animate-spin mx-auto mb-2 text-primary opacity-60" />
+        <div className="py-8 text-center text-xs text-muted-foreground bg-card border rounded-xl">
+          <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-1.5 text-primary opacity-60" />
           <span>Loading activity history...</span>
         </div>
       ) : filteredLogs.length === 0 ? (
-        <div className="py-24 text-center bg-card border rounded-2xl shadow-sm space-y-2">
-          <History className="w-10 h-10 text-muted-foreground mx-auto opacity-40" />
-          <h3 className="text-sm font-bold text-foreground">No matching activity records</h3>
+        <div className="py-8 text-center bg-card border rounded-xl shadow-2xs space-y-1.5">
+          <History className="w-7 h-7 text-muted-foreground mx-auto opacity-40" />
+          <h3 className="text-sm font-semibold text-foreground">No matching activity records</h3>
           <p className="text-xs text-muted-foreground">Try adjusting your search or category filter.</p>
         </div>
       ) : (
-        <div className="bg-card border border-border/80 rounded-2xl overflow-hidden shadow-xs divide-y divide-border/60">
-          {filteredLogs.map((log) => {
-            const isExpanded = expandedLogIds.includes(log.id);
-            let parsedMeta: any = null;
-            if (log.metadata) {
-              try {
-                parsedMeta = JSON.parse(log.metadata);
-              } catch {
-                parsedMeta = log.metadata;
-              }
-            }
-
-            return (
-              <div key={log.id} className="p-4 hover:bg-muted/15 transition-colors">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5">{getActionBadge(log.action_type)}</div>
-                    <div>
-                      <div className="text-xs font-semibold text-foreground">
+        <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-2xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-border/70 bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <th className="py-2 px-3 whitespace-nowrap">Timestamp</th>
+                  <th className="py-2 px-3 whitespace-nowrap">Action</th>
+                  <th className="py-2 px-3">Description</th>
+                  <th className="py-2 px-3 whitespace-nowrap">Actor</th>
+                  <th className="py-2 px-3 text-right whitespace-nowrap">Affected</th>
+                  <th className="py-2 px-3 text-right whitespace-nowrap">Payload</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {filteredLogs.map((log) => {
+                  const parsedMeta = parseMetadata(log.metadata);
+                  return (
+                    <tr key={log.id} className="hover:bg-muted/20 transition-colors">
+                      <td className="py-2 px-3 font-mono text-[11px] text-muted-foreground whitespace-nowrap">
+                        {new Date(log.created_at).toLocaleString("en-IN", {
+                          dateStyle: "short",
+                          timeStyle: "short",
+                        })}
+                      </td>
+                      <td className="py-2 px-3 whitespace-nowrap">{getActionBadge(log.action_type)}</td>
+                      <td className="py-2 px-3 font-medium text-foreground max-w-md truncate" title={log.description}>
                         {log.description}
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1">
-                        <span>
-                          By: <strong className="text-foreground">{log.performed_by || "System"}</strong>
-                        </span>
-                        {log.affected_count > 0 && (
-                          <>
-                            <span>•</span>
-                            <span className="font-mono">{log.affected_count.toLocaleString()} records affected</span>
-                          </>
+                      </td>
+                      <td className="py-2 px-3 text-muted-foreground whitespace-nowrap">
+                        {log.performed_by || "System"}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-muted-foreground whitespace-nowrap">
+                        {log.affected_count > 0 ? log.affected_count.toLocaleString() : "—"}
+                      </td>
+                      <td className="py-2 px-3 text-right whitespace-nowrap">
+                        {parsedMeta ? (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setPayloadModalLog({ log, parsedMeta })}
+                            className="h-6 px-2 text-[11px] gap-1 text-primary hover:bg-primary/10"
+                          >
+                            <FileText className="w-3 h-3" />
+                            <span>JSON</span>
+                          </Button>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground/50">—</span>
                         )}
-                        <span>•</span>
-                        <span className="font-mono">{new Date(log.created_at).toLocaleString()}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {parsedMeta && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => toggleExpand(log.id)}
-                      className="h-7 text-xs gap-1 text-muted-foreground shrink-0"
-                    >
-                      <span>{isExpanded ? "Hide Details" : "View Payload"}</span>
-                      {isExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
-                    </Button>
-                  )}
-                </div>
-
-                {/* Collapsible Metadata Inspector */}
-                {isExpanded && parsedMeta && (
-                  <div className="mt-3 p-3 rounded-xl bg-muted/40 border border-border/80 font-mono text-[11px] text-foreground overflow-x-auto">
-                    <pre className="whitespace-pre-wrap">
-                      {typeof parsedMeta === "object"
-                        ? JSON.stringify(parsedMeta, null, 2)
-                        : String(parsedMeta)}
-                    </pre>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
+
+      {/* Compact JSON Payload Inspector Dialog */}
+      <Dialog open={Boolean(payloadModalLog)} onOpenChange={(open) => !open && setPayloadModalLog(null)}>
+        <DialogContent className="max-w-xl max-h-[80vh] overflow-y-auto">
+          {payloadModalLog && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="text-sm font-bold flex items-center gap-2">
+                  <span>Event Payload</span>
+                  {getActionBadge(payloadModalLog.log.action_type)}
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {payloadModalLog.log.description} ·{" "}
+                  {new Date(payloadModalLog.log.created_at).toLocaleString()}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="p-3 rounded-lg bg-muted/50 border border-border/80 font-mono text-[11px] text-foreground overflow-x-auto">
+                <pre className="whitespace-pre-wrap">
+                  {typeof payloadModalLog.parsedMeta === "object"
+                    ? JSON.stringify(payloadModalLog.parsedMeta, null, 2)
+                    : String(payloadModalLog.parsedMeta)}
+                </pre>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -772,6 +772,21 @@ export interface FunnelStage {
   drop_off: number;
 }
 
+export type DispositionCategoryBehavior = "positive" | "neutral" | "unreachable" | "negative";
+
+export interface DispositionCategory {
+  id: string;
+  label: string;
+  subtitle: string;
+  behavior: DispositionCategoryBehavior;
+  color: string;
+  icon: string;
+  display_order: number;
+  is_funnel_stage: number; // 1 | 0
+  recipe_count?: number;
+  lead_count?: number;
+}
+
 export interface AnalyticsReportParams {
   date_preset?: string; // 'all' | 'today' | 'yesterday' | '7days' | '30days' | 'this_month' | 'last_month' | 'custom'
   date_from?: string;   // "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS"
