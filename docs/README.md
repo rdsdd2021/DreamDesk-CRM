@@ -19,8 +19,10 @@ This repository of guides covers all architectural foundations, enterprise featu
 | **08** | [**Dynamic Schema Studio & Custom Attributes**](./08_SCHEMA_STUDIO_AND_CUSTOM_ATTRIBUTES.md) | Zero-migration JSON attributes, phone masking, Template Studio variable suggestions & faceted filters | Super Admins |
 | **09** | [**Data Import, E.164 Validation, Streaming 60MB+ CSVs & Deduplication**](./09_DATA_IMPORT_AND_DEDUPLICATION.md) | Streaming multipart CSV ingestion, E.164 normalization/rejection, Skip/Merge/Allow & multi-contact dedup | Admins, Operations |
 | **10** | [**RBAC, Team Lead Pods, Geolocation & User Management**](./10_RBAC_SECURITY_AND_USER_MANAGEMENT.md) | 5-tier role hierarchy, Team Lead pod assignment, view/search guards & session security | Super Admins, Compliance |
-| **11** | [**Executive Analytics, Outreach Velocity & Reporting**](./11_ANALYTICS_DASHBOARD_AND_REPORTING.md) | Hourly/daily call velocity trends, uncalled today queue, counselor leaderboard & 1-click CSV reports | Leadership, Admins, TLs |
+| **11** | [**Executive Analytics, Outreach Velocity & Reporting**](./11_ANALYTICS_DASHBOARD_AND_REPORTING.md) | Hourly/daily call velocity trends, IST CallSync metrics, Numbers Called drill-down & CSV | Leadership, Admins, TLs |
 | **12** | [**Productivity Hotkeys & Operator Fast-Paths**](./12_KEYBOARD_SHORTCUTS_AND_FAST_PATHS.md) | Keyboard controls (<kbd>c</kbd>, <kbd>w</kbd>, <kbd>j</kbd>/<kbd>k</kbd>, <kbd>[</kbd>/<kbd>]</kbd>), CmdK command center & 100-call/day workflow | All Users |
+| **13** | [**Linkmy CallSync, Auto-RNR & Reconciliation**](./13_CALLSYNC_AND_RECONCILIATION.md) | Linkmy call ingestion, duration guardrails, Auto-RNR state machine & reconciliation UI | Admins, TLs, Counselors |
+| **14** | [**OpenAPI 3.1, External API Keys, Webhooks & AI Copilot**](./14_OPENAPI_WEBHOOKS_AND_AI.md) | Scalar `/api/docs`, `dd_live_*` API keys, outbound webhooks & Gemini AI Copilot | Super Admins, Developers |
 
 ---
 
@@ -40,6 +42,10 @@ graph TD
         Services --> PolicyService[PolicyService: 7-Day Anti-Poaching Lock]
         Services --> TasksService[TasksService: SLA Engine & Broadcasts]
         Services --> KapsoService[KapsoWhatsappService: Inbox & Templates]
+        Services --> CallSyncService[CallSyncService: Linkmy Sync & Reconciliation]
+        Services --> ScoringService[ScoringService: Hybrid Rules & Campaign Overrides]
+        Services --> WebhookService[WebhookService: Outbound Events & Retries]
+        Services --> AiCopilotService[AiCopilotService: Gemini Briefs & Commands]
     end
 
     Services <-->|Sub-30ms Dynamic Queries| DB[(SQLite 3 WAL Engine / 64MB Cache)]

@@ -764,14 +764,72 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       parameters: [q("id", "string", true)],
     },
   },
-  "/api/dispositions/scoring-config": {
-    get: { tag: "Dispositions & SOP", summary: "Get disposition scoring configuration" },
+  "/api/dispositions/categories": {
+    get: {
+      tag: "Dispositions & SOP",
+      summary: "List customizable Visual Sales Funnel stages (disposition categories)",
+      responseExample: {
+        categories: [
+          { id: "positive", label: "Progressing Forward", behavior: "positive", color: "emerald", icon: "flame", display_order: 1, is_funnel_stage: 1, recipe_count: 4, lead_count: 120 },
+        ],
+        totalLeads: 500,
+        unloggedLeads: 80,
+      },
+    },
+    post: {
+      tag: "Dispositions & SOP",
+      summary: "Create a custom sales funnel stage",
+      requestBody: jsonBody(
+        {
+          id: { type: "string" },
+          label: { type: "string" },
+          subtitle: { type: "string" },
+          behavior: { type: "string", enum: ["positive", "neutral", "unreachable", "negative"], default: "neutral" },
+          color: { type: "string", default: "emerald" },
+          icon: { type: "string", default: "flame" },
+          is_funnel_stage: { type: "boolean", default: true },
+        },
+        ["label"]
+      ),
+    },
     patch: {
       tag: "Dispositions & SOP",
-      summary: "Update disposition scoring configuration",
+      summary: "Update a funnel stage or bulk-reorder stages",
+      requestBody: jsonBody({
+        id: { type: "string", description: "Stage ID when updating a single stage" },
+        order: { type: "array", items: { type: "string" }, description: "Ordered array of stage IDs for bulk reorder" },
+        label: { type: "string" },
+        subtitle: { type: "string" },
+        behavior: { type: "string", enum: ["positive", "neutral", "unreachable", "negative"] },
+        color: { type: "string" },
+        icon: { type: "string" },
+        is_funnel_stage: { type: "boolean" },
+      }),
+    },
+    delete: {
+      tag: "Dispositions & SOP",
+      summary: "Delete a custom funnel stage (optionally reassigning linked dispositions)",
+      parameters: [q("id", "string", true), q("reassign_to", "string", false)],
+    },
+  },
+  "/api/dispositions/scoring-config": {
+    get: {
+      tag: "Dispositions & SOP",
+      summary: "Get hybrid lead scoring configuration, campaign overrides, and optional live score preview",
+      parameters: [
+        q("campaign_id", "string", false),
+        q("preview_lead_id", "integer", false),
+      ],
+    },
+    patch: {
+      tag: "Dispositions & SOP",
+      summary: "Update hybrid scoring configuration, reset campaign override, or dry-run preview lead score",
       requestBody: jsonBody({
         config: { type: "object", additionalProperties: true },
         recalculateAll: { type: "boolean" },
+        campaign_id: { type: "string", nullable: true },
+        resetToGlobal: { type: "boolean" },
+        previewLeadId: { type: "integer" },
       }),
     },
   },
@@ -1246,7 +1304,7 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
   "/api/analytics/report": {
     get: {
       tag: "Analytics, Users & System",
-      summary: "Get comprehensive analytics report",
+      summary: "Get comprehensive analytics report, Numbers Called drill-down, or CSV export",
       parameters: [
         q("date_preset"),
         q("date_from"),
@@ -1257,6 +1315,13 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
         q("stream"),
         q("disposition_id"),
         q("min_score", "integer"),
+        q("numbers_search"),
+        q("numbers_page", "integer"),
+        q("numbers_page_size", "integer"),
+        q("numbers_sort"),
+        q("numbers_direction", "string", false, { enum: ["asc", "desc"] }),
+        q("numbers_connected", "string", false, { enum: ["all", "connected", "unconnected"] }),
+        q("export", "string", false, { enum: ["numbers_csv"] }),
       ],
     },
   },
@@ -1388,6 +1453,12 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     get: { tag: "Analytics, Users & System", summary: "Get SQLite & system diagnostics" },
     delete: { tag: "Analytics, Users & System", summary: "Clear diagnostic caches/logs" },
   },
+  "/api/docs": {
+    get: { tag: "Analytics, Users & System", summary: "Interactive Scalar OpenAPI 3.1 API Reference UI", auth: false },
+  },
+  "/api/openapi.json": {
+    get: { tag: "Analytics, Users & System", summary: "Machine-readable OpenAPI 3.1 specification JSON", auth: false },
+  },
   "/api/admin/db": {
     get: {
       tag: "Analytics, Users & System",
@@ -1495,7 +1566,7 @@ export function buildOpenApiSpec(serverUrl?: string) {
     openapi: "3.1.0",
     info: {
       title: "DreamDesk CRM API",
-      version: "1.0.0",
+      version: "2.0.0",
       description:
         "Interactive API reference for DreamDesk CRM — Leads, CallSync (Linkmy), Dispositions & SOP, WhatsApp, Daily Ops, Tasks, and Analytics.",
     },

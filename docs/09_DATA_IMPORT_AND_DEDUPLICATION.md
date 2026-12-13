@@ -40,12 +40,12 @@ graph TD
 
 ---
 
-## Streaming Large CSV Ingestion & Background Job Console (`v1.3.5`)
+## Streaming Large CSV Ingestion, Progressive Flow & Upsert (`v1.3.5`–`v2.0.0`)
 
-- **Browser-Safe Upload (`ImportModal.tsx`)**: Parses only a 25-row preview in-browser for instant header detection and streams the raw CSV via `multipart/form-data` with a live upload progress bar.
-- **Server-Side Background Execution (`/api/leads/import`, `JobsService`)**: Streams incoming files to disk (`data/uploads/`), enqueues a persistent SQLite `background_jobs` record, ingests in 500-row chunks via `Papa.parse`, and cleans up temporary files automatically — continuing even if the user closes the browser.
+- **Single-Screen Progressive Import Flow (`ImportModal.tsx` / `ImportWorkspace.tsx`)**: Parses only a 25-row preview in-browser for instant header detection, then streams the raw CSV via `multipart/form-data` with a live upload progress bar.
+- **Server-Side Background Execution (`/api/leads/import`, `/api/leads/import/chunk`, `JobsService`)**: Streams incoming files to disk (`data/uploads/`), enqueues a persistent SQLite `background_jobs` record, ingests in 500-row chunks via `Papa.parse` (or via chunked `/api/leads/import/chunk`), and cleans up temporary files automatically — continuing even if the user closes the browser.
+- **Idempotent Lead Upsert (`POST /api/leads/upsert`)**: Programmatic create-or-update endpoint for external integrations (matching by normalized E.164 phone or `lead_code`) without duplicating records.
 - **Live Task Log Console (`BackgroundJobsTracker.tsx`)**: Displays live progress bars alongside a terminal-style log viewer (`INFO`, `WARN`, `ERROR`) persisted in `background_jobs.logs`.
-```
 
 ---
 

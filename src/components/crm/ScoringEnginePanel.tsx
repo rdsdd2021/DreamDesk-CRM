@@ -515,7 +515,7 @@ export function ScoringEnginePanel({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
         <div className="p-2.5 rounded-lg border border-border bg-muted/20 shadow-none space-y-1.5">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-foreground">Baseline Field Weight</span>
+            <span className="text-[11px] font-semibold text-foreground">Profile Baseline Weight</span>
             <span className="font-mono text-xs font-bold text-primary tabular-nums">{config.academic_weight}%</span>
           </div>
           <input
@@ -528,7 +528,7 @@ export function ScoringEnginePanel({
             className="w-full accent-primary h-1.5 bg-muted rounded-lg cursor-pointer"
           />
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-            <span>Auto-balances Call Weight</span>
+            <span>Weights selected lead schema fields</span>
             <span className="font-mono tabular-nums">Sum = 100%</span>
           </div>
         </div>

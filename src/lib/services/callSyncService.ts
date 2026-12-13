@@ -1793,6 +1793,41 @@ export class CallSyncService {
       .all(...params);
   }
 
+  static listUserRecentUnmatchedCalls(userId: string, hours = 24, limit = 50) {
+    const db = getDatabase();
+    const cutoffIso = new Date(Date.now() - hours * 60 * 60 * 1000).toISOString();
+    const rows = db
+      .prepare(
+        `SELECT cs.id, cs.contact_number, cs.phone_digits, cs.contact_name, cs.call_type,
+                cs.call_time_ist, cs.call_timestamp, cs.duration_sec, cs.caller_name, cs.user_id
+         FROM callsync_logs cs
+         WHERE cs.user_id = ?
+           AND cs.lead_id IS NULL
+           AND cs.call_timestamp >= ?
+         ORDER BY cs.call_timestamp DESC, cs.id DESC
+         LIMIT ?`
+      )
+      .all(userId, cutoffIso, limit) as Array<{
+        id: number;
+        contact_number: string;
+        phone_digits: string;
+        contact_name?: string | null;
+        call_type: string;
+        call_time_ist: string;
+        call_timestamp: string;
+        duration_sec: number;
+        caller_name?: string | null;
+        user_id?: string | null;
+      }>;
+
+    return rows.map((r) => {
+      const dur = Number(r.duration_sec || 0);
+      const duration_tier: "unanswered" | "short_drop" | "connected" =
+        dur === 0 ? "unanswered" : dur < this.MIN_CONNECTED_SEC ? "short_drop" : "connected";
+      return { ...r, duration_tier };
+    });
+  }
+
   static linkUnmatchedCallToLead(callId: number, leadId: number, label: string, currentUser: User) {
     const db = getDatabase();
     const call = db.prepare("SELECT * FROM callsync_logs WHERE id = ?").get(callId) as any;

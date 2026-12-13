@@ -22,27 +22,27 @@ interface WhatsAppAiCopilotPanelProps {
 const INTENT_STYLES: Record<string, { label: string; className: string }> = {
   hot: {
     label: "Hot Intent",
-    className: "bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30",
+    className: "bg-muted/40 text-foreground border-border",
   },
   warm: {
     label: "Warm",
-    className: "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30",
+    className: "bg-muted/40 text-foreground border-border",
   },
   fee_inquiry: {
     label: "Fee Inquiry",
-    className: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30",
+    className: "bg-muted/40 text-foreground border-border",
   },
   callback_requested: {
     label: "Callback Requested",
-    className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30",
+    className: "bg-muted/40 text-foreground border-border",
   },
   cold: {
     label: "Cold",
-    className: "bg-slate-500/15 text-slate-700 dark:text-slate-300 border-slate-500/30",
+    className: "bg-muted/40 text-muted-foreground border-border",
   },
   not_interested: {
     label: "Not Interested",
-    className: "bg-zinc-500/15 text-zinc-700 dark:text-zinc-300 border-zinc-500/30",
+    className: "bg-muted/40 text-muted-foreground border-border",
   },
 };
 
@@ -126,13 +126,13 @@ export function WhatsAppAiCopilotPanel({
   const intentMeta = assist ? INTENT_STYLES[assist.intent] || INTENT_STYLES.warm : null;
 
   return (
-    <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-2.5 space-y-2 text-xs">
+    <div className="rounded-lg border border-border bg-muted/40 p-2.5 space-y-2 text-xs">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
-          <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-          <span className="font-bold text-indigo-700 dark:text-indigo-300">Gemini AI Copilot</span>
+          <Sparkles className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className="font-medium text-foreground">Gemini AI Copilot</span>
           {intentMeta && (
-            <Badge variant="outline" className={`text-[10px] py-0 ${intentMeta.className}`}>
+            <Badge variant="outline" className={`text-[10px] py-0 rounded-md ${intentMeta.className}`}>
               {intentMeta.label}
             </Badge>
           )}
@@ -149,13 +149,13 @@ export function WhatsAppAiCopilotPanel({
 
       {loading && (
         <div className="flex items-center gap-2 text-muted-foreground py-1">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+          <Loader2 className="w-3.5 h-3.5 animate-spin text-muted-foreground" />
           <span>Analyzing thread & Knowledge Base with Gemini...</span>
         </div>
       )}
 
       {error && !loading && (
-        <div className="text-[11px] text-rose-600 dark:text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5">
+        <div className="text-[11px] text-destructive bg-background border border-border rounded-lg px-2.5 py-1.5">
           {error}
         </div>
       )}
@@ -167,7 +167,7 @@ export function WhatsAppAiCopilotPanel({
           {/* Reply Drafts (24h Window Open) */}
           {assist.replyDrafts.length > 0 && (
             <div className="space-y-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                 Click a draft to insert
               </div>
               <div className="flex flex-col gap-1">
@@ -176,9 +176,9 @@ export function WhatsAppAiCopilotPanel({
                     key={i}
                     type="button"
                     onClick={() => onUseDraft(draft)}
-                    className="text-left px-2.5 py-1.5 rounded-lg bg-card border border-border/80 hover:border-indigo-500/50 hover:bg-indigo-500/5 text-[11px] text-foreground transition-colors cursor-pointer flex items-start gap-1.5"
+                    className="text-left px-2.5 py-1.5 rounded-lg bg-card border border-border hover:bg-muted/60 text-[11px] text-foreground transition-colors cursor-pointer flex items-start gap-1.5"
                   >
-                    <Wand2 className="w-3 h-3 text-indigo-500 shrink-0 mt-0.5" />
+                    <Wand2 className="w-3 h-3 text-muted-foreground shrink-0 mt-0.5" />
                     <span className="leading-snug">{draft}</span>
                   </button>
                 ))}
@@ -188,9 +188,9 @@ export function WhatsAppAiCopilotPanel({
 
           {/* Recommended Template (24h Window Closed) */}
           {assist.recommendedTemplate && onUseTemplate && (
-            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-amber-500/10 border border-amber-500/25">
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card border border-border">
               <div className="min-w-0">
-                <div className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 truncate">
+                <div className="text-[11px] font-medium text-foreground truncate">
                   Recommended Template: {assist.recommendedTemplate.name}
                 </div>
                 {assist.recommendedTemplate.reason && (
@@ -208,7 +208,7 @@ export function WhatsAppAiCopilotPanel({
                     assist.recommendedTemplate!.variables || {}
                   )
                 }
-                className="h-7 text-[11px] bg-amber-600 hover:bg-amber-700 text-white shrink-0 cursor-pointer"
+                className="h-7 text-[11px] shrink-0 cursor-pointer"
               >
                 Use & Pre-fill
               </Button>
@@ -230,16 +230,16 @@ export function WhatsAppAiCopilotPanel({
                     title={ef.reason || `Apply ${ef.label}`}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
                       done
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                        : "bg-card border-border hover:border-emerald-500/50 text-foreground"
+                        ? "bg-muted border-border text-muted-foreground"
+                        : "bg-card border-border hover:bg-muted/60 text-foreground"
                     }`}
                   >
                     {busy ? (
                       <Loader2 className="w-3 h-3 animate-spin" />
                     ) : done ? (
-                      <Check className="w-3 h-3 text-emerald-600" />
+                      <Check className="w-3 h-3 text-foreground" />
                     ) : (
-                      <span className="text-emerald-600 font-bold">+</span>
+                      <span className="text-muted-foreground font-semibold">+</span>
                     )}
                     <span>
                       {ef.label}: <strong>{ef.value}</strong>
@@ -256,16 +256,16 @@ export function WhatsAppAiCopilotPanel({
                   title={assist.suggestedTask.notes || "Create follow-up task"}
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
                     taskCreated
-                      ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                      : "bg-card border-indigo-500/30 hover:border-indigo-500 text-indigo-700 dark:text-indigo-300"
+                      ? "bg-muted border-border text-muted-foreground"
+                      : "bg-card border-border hover:bg-muted/60 text-foreground"
                   }`}
                 >
                   {creatingTask ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
                   ) : taskCreated ? (
-                    <Check className="w-3 h-3 text-emerald-600" />
+                    <Check className="w-3 h-3 text-foreground" />
                   ) : (
-                    <CalendarPlus className="w-3 h-3" />
+                    <CalendarPlus className="w-3 h-3 text-muted-foreground" />
                   )}
                   <span>
                     {taskCreated ? "Task Scheduled" : `Schedule: ${assist.suggestedTask.title}`}

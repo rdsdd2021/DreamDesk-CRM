@@ -111,7 +111,7 @@ graph LR
         
         Omni --> QuickOps[Quick Institutional Operations]
         QuickOps --> O1[Import Leads from CSV]
-        QuickOps --> O2[Generate Synthetic Test Data]
+        QuickOps --> O2[Open AI Copilot / Analytics]
     end
 ```
 
@@ -121,10 +121,9 @@ graph LR
    - Displays real-time status chips and phone links.
    - Selecting a candidate immediately opens their complete Executive Profile Drawer.
 2. **Instant Workspace Switching**:
-   - Jump between DataGrid table, Executive Analytics, Pipeline Kanban, Campaigns Studio, Dispositions Manager, Dynamic Schema Studio, and Team Workload with arrow keys and <kbd>Enter</kbd>.
+   - Jump across all **13 CRM workspaces** (Leads, Focus Mode, Tasks, Pipeline, Dashboard, WhatsApp Inbox, Campaigns, Playbook Studio, Schema Studio, Team, Import, Activity, Policies) with arrow keys and <kbd>Enter</kbd>.
 3. **High-Frequency Institutional Triggers**:
-   - 1-click launch for CSV batch data import.
-   - Instant synthetic student data generation for training or staging simulations.
+   - 1-click launch for CSV batch data import and Global AI Copilot commands.
 
 ---
 
@@ -248,7 +247,7 @@ sequenceDiagram
 | Shortcut / Capability | Super Admin | Team Lead | Senior Counselor | Counselor | Telecaller |
 |---|:---:|:---:|:---:|:---:|:---:|
 | <kbd>Ctrl+K</kbd> Lead Search | ✅ All Leads | ✅ All Leads | ✅ Assigned Only | ✅ Assigned Only | ✅ Assigned Only |
-| <kbd>Ctrl+K</kbd> Workspace Navigation | ✅ Full (All 7) | ✅ 6 Workspaces | 🔒 Restricted | 🔒 Restricted | 🔒 Restricted |
+| <kbd>Ctrl+K</kbd> Workspace Navigation | ✅ Full (All 13) | ✅ 12 Workspaces | 🔒 Restricted | 🔒 Restricted | 🔒 Restricted |
 | <kbd>1</kbd> All Leads Queue | ✅ Global | ✅ Global | ✅ My Assigned | ✅ My Assigned | ✅ My Assigned |
 | <kbd>2</kbd> Urgent Callbacks Queue | ✅ All Team | ✅ All Team | ✅ My Callbacks | ✅ My Callbacks | ✅ My Callbacks |
 | <kbd>3</kbd> Unassigned Pool | ✅ Full Access | ✅ Full Access | 🔒 Blocked | 🔒 Blocked | 🔒 Blocked |

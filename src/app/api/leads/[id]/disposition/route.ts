@@ -38,6 +38,7 @@ export async function POST(
       call_log_id,
       call_source,
       other_phone_channel,
+      other_phone_call_id,
     } = body;
 
     const db = getDatabase();
@@ -95,7 +96,46 @@ export async function POST(
       | "mismatch_short_call"
       | "mismatch_connected_rnr" = null;
 
-    if (normalizedCallSource !== "callsync") {
+    if (normalizedCallSource === "other_phone") {
+      const requestedUnlinkedId = Number(other_phone_call_id || call_log_id);
+      if (!Number.isFinite(requestedUnlinkedId) || requestedUnlinkedId <= 0) {
+        return NextResponse.json(
+          { error: "Select an unlinked phone number from your last 24h CallSync log to use Other Phone." },
+          { status: 400 }
+        );
+      }
+
+      const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const unlinkedCall = db
+        .prepare(
+          `SELECT id, duration_sec FROM callsync_logs
+           WHERE id = ? AND user_id = ? AND lead_id IS NULL AND call_timestamp >= ?`
+        )
+        .get(requestedUnlinkedId, session.user.id, cutoff24h) as
+        | { id: number; duration_sec: number }
+        | undefined;
+
+      if (!unlinkedCall) {
+        return NextResponse.json(
+          { error: "Selected call is not an unlinked call from your own CallSync log in the last 24 hours." },
+          { status: 400 }
+        );
+      }
+
+      // Auto-link this call & save its number to the lead's alternate_contacts
+      CallSyncService.linkUnmatchedCallToLead(unlinkedCall.id, leadId, "Alternate", session.user);
+
+      // Verify outcome against the linked call's real duration
+      resolvedCallLogId = unlinkedCall.id;
+      callVerified = true;
+      const dur = Number(unlinkedCall.duration_sec || 0);
+      if (!isUnreachableOutcome) {
+        if (dur === 0) verificationFlag = "mismatch_unanswered";
+        else if (dur < CallSyncService.MIN_CONNECTED_SEC) verificationFlag = "mismatch_short_call";
+      } else if (dur >= CallSyncService.MIN_CONNECTED_SEC) {
+        verificationFlag = "mismatch_connected_rnr";
+      }
+    } else if (normalizedCallSource !== "callsync") {
       callVerified = "exempt";
     } else {
       if (typeof call_log_id === "number" && Number.isFinite(call_log_id) && call_log_id > 0) {

@@ -160,9 +160,15 @@ CREATE TABLE users (
 
 ---
 
-## Team Lead Pod Hierarchy, View Guards & Task Governance (`v1.3.x`–`v1.3.6`)
+## Team Lead Pod Hierarchy, User Management Suite & External API Keys (`v1.3.6`–`v2.0.0`)
 
 - **Specific Team Lead Assignment (`users.team_lead_id`)**: Assign callers to any specific Team Lead, Senior Counselor, or Admin by name in `TeamWorkspace.tsx`. Team Leads automatically view their own pod on the Live Team Floor and receive task sign-off requests for their callers (with Admin fallback).
+- **User Management Suite (`UserManageModal.tsx`, `GET /api/users/[id]/audit`)**:
+  - Edit profile (`name`, `email`, `role`, `team_lead_id`, `max_leads_cap`).
+  - Configure per-user `permissions_override` on top of role defaults.
+  - Inspect active device sessions (IP, location, user agent), check-in history, and security audit logs with **Force Logout All Devices**.
+  - Deactivate or permanently delete users with lead handoff choices (**Move to Unassigned**, **Reassign**, or **Leave as-is**).
+- **External API Keys (`GET / POST / DELETE /api/api-keys`, `ApiKeysDialog.tsx`)**: Super Admins can issue and revoke `dd_live_*` API keys (inheriting a target CRM user's role/permissions) for `Authorization: Bearer` or `X-API-Key` integrations.
 - **View & Search Access Enforcement**: `CommandCenter.tsx` and `src/app/page.tsx` enforce `canAccessView` and role-filtered search results so callers cannot jump to restricted admin views or unowned leads.
 - **Caller Task Guardrails**: Callers cannot create, deploy SOP playbooks, or archive/delete work tasks in `WorkTasksBoard.tsx` — only Admins and Team Leads control task creation and playbook deployment.
 

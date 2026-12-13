@@ -73,10 +73,15 @@ The most critical piece of information before placing a call is: *“What did th
 
 Counselors can toggle between two density views in the upper right corner:
 
-### A. `Compact` Mode (Default — 2-Layer Smart Compaction & 75%+ Space Savings)
-- **Layer 1 — Simultaneous Action Bundles**: Events logged by the same actor within a **10-second window** (for example, `Call Connected` + `Stage Changed: New → Interested` + `Follow-up Callback Scheduled`, or `Assigned to Counselor` + `Task Scheduled`) are automatically merged into a single rich **Bundle Card** displaying the primary headline, inline transition/callback chips, a `N bundled` badge, and a click-to-expand list of all underlying events.
-- **Layer 2 — Consecutive Outreach & System Stacks**: Adjacent same-type outreach or system events (`Outbound Call Initiated`, `WhatsApp Outreach Initiated`, `field_update`) collapse into a single stack card (e.g., `3× WhatsApp Outreach Initiated · 03:01 PM – 03:15 PM`) that expands on click.
-- **Single Compact Rows**: Individual events condense into a single-line row with action icon, title, relative/clock timestamp, 1-line preview, and `[▾ Details]` toggle, plus global **Expand all** / **Collapse all** controls.
+### A. `Compact` Mode (Default — 2-Pass Call-Outcome-Stage Merging & 3-Tier Session Cards)
+In `LeadTimeline.tsx` (`pairIntoSessions`), events are normalized to UTC (`toUtcMs`) and grouped in two merging passes plus a noise-collapsing pass:
+- **Pass 1 — CallSync Call + Outcome + Side-Effects**: Every `call` event (from CallSync) pairs with its matching `disposition` or `call_attempt` outcome (by exact `call_log_id`, or within a ±2-hour fallback window) and claims any `stage_change` / `callback_scheduled` side-effects within ±30 seconds (`foldMs`).
+- **Pass 2 — Standalone Outcome Folding**: Unpaired `disposition` / `call_attempt` outcomes claim their ±30s `stage_change` and `callback_scheduled` side-effects into unified session cards.
+- **Pass 3 — Legacy Noise Cleanup (`isSystemNoise`)**: Consecutive `field_update`, `tag`, and legacy `Outbound Call Initiated...` events are collapsed into expandable system-noise stacks so high-signal consultations stay front and center.
+- **3-Tier Session Card Layout**:
+  1. **Tier 1 (Primary Call & Outcome Signal)**: Call direction icon, `Talk <dur>` / `No Answer` + `Ring <s>` badge, matched contact label, disposition badge, cross-caller attribution badge (`Called by ... · Assigned to ...`), and CallSync verification pill.
+  2. **Tier 2 (Actors, Stage Transition, Callback & Recording)**: Caller name, contact number, separate outcome actor (if different), `old → new` stage transition pill, formatted callback badge, and inline **Play Recording** toggle.
+  3. **Tier 3 (Outcome Notes & Remarks)**: Always-visible bordered remark block showing disposition notes and phone notes, plus expandable `attempt_summary` stats.
 
 ### B. `Detailed` Mode
 - Full card layout displaying complete remarks, old-to-new transition pills, and ISO timestamps permanently expanded.

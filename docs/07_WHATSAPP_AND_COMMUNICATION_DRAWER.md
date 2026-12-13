@@ -35,13 +35,18 @@ sequenceDiagram
 
 ---
 
-## 2. Meta Template Studio & Drag-and-Drop CRM Placeholders
+## 2. Meta Template Studio, Evolution API & 5-Step WABA Wizard
 
-*Component*: `MetaKapsoTemplateStudio.tsx` | *API*: `/api/whatsapp/templates`, `/api/whatsapp/templates/sync`, `/api/whatsapp/media`
+*Component*: `MetaKapsoTemplateStudio.tsx` | *API*: `/api/whatsapp/templates`, `/api/whatsapp/templates/sync`, `/api/whatsapp/media`, `/api/whatsapp/settings`, `/api/whatsapp/evolution`, `/api/whatsapp/history/sync`, `/api/whatsapp/check`
 
-- **Sync & Authoring**: Sync existing approved templates from Meta/Kapso or submit new `UTILITY` / `MARKETING` / `AUTHENTICATION` templates (`NAMED` `{{student_name}}` or `POSITIONAL` `{{1}}`).
-- **Headers & Media Upload**: Supports `NONE`, `TEXT`, `IMAGE`, `VIDEO`, and `DOCUMENT` headers uploaded directly to Kapso Media (`/meta/whatsapp/v24.0/{phone_number_id}/media`).
+- **Multi-Provider Support**: Switch between **Kapso Cloud API**, **Direct Meta Cloud API**, and **Evolution API v2.3.7** (`/api/whatsapp/evolution` with QR pairing, PostgreSQL/Redis backing, and direct messaging) in `/api/whatsapp/settings`.
+- **5-Step Guided Meta WABA Wizard**: Built-in setup and verification wizard for Direct Meta Cloud API + optional Evolution QR connection.
+- **Sync & Authoring**: Sync existing approved templates from Meta/Kapso or submit new `UTILITY` / `MARKETING` / `AUTHENTICATION` templates (`NAMED` `{{student_name}}` or `POSITIONAL` `{{1}}`), plus `/api/whatsapp/history/sync` for historical thread backfill and `/api/whatsapp/check` for 24h window & number verification.
+- **Headers & Media Upload**: Supports `NONE`, `TEXT`, `IMAGE`, `VIDEO`, and `DOCUMENT` headers uploaded directly to Kapso Media (`/meta/whatsapp/v24.0/{phone_number_id}/media`) with automatic >4.5MB image compression and 206 Range/MIME media proxy.
 - **Drag-and-Drop CRM Field Placeholders**: Drag CRM schema chips (`Student Name`, `Lead Code`, `Stream`, `City`, custom Schema Studio fields) directly into the Template Body or onto any row in the structured **Variable Fields & CRM Header Mapping** form outside the body.
+
+### WhatsApp AI Assist & Knowledge Base
+- **AI Copilot (`/api/whatsapp/ai-assist`, `/api/whatsapp/ai-settings`)**: Gemini-powered reply drafting, tone adjustment, and lead-context-aware answers grounded in the institution's configurable WhatsApp AI Knowledge Base.
 
 ---
 
@@ -54,11 +59,11 @@ A single student lead can hold multiple linked numbers (`Primary`, `Father`, `Mo
 
 ---
 
-## 4. Direct Softphone & Click-to-Call (`tel:`)
+## 4. Direct Softphone & Zero-Exposure Click-to-Call (`/api/leads/[id]/call-intent`)
 
-Beside WhatsApp, the CRM provides desktop softphone and mobile dialing:
+Beside WhatsApp, the CRM provides desktop softphone and mobile dialing with strict server-side phone masking:
 - **Hotkey Dialing**: Press <kbd>c</kbd> on any row or inside the profile drawer to trigger click-to-call immediately.
-- **Protocol**: Triggers standard `tel:+91XXXXXXXXXX` URI (handled natively by Android's dialer in the `mobile/` WebView wrapper).
+- **On-Demand Call Intent (`POST /api/leads/[id]/call-intent`)**: Because raw phone numbers are masked for counselors (`+91 ••••• ••421`), clicking Call requests a one-time, audited `tel:+91XXXXXXXXXX` dial URI from the server, logs the outreach attempt in `lead_activities`, and starts the active call timer (handled natively by Android's dialer in the `mobile/` WebView wrapper).
 - **Call Disposition Trigger**: After hanging up, the disposition drawer automatically prompts the counselor to log the outcome.
 
 ---

@@ -294,7 +294,7 @@ export class ScoringService {
        VALUES (
          @id,
          @name,
-         'Calculates real-time 0–100 priority score from academic baseline, disposition engagement points, dynamic rules, and unreachable attempt penalties.',
+         'Calculates real-time 0–100 priority score from profile baseline, disposition engagement points, dynamic rules, and unreachable attempt penalties.',
          @policyType,
          1,
          @config,
@@ -315,8 +315,8 @@ export class ScoringService {
        VALUES ('scoring_policy_update', @desc, 0, @meta, @by)`
     ).run({
       desc: campaignId
-        ? `Updated campaign (${campaignId}) Lead Scoring: Academic ${merged.academic_weight}%, Disposition ${merged.disposition_weight}%, Rules ${merged.rules?.length || 0}`
-        : `Updated Lead Scoring Algorithm weights: Academic ${merged.academic_weight}%, Disposition ${merged.disposition_weight}%, Attempt Penalty -${merged.attempt_penalty}pts`,
+        ? `Updated campaign (${campaignId}) Lead Scoring: Profile baseline ${merged.academic_weight}%, Disposition ${merged.disposition_weight}%, Rules ${merged.rules?.length || 0}`
+        : `Updated Lead Scoring Algorithm weights: Profile baseline ${merged.academic_weight}%, Disposition ${merged.disposition_weight}%, Attempt Penalty -${merged.attempt_penalty}pts`,
       meta: JSON.stringify({ campaign_id: campaignId || null, ...merged }),
       by: performedBy,
     });
@@ -344,7 +344,7 @@ export class ScoringService {
     const cfg = config || this.getScoringConfig(lead.campaign_id);
     const rawAttrs = parseRawAttributes(lead.raw_attributes);
 
-    // 1. Academic / Baseline
+    // 1. Profile Baseline
     const baselineFields =
       cfg.baseline_fields && cfg.baseline_fields.length > 0
         ? cfg.baseline_fields

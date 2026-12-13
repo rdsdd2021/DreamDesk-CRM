@@ -145,3 +145,13 @@ Administrators can navigate to the **Governance & Policies** tab to:
 | Reassign Unlocked Leads | ✅ Yes | ✅ Yes | ❌ Blocked | ❌ Blocked |
 | **Override Active 7-Day Lock** | ✅ **Authorized** | ✅ **Authorized** | ⛔ **Denied (403)** | ⛔ **Denied (403)** |
 | Modify Policy Duration (Days) | ✅ Yes | ❌ Blocked | ❌ Blocked | ❌ Blocked |
+
+---
+
+## 7. CallSync Integration with Ownership Lock & Cooldown State (`v2.0.0`)
+
+[`CallSyncService`](file:///C:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20%282%29/DreamDesk%20CRM/src/lib/services/callSyncService.ts) synchronizes Linkmy phone logs (`callsync_logs`) into `lead_activities` (`activity_type = 'call'`) and coordinates with both the 7-day ownership lock and the dialer retry cooldown (`leads.cooldown_until`):
+
+- **Ownership Lock Preservation**: Synced `call` activities attributed to the assigned counselor (`performed_by_id = lead.assigned_to`) satisfy `PolicyService.checkLeadLock` alongside manual `disposition`, `note`, and `whatsapp` activities. Cross-caller calls (when another staff member dials or answers a lead assigned to someone else) trigger all-parties notifications without transferring ownership.
+- **Cooldown Clear on Connected Inbound (`>= 5s`)**: When CallSync records an answered inbound call lasting at least `MIN_CONNECTED_SEC` (`5` seconds) within the last 24 hours, `CallSyncService` automatically clears `leads.cooldown_until` (`NULL`) so the lead is immediately eligible for follow-up.
+- **Auto-RNR Cooldown Enforcement**: Unlogged `0s` outbound attempts detected by CallSync's Auto-RNR pass (with burst coalescing and stage guardrails) increment `attempt_count` and apply the configured `dialer_retry_policy.cooldown_hours` (default `3` hours) to `leads.cooldown_until` (and `raw_attributes.cooldown_until`), without falsely marking the lead as contacted.

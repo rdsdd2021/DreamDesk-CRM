@@ -14,8 +14,8 @@ Whenever an admissions department needs to capture a new student attribute (e.g.
 
 ### The DreamDesk CRM Solution:
 DreamDesk CRM uses a **Dynamic Schema Discovery Architecture**:
-1. **Normalized Core Columns**: Essential fields (`name`, `phone`, `email`, `status`, `assigned_to`, `campaign_id`, `disposition_id`) are indexed at the SQL level for sub-millisecond lookups.
-2. **Semi-Structured Dynamic Attributes**: All custom and domain-specific fields are stored in a normalized JSON document in `leads.raw_attributes`.
+1. **Normalized Core Columns**: Essential fields (`name`, `phone`, `email`, `status`, `assigned_to`, `campaign_id`, `disposition_id`, `priority_score`) are indexed at the SQL level for sub-millisecond lookups.
+2. **Semi-Structured Dynamic Attributes**: All custom and domain-specific fields are stored in a normalized JSON document in `leads.raw_attributes`, paired with an `leads_fts` FTS5 virtual table for instant full-text search (with automatic startup `integrity-check` and `SQLITE_CORRUPT_VTAB` self-heal rebuild).
 3. **Registry of Schema Metadata (`lead_schema_meta`)**: Maintains labels, data types, visibility, filter types, and display ordering.
 4. **Automatic Faceted Discovery**: Any field marked `is_filterable = 1` **automatically appears as a faceted filter in the left sidebar and top toolbar** without writing a single line of frontend code.
 
@@ -39,7 +39,7 @@ graph TD
 
 *Component*: [`SchemaStudioWorkspace.tsx`](file:///C:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20%282%29/DreamDesk%20CRM/src/components/crm/SchemaStudioWorkspace.tsx) | API: `GET / POST / PATCH /api/schema`
 
-Administrators can navigate to the **Schema Studio** tab to manage custom student attributes:
+Administrators can navigate to the **Schema Studio** tab to manage custom student attributes with inline editing (rename labels, toggle filterability/visibility, and reorder columns directly in place):
 
 ### Configurable Field Properties:
 | Property | Description | Example |
@@ -116,9 +116,6 @@ CREATE TABLE lead_schema_meta (
 );
 ```
 
-### Pre-Seeded Dynamic Attributes:
-- `stream`: Preferred academic discipline (*Computer Science*, *Biotechnology*, *Management*)
-- `city`: Candidate residence city (*Delhi*, *Mumbai*, *Bangalore*, *Hyderabad*)
-- `board`: Secondary education board (*CBSE*, *ICSE*, *State Board*, *IB*)
-- `score`: Academic merit score or entrance percentile
-- `preferred_campus`: Selected branch or satellite campus
+### Dedicated Indexed Columns & FTS5 Search (`v2.0.0`)
+- **`leads.priority_score` (`INTEGER DEFAULT 50`, `idx_leads_priority_score`)**: Promoted from `raw_attributes.score` to a dedicated indexed SQLite column, updated dynamically by `ScoringService` for instant priority sorting and high-intent queue filtering.
+- **`leads_fts` FTS5 Virtual Table**: Synchronized full-text search index across student names, codes, phones, and attributes, protected by automatic `SQLITE_CORRUPT_VTAB` detection and rebuild in `src/lib/db/database.ts`.

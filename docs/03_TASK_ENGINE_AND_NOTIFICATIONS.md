@@ -168,3 +168,92 @@ CREATE TABLE user_notifications (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 ```
+
+### `work_tasks` & `work_task_templates` Tables (`v1.3.6`–`v2.0.0`)
+```sql
+CREATE TABLE IF NOT EXISTS work_tasks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT,
+  task_type TEXT NOT NULL DEFAULT 'one_time', -- 'one_time' | 'recurring' | 'timed'
+  recurrence_rule TEXT,                       -- 'daily' | 'weekdays' | 'weekly' | 'monthly' | NULL
+  time_limit_minutes INTEGER,
+  started_at DATETIME,
+  due_at DATETIME,
+  status TEXT NOT NULL DEFAULT 'todo',        -- 'todo' | 'in_progress' | 'done'
+  progress_pct INTEGER NOT NULL DEFAULT 0,
+  priority TEXT NOT NULL DEFAULT 'normal',    -- 'urgent' | 'high' | 'normal' | 'low'
+  assigned_to TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_by TEXT NOT NULL,
+  depends_on_task_id INTEGER REFERENCES work_tasks(id) ON DELETE SET NULL,
+  last_completed_at DATETIME,
+  is_archived INTEGER NOT NULL DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS work_task_templates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  description TEXT,
+  task_type TEXT NOT NULL DEFAULT 'one_time',
+  recurrence_rule TEXT,
+  time_limit_minutes INTEGER,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  requires_proof INTEGER NOT NULL DEFAULT 0,
+  requires_approval INTEGER NOT NULL DEFAULT 0,
+  playbook_slot TEXT NOT NULL DEFAULT 'morning', -- 'morning' | 'midday' | 'evening' | 'custom'
+  checklist_json TEXT NOT NULL DEFAULT '[]',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### `daily_targets` Table
+```sql
+CREATE TABLE IF NOT EXISTS daily_targets (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT, -- NULL = team-wide default, non-null = per-caller override
+  calls_target INTEGER NOT NULL DEFAULT 50,
+  connected_target INTEGER NOT NULL DEFAULT 15,
+  whatsapp_target INTEGER NOT NULL DEFAULT 15,
+  tasks_target INTEGER NOT NULL DEFAULT 5,
+  conversions_target INTEGER NOT NULL DEFAULT 1,
+  updated_by TEXT,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+### `broadcasts` & `broadcast_recipients` Tables
+```sql
+CREATE TABLE IF NOT EXISTS broadcasts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  message TEXT NOT NULL,
+  priority TEXT NOT NULL DEFAULT 'normal',
+  target_type TEXT NOT NULL DEFAULT 'all', -- 'all' | 'roles' | 'users'
+  target_values TEXT NOT NULL DEFAULT '[]',
+  action_buttons TEXT NOT NULL DEFAULT '[]',
+  require_ack INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_by_name TEXT NOT NULL,
+  created_by_role TEXT NOT NULL,
+  total_recipients INTEGER NOT NULL DEFAULT 0,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS broadcast_recipients (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  broadcast_id INTEGER NOT NULL REFERENCES broadcasts(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  notification_id INTEGER,
+  delivered_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  read_at DATETIME,
+  response_action_id TEXT,
+  response_action_label TEXT,
+  response_note TEXT,
+  responded_at DATETIME,
+  UNIQUE(broadcast_id, user_id)
+);
+```

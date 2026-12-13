@@ -509,42 +509,14 @@ export function LeadTimeline({
   };
 
   return (
-    <div className="space-y-3">
-      {/* Compact Stats + Filter Bar */}
-      <div className="rounded-lg border border-border bg-card shadow-none p-3 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground tabular-nums">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground font-medium">
-              <PhoneCall className="w-3 h-3 text-muted-foreground" />
-              <span>{stats.calls} calls ({stats.connected} connected)</span>
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground font-medium">
-              <MessageSquare className="w-3 h-3 text-muted-foreground" />
-              <span>{stats.whatsapp} WhatsApp</span>
-            </span>
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground font-medium">
-              <FileText className="w-3 h-3 text-muted-foreground" />
-              <span>{stats.notes} notes</span>
-            </span>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={onRefresh}
-            disabled={loading}
-            className="h-7 px-2 text-xs rounded-md gap-1 text-muted-foreground hover:text-foreground"
-          >
-            <RotateCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
-            <span>Refresh</span>
-          </Button>
-        </div>
-
+    <div className="space-y-2.5">
+      {/* Compact 2-Row Filter + Quick Note Strip */}
+      <div className="rounded-lg border border-border bg-card shadow-none px-3 py-2 space-y-2">
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
               { id: "all", label: "All" },
-              { id: "calls", label: "Calls & Outcomes" },
+              { id: "calls", label: "Calls" },
               { id: "whatsapp", label: "WhatsApp" },
               { id: "notes", label: "Notes" },
               { id: "system", label: "System" },
@@ -554,16 +526,39 @@ export function LeadTimeline({
               key={t.id}
               type="button"
               onClick={() => setFilter(t.id)}
-              className={`h-7 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+              className={`h-6 px-2 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                 filter === t.id
-                  ? "bg-foreground text-background border-foreground"
-                  : "bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50"
+                  ? "bg-muted text-foreground border-border"
+                  : "bg-transparent text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/40"
               }`}
             >
               {t.label}
             </button>
           ))}
-          <div className="relative flex-1 min-w-[130px] ml-auto">
+
+          <span className="text-[11px] text-muted-foreground tabular-nums ml-auto flex items-center gap-1.5">
+            <span>{stats.calls} calls ({stats.connected})</span>
+            <span>·</span>
+            <span>{stats.whatsapp} WA</span>
+            <span>·</span>
+            <span>{stats.notes} notes</span>
+          </span>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onRefresh}
+            disabled={loading}
+            className="h-6 px-1.5 text-xs rounded-md text-muted-foreground hover:text-foreground"
+            title="Refresh timeline"
+          >
+            <RotateCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+          <div className="relative w-full sm:w-[170px] shrink-0">
             <Search className="w-3 h-3 absolute left-2 top-2 text-muted-foreground" />
             <Input
               value={search}
@@ -572,24 +567,22 @@ export function LeadTimeline({
               className="h-7 pl-6 text-xs rounded-md border-border shadow-none"
             />
           </div>
+          <form onSubmit={handleNoteSubmit} className="flex gap-1.5 flex-1 min-w-[180px]">
+            <Input
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value)}
+              placeholder="Add a quick note to timeline..."
+              className="h-7 text-xs rounded-md border-border shadow-none"
+            />
+            <Button type="submit" size="sm" disabled={savingNote || !noteInput.trim()} className="h-7 px-2.5 text-xs rounded-md gap-1">
+              <Send className="w-3 h-3" />
+              <span>Save</span>
+            </Button>
+          </form>
         </div>
-
-        {/* Inline Quick Note */}
-        <form onSubmit={handleNoteSubmit} className="flex gap-1.5">
-          <Input
-            value={noteInput}
-            onChange={(e) => setNoteInput(e.target.value)}
-            placeholder="Add a quick note to timeline..."
-            className="h-7 text-xs rounded-md border-border shadow-none"
-          />
-          <Button type="submit" size="sm" disabled={savingNote || !noteInput.trim()} className="h-7 px-2.5 text-xs rounded-md gap-1">
-            <Send className="w-3 h-3" />
-            <span>Save</span>
-          </Button>
-        </form>
       </div>
 
-      {/* Flat Chronological Feed */}
+      {/* Single Continuous Flat Chronological Feed */}
       {loading && activities.length === 0 ? (
         <div className="py-8 text-center text-xs text-muted-foreground">Loading timeline...</div>
       ) : groupedByDate.length === 0 ? (
@@ -597,10 +590,10 @@ export function LeadTimeline({
           No matching timeline events.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="rounded-lg border border-border bg-card shadow-none overflow-hidden divide-y divide-border">
           {groupedByDate.map(([dateLabel, entries]) => (
-            <div key={dateLabel} className="rounded-lg border border-border bg-card shadow-none overflow-hidden">
-              <div className="px-3 py-1.5 border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+            <div key={dateLabel}>
+              <div className="px-3 py-1.5 bg-muted/30 text-xs font-medium text-muted-foreground border-b border-border">
                 {dateLabel}
               </div>
 
@@ -637,7 +630,9 @@ export function LeadTimeline({
                         {/* Tier 1: Primary Call & Outcome Signal */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${railDotClass}`} />
+                            {!verState && (
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${railDotClass}`} />
+                            )}
                             <CallIcon
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 dur > 0 ? "text-foreground" : "text-muted-foreground"
@@ -784,7 +779,9 @@ export function LeadTimeline({
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${outcomeDotClass}`} />
+                            {!verState && (
+                              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${outcomeDotClass}`} />
+                            )}
                             <Sparkles className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                             <span className="text-[13px] font-medium text-foreground">{dispAct.title}</span>
                             {dispAct.new_value && (
@@ -906,7 +903,9 @@ export function LeadTimeline({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                          {!singleVerState && (
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                          )}
                           {act.activity_type === "whatsapp" && <MessageSquare className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {act.activity_type === "note" && <FileText className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {act.activity_type === "callback_scheduled" && <CalendarClock className="w-3 h-3 text-muted-foreground shrink-0" />}

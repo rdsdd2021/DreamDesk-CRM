@@ -159,3 +159,11 @@ CREATE TABLE assignment_rules (
 - **Named Assignment Batches (`assignment_batches`, `assignment_batch_members`)**: Every bulk or auto distribution can be named (e.g., *"Batch A — CBSE Delhi"*), saving the exact filter criteria so Team Leads can track caller-wise progress in `AssignmentReportsWorkspace.tsx` (`/api/assignments/report`).
 - **Policy-Gated Smart Filter Claim**: When a caller finishes dialing their assigned queue and no policy conflicts exist, they can claim additional matching leads directly from the active filter batch.
 - **Reassigned Lead Handoff (`is_reassigned`, `previous_counselor_name`, `previous_disposition_name`, `previous_notes`)**: When a lead is reassigned to a new caller, its stage resets to `New` while preserving prior context in a prominent **Reassigned Lead Handoff** banner and `Reassigned` filter chip.
+
+---
+
+## 7. Hybrid Priority Score (`leads.priority_score`) Ranking Integration (`v2.0.0`)
+
+- **Indexed Priority Column (`leads.priority_score`, `idx_leads_priority_score`)**: Every lead maintains a top-level integer `priority_score` (default `50`, seeded from `raw_attributes.score` when present) computed by `ScoringService` using global or campaign-specific hybrid rules (`schema`, `disposition`, `status`, and `call_sync` rules minus unanswered `attempt_penalty`).
+- **Queue Sorting & Triage**: High-intent and high-merit leads surface automatically at the top of counselor queues and filtered assignment views without JSON extraction overhead, ensuring distributed cohorts prioritize the strongest prospects first.
+- **Live Recalculation on Outcome**: Whenever a disposition, CallSync call, or bulk scoring recalculation runs (`LeadsService` / `ScoringService`), `leads.priority_score` updates in place so subsequent allocations and caller queues reflect the latest intent.

@@ -201,33 +201,33 @@ export function VisualSalesFunnel({
   };
 
   const renderStageForm = (onSubmit: (e: React.FormEvent) => void, onCancel: () => void, submitLabel: string) => (
-    <form onSubmit={onSubmit} className="p-3 rounded-xl border border-primary/30 bg-muted/30 space-y-2.5">
+    <form onSubmit={onSubmit} className="p-3 rounded-lg border border-border bg-muted/30 space-y-2.5">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         <div>
-          <label className="text-[10px] font-semibold text-muted-foreground uppercase">Stage Name *</label>
+          <label className="text-xs font-medium text-muted-foreground">Stage Name *</label>
           <Input
             value={formLabel}
             onChange={(e) => setFormLabel(e.target.value)}
-            placeholder="e.g., Campus Visit Scheduled"
-            className="h-8 text-xs mt-0.5 bg-card"
+            placeholder="e.g., Demo Booked"
+            className="h-7 text-xs mt-0.5 bg-card rounded-md"
             required
           />
         </div>
         <div>
-          <label className="text-[10px] font-semibold text-muted-foreground uppercase">Short Description</label>
+          <label className="text-xs font-medium text-muted-foreground">Short Description</label>
           <Input
             value={formSubtitle}
             onChange={(e) => setFormSubtitle(e.target.value)}
-            placeholder="e.g., Warm campus tour booked"
-            className="h-8 text-xs mt-0.5 bg-card"
+            placeholder="e.g., Qualified lead with meeting scheduled"
+            className="h-7 text-xs mt-0.5 bg-card rounded-md"
           />
         </div>
         <div>
-          <label className="text-[10px] font-semibold text-muted-foreground uppercase">CRM Behavior</label>
+          <label className="text-xs font-medium text-muted-foreground">CRM Behavior</label>
           <select
             value={formBehavior}
             onChange={(e) => setFormBehavior(e.target.value as DispositionCategoryBehavior)}
-            className="w-full h-8 rounded-md border border-input bg-card px-2 text-xs mt-0.5"
+            className="w-full h-7 rounded-md border border-input bg-card px-2 text-xs mt-0.5 text-foreground"
           >
             {(Object.keys(BEHAVIOR_LABELS) as DispositionCategoryBehavior[]).map((b) => (
               <option key={b} value={b}>{BEHAVIOR_LABELS[b]}</option>
@@ -305,8 +305,8 @@ export function VisualSalesFunnel({
     <div
       className={
         embedded
-          ? "space-y-4"
-          : "bg-card border border-border/80 rounded-xl p-4 shadow-2xs space-y-4"
+          ? "space-y-3"
+          : "bg-card border border-border rounded-lg p-4 space-y-4"
       }
     >
       {/* Header */}
@@ -315,17 +315,23 @@ export function VisualSalesFunnel({
           <div className="flex items-center gap-2">
             <Filter className="w-4 h-4 text-muted-foreground shrink-0" />
             <div>
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-foreground flex flex-wrap items-center gap-2">
                 <span>Visual Sales Funnel</span>
-                <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
-                  {totalLeads.toLocaleString()} Total Leads
+                <Badge variant="outline" className="text-[11px] font-mono tabular-nums h-5 px-1.5">
+                  {totalLeads.toLocaleString()} {totalLeads === 1 ? "lead" : "leads"}
+                </Badge>
+                <Badge variant="secondary" className="text-[11px] font-medium h-5 px-1.5">
+                  Synced to Call Outcomes &amp; Analytics
                 </Badge>
                 {unloggedLeads > 0 && (
-                  <span className="text-[11px] font-normal text-muted-foreground">
+                  <span className="text-[11px] font-normal text-muted-foreground tabular-nums">
                     ({unloggedLeads.toLocaleString()} unlogged / new)
                   </span>
                 )}
               </h2>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Funnel stages map directly to Call Outcomes and Analytics reporting.
+              </p>
             </div>
           </div>
 
@@ -334,7 +340,7 @@ export function VisualSalesFunnel({
               size="sm"
               variant="outline"
               onClick={startAdd}
-              className="h-7 px-2.5 text-xs font-semibold gap-1 border-border/80 text-foreground hover:bg-accent cursor-pointer"
+              className="h-7 px-2.5 text-xs font-medium gap-1 border-border text-foreground hover:bg-accent cursor-pointer rounded-md"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Funnel Stage</span>
@@ -354,54 +360,65 @@ export function VisualSalesFunnel({
           const leadCount = stage.lead_count || 0;
           const pctOfTotal = totalLeads > 0 ? ((leadCount / totalLeads) * 100).toFixed(1) : "0.0";
 
-          // Visual funnel width tapers smoothly, or scales proportionally to lead count (min 28%, max 100%)
-          const countRatio = totalLeads > 0 && leadCount > 0 ? Math.max(28, Math.round((leadCount / maxFunnelCount) * 100)) : Math.max(36, 100 - idx * 14);
+          // Scale proportionally to lead count; 0 leads renders an empty track (0% width)
+          const countRatio =
+            leadCount > 0 && maxFunnelCount > 0
+              ? Math.max(4, Math.min(100, Math.round((leadCount / maxFunnelCount) * 100)))
+              : 0;
           const prevCount = idx > 0 ? (funnelStages[idx - 1].lead_count || 0) : totalLeads;
           const stepRate = prevCount > 0 ? Math.round((leadCount / prevCount) * 100) : null;
+          const leadLabel = leadCount === 1 ? "lead" : "leads";
 
           return (
             <div key={stage.id} className="space-y-1.5">
               {editingId === stage.id ? (
                 renderStageForm(handleSaveEdit, () => setEditingId(null), "Save Stage")
               ) : (
-                <div className="flex flex-col md:flex-row md:items-center gap-2.5 p-2.5 rounded-lg border border-border/70 bg-card hover:bg-muted/20 transition-colors">
+                <div className="flex flex-col md:flex-row md:items-center gap-2.5 p-2.5 rounded-lg border border-border bg-card hover:bg-muted/20 transition-colors">
                   {/* Left: Stage Identity */}
                   <div className="md:w-64 shrink-0 flex items-center gap-2.5">
-                    <span className="text-[11px] font-mono font-bold text-muted-foreground w-4 text-center">
+                    <span className="text-[11px] font-mono font-medium text-muted-foreground tabular-nums w-4 text-center">
                       {idx + 1}
                     </span>
-                    <div className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${styles.iconBg}`}>
+                    <div className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 ${styles.iconBg}`}>
                       <Icon className="w-3.5 h-3.5" />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-foreground truncate">{stage.label}</div>
-                      <div className="text-[10px] text-muted-foreground truncate">
+                      <div className="text-xs font-semibold text-foreground truncate">{stage.label}</div>
+                      <div className="text-[11px] text-muted-foreground truncate">
                         {stage.subtitle || BEHAVIOR_LABELS[stage.behavior]}
                       </div>
                     </div>
                   </div>
 
-                  {/* Center: Visual Tapered Funnel Bar + Attached Recipes */}
+                  {/* Center: Visual Proportional Funnel Bar + Attached Recipes */}
                   <div className="flex-1 min-w-0 space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 h-7 rounded-md bg-muted/60 overflow-hidden relative flex items-center">
-                        <div
-                          className={`h-full ${styles.barFill} opacity-85 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out rounded-md flex items-center px-2.5`}
-                          style={{ width: `${Math.min(100, countRatio)}%` }}
-                        >
-                          <span className="text-[11px] font-bold text-white font-mono tabular-nums whitespace-nowrap drop-shadow-2xs">
-                            {leadCount.toLocaleString()} leads ({pctOfTotal}%)
-                          </span>
-                        </div>
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex-1 h-6 rounded-md bg-muted/60 overflow-hidden relative">
+                        {countRatio > 0 && (
+                          <div
+                            className={`h-full ${styles.barFill} transition-[width] duration-200 ease-out rounded-md`}
+                            style={{ width: `${countRatio}%` }}
+                          />
+                        )}
                       </div>
-                      {stepRate !== null && idx > 0 && (
+                      <span
+                        className={`text-xs font-mono tabular-nums whitespace-nowrap w-28 text-right shrink-0 ${
+                          leadCount > 0 ? "font-medium text-foreground" : "text-muted-foreground"
+                        }`}
+                      >
+                        {leadCount.toLocaleString()} {leadLabel} ({pctOfTotal}%)
+                      </span>
+                      {stepRate !== null && idx > 0 ? (
                         <span
-                          className="text-[10px] font-mono font-semibold text-muted-foreground shrink-0 inline-flex items-center gap-0.5 w-16 justify-end"
+                          className="text-[11px] font-mono font-medium tabular-nums text-muted-foreground shrink-0 inline-flex items-center gap-0.5 w-14 justify-end"
                           title="Conversion vs previous stage"
                         >
                           <TrendingDown className="w-3 h-3 opacity-60" />
                           {stepRate}%
                         </span>
+                      ) : (
+                        <span className="w-14 shrink-0" />
                       )}
                     </div>
 
@@ -482,8 +499,8 @@ export function VisualSalesFunnel({
 
       {/* Exit / Non-Funnel Buckets */}
       {exitBuckets.length > 0 && (
-        <div className="pt-2 border-t border-border/60 space-y-2">
-          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+        <div className="pt-2 border-t border-border space-y-2">
+          <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
             <Sparkles className="w-3 h-3" />
             <span>Exit / Off-Funnel Outcome Buckets</span>
           </div>
@@ -501,16 +518,16 @@ export function VisualSalesFunnel({
               ) : (
                 <div
                   key={bucket.id}
-                  className={`p-2.5 rounded-lg border border-border/70 border-l-2 ${styles.borderLeft} bg-muted/15 flex items-start justify-between gap-2`}
+                  className={`p-2.5 rounded-lg border border-border border-l-2 ${styles.borderLeft} bg-muted/15 flex items-start justify-between gap-2`}
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className={`w-5 h-5 rounded flex items-center justify-center ${styles.iconBg}`}>
+                      <span className={`w-5 h-5 rounded-md flex items-center justify-center ${styles.iconBg}`}>
                         <Icon className="w-3 h-3" />
                       </span>
-                      <span className="text-xs font-bold text-foreground">{bucket.label}</span>
-                      <Badge variant="outline" className="text-[10px] font-mono h-4 px-1.5">
-                        {leadCount.toLocaleString()} leads
+                      <span className="text-xs font-semibold text-foreground">{bucket.label}</span>
+                      <Badge variant="outline" className="text-[11px] font-mono tabular-nums h-4 px-1.5">
+                        {leadCount.toLocaleString()} {leadCount === 1 ? "lead" : "leads"}
                       </Badge>
                     </div>
                     <div className="flex flex-wrap gap-1">

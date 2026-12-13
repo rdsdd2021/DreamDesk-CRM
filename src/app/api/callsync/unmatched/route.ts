@@ -10,6 +10,12 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
 
+  const scope = request.nextUrl.searchParams.get("scope");
+  if (scope === "mine_24h") {
+    const calls = CallSyncService.listUserRecentUnmatchedCalls(session.user.id, 24);
+    return NextResponse.json({ calls });
+  }
+
   const calls = CallSyncService.listUnmatchedCalls({
     userId: session.user.id,
     role: session.user.role,

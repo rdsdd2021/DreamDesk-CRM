@@ -4203,23 +4203,32 @@ export class LeadsService {
 
     leaderboard.sort((a, b) => b.admissions_count - a.admissions_count || b.calls_today - a.calls_today);
 
-    // Conversion Funnel calculation
-    const totalLeads = (db.prepare("SELECT COUNT(*) as count FROM leads").get() as any)?.count || 1;
-    const contacted = (db.prepare("SELECT COUNT(*) as count FROM leads WHERE status != 'New' AND (disposition_id NOT IN ('disp_rnr', 'disp_busy', 'disp_switched_off') OR disposition_id IS NULL)").get() as any)?.count || 0;
-    const engaged = (db.prepare("SELECT COUNT(*) as count FROM leads WHERE status IN ('Interested', 'Follow-up', 'Admitted')").get() as any)?.count || 0;
-    const counselingBooked = (db.prepare("SELECT COUNT(*) as count FROM leads WHERE disposition_id IN ('disp_couns_booked', 'disp_high_intent') OR status = 'Admitted'").get() as any)?.count || 0;
-    const admitted = (db.prepare("SELECT COUNT(*) as count FROM leads WHERE status = 'Admitted'").get() as any)?.count || 0;
+    // Dynamic Conversion Funnel built from configured disposition_categories
+    const totalLeads = (db.prepare("SELECT COUNT(*) as count FROM leads").get() as any)?.count || 0;
+    const funnelCategories = db
+      .prepare("SELECT id, label FROM disposition_categories WHERE is_funnel_stage = 1 ORDER BY display_order ASC")
+      .all() as { id: string; label: string }[];
 
-    const stagesRaw = [
-      { stage: "Total Registered Leads", count: totalLeads },
-      { stage: "Contacted & Qualified", count: contacted },
-      { stage: "Engaged & Evaluating", count: engaged },
-      { stage: "Counseling Booked / High Intent", count: counselingBooked },
-      { stage: "Final Admitted / Enrolled", count: admitted },
+    const stagesRaw: { stage: string; count: number }[] = [
+      { stage: "Total Leads", count: totalLeads },
+      ...funnelCategories.map((cat) => {
+        const count =
+          (
+            db
+              .prepare(
+                `SELECT COUNT(*) as count
+                 FROM leads l
+                 JOIN dispositions d ON l.disposition_id = d.id
+                 WHERE d.category = ?`
+              )
+              .get(cat.id) as any
+          )?.count || 0;
+        return { stage: cat.label, count };
+      }),
     ];
 
     const funnel: FunnelStage[] = stagesRaw.map((s, idx) => {
-      const percentage = Math.round((s.count / totalLeads) * 100);
+      const percentage = totalLeads > 0 ? Math.round((s.count / totalLeads) * 100) : 0;
       const prevCount = idx === 0 ? s.count : stagesRaw[idx - 1].count;
       const drop_off = prevCount > 0 ? Math.round(((prevCount - s.count) / prevCount) * 100) : 0;
       return {
@@ -4952,23 +4961,27 @@ export class LeadsService {
     const connectedCalls = callSync.connectedCalls;
     const unreachableCalls = callSync.unansweredCalls + callSync.shortDropCalls;
 
-    // 4. Conversion Funnel calculation (strictly constrained by filters)
-    const engagedCount = (db.prepare(`
-      SELECT COUNT(*) as count FROM leads 
-      ${whereClause ? `${whereClause} AND` : "WHERE"} leads.status IN ('Interested', 'Follow-up', 'Admitted')
-    `).get(queryParams) as any)?.count || 0;
+    // 4. Dynamic Conversion Funnel built from disposition_categories (strictly constrained by filters)
+    const funnelCategories = db
+      .prepare("SELECT id, label FROM disposition_categories WHERE is_funnel_stage = 1 ORDER BY display_order ASC")
+      .all() as { id: string; label: string }[];
 
-    const counselingBookedCount = (db.prepare(`
-      SELECT COUNT(*) as count FROM leads 
-      ${whereClause ? `${whereClause} AND` : "WHERE"} (leads.disposition_id IN ('disp_couns_booked', 'disp_high_intent') OR leads.status = 'Admitted')
-    `).get(queryParams) as any)?.count || 0;
-
-    const stagesRaw = [
-      { stage: "Total Ingested Leads", count: totalLeads },
-      { stage: "Contacted & Qualified", count: contactedCount },
-      { stage: "Engaged & Evaluating", count: engagedCount },
-      { stage: "Counseling Booked / High Intent", count: counselingBookedCount },
-      { stage: "Final Admitted / Enrolled", count: admittedCount },
+    const stagesRaw: { stage: string; count: number }[] = [
+      { stage: "Total Leads", count: totalLeads },
+      ...funnelCategories.map((cat) => {
+        const count =
+          (
+            db
+              .prepare(
+                `SELECT COUNT(*) as count
+                 FROM leads
+                 JOIN dispositions d ON leads.disposition_id = d.id
+                 ${whereClause ? `${whereClause} AND` : "WHERE"} d.category = @cat_id`
+              )
+              .get({ ...queryParams, cat_id: cat.id }) as any
+          )?.count || 0;
+        return { stage: cat.label, count };
+      }),
     ];
 
     const funnel: FunnelStage[] = stagesRaw.map((s, idx) => {
@@ -5003,23 +5016,40 @@ export class LeadsService {
       color: statusColors[r.status] || "#64748b",
     }));
 
-    // 6. Academic Stream Breakdown
+    // 6. Dynamic Category Breakdown (first visible filterable string field from lead_schema_meta, fallback to 'stream')
+    const breakdownFieldRow = db.prepare(`
+      SELECT key_name
+      FROM lead_schema_meta
+      WHERE is_visible = 1
+        AND is_filterable = 1
+        AND data_type = 'string'
+        AND key_name NOT IN ('score', 'priority_score')
+      ORDER BY display_order ASC
+      LIMIT 1
+    `).get() as { key_name: string } | undefined;
+
+    const rawBreakdownKey = breakdownFieldRow?.key_name || "stream";
+    const safeBreakdownKey = /^[a-zA-Z0-9_]+$/.test(rawBreakdownKey) ? rawBreakdownKey : "stream";
+
     const streamRows = db.prepare(`
-      SELECT json_extract(leads.raw_attributes, '$.stream') as stream, COUNT(*) as count
+      SELECT json_extract(leads.raw_attributes, '$.${safeBreakdownKey}') as val, COUNT(*) as count
       FROM leads
-      ${whereClause ? `${whereClause} AND` : "WHERE"} json_extract(leads.raw_attributes, '$.stream') IS NOT NULL
-      GROUP BY stream
+      ${whereClause ? `${whereClause} AND` : "WHERE"} json_extract(leads.raw_attributes, '$.${safeBreakdownKey}') IS NOT NULL
+      GROUP BY val
       ORDER BY count DESC
       LIMIT 8
-    `).all(queryParams) as { stream: string; count: number }[];
+    `).all(queryParams) as { val: string; count: number }[];
 
     const streamColors = ["#2563eb", "#7c3aed", "#db2777", "#ea580c", "#059669", "#0891b2", "#d97706", "#4f46e5"];
-    const streamBreakdown = streamRows.map((r, idx) => ({
-      name: r.stream ? r.stream.replace("Science ", "").replace("Commerce ", "Comm. ") : "General",
-      fullName: r.stream || "General",
-      count: r.count,
-      color: streamColors[idx % streamColors.length],
-    }));
+    const streamBreakdown = streamRows.map((r, idx) => {
+      const displayVal = r.val !== null && r.val !== undefined ? String(r.val) : "General";
+      return {
+        name: displayVal,
+        fullName: displayVal,
+        count: r.count,
+        color: streamColors[idx % streamColors.length],
+      };
+    });
 
     // 7. Campaign Attribution & ROI Breakdown
     const campaignRows = db.prepare(`

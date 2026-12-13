@@ -20,7 +20,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { WhatsAppTemplateBubblePreview } from "@/components/crm/WhatsAppTemplateBubblePreview";
 import { WhatsAppAiCopilotPanel } from "@/components/crm/WhatsAppAiCopilotPanel";
 import { Clock, Loader2, Lock, MessageSquare, Send, Sparkles } from "lucide-react";
@@ -229,15 +229,15 @@ export function WhatsAppModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-[700px] w-[calc(100vw-24px)] p-0 overflow-hidden rounded-2xl max-h-[90vh] flex flex-col">
-        <DialogHeader className="px-5 py-4 border-b border-border/60 bg-gradient-to-r from-emerald-500/10 via-card to-card shrink-0">
+      <DialogContent className="sm:max-w-[700px] w-[calc(100vw-24px)] p-0 overflow-hidden rounded-lg border border-border bg-card shadow-lg max-h-[90vh] flex flex-col gap-0">
+        <DialogHeader className="px-4 py-3 border-b border-border bg-card shrink-0">
           <div className="flex items-center justify-between gap-3 pr-6 flex-wrap">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-lg bg-emerald-600/15 text-emerald-600 flex items-center justify-center shrink-0">
-                <MessageSquare className="w-4 h-4" />
+              <div className="w-7 h-7 rounded-md border border-border bg-muted/40 text-foreground flex items-center justify-center shrink-0">
+                <MessageSquare className="w-3.5 h-3.5" />
               </div>
               <div className="min-w-0">
-                <DialogTitle className="text-sm font-bold truncate">
+                <DialogTitle className="text-sm font-semibold truncate">
                   WhatsApp · {lead?.name || lead?.phone || "Lead"}
                 </DialogTitle>
                 <DialogDescription className="text-[11px] truncate">
@@ -245,31 +245,27 @@ export function WhatsAppModal({
                 </DialogDescription>
               </div>
             </div>
-            <Badge
-              variant="outline"
-              className={`text-[10px] font-semibold gap-1 shrink-0 ${
-                windowStatus.isOpen
-                  ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
-                  : "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30"
-              }`}
+            <StatusDotBadge
+              tone={windowStatus.isOpen ? "positive" : "warning"}
+              className="text-[10px] shrink-0"
             >
-              {windowStatus.isOpen ? <Clock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+              {windowStatus.isOpen ? <Clock className="w-3 h-3 text-muted-foreground" /> : <Lock className="w-3 h-3 text-muted-foreground" />}
               <span>{windowStatus.label}</span>
-            </Badge>
+            </StatusDotBadge>
           </div>
         </DialogHeader>
 
-        <div className="p-5 space-y-4 overflow-y-auto text-xs flex-1">
+        <div className="p-4 space-y-3 overflow-y-auto text-xs flex-1">
           {/* Recipient Number Picker (when multiple contacts exist) */}
           {lead?.alternate_contacts && lead.alternate_contacts.length > 0 && (
             <div className="space-y-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div className="text-[11px] font-medium text-muted-foreground">
                 Send To Contact Number
               </div>
               <select
                 value={selectedPhone}
                 onChange={(e) => setSelectedPhone(e.target.value)}
-                className="w-full h-8 px-2.5 rounded-lg border border-border bg-background text-xs font-medium text-foreground"
+                className="w-full h-8 px-2.5 rounded-md border border-border bg-background text-xs font-medium text-foreground"
               >
                 {lead.phone && (
                   <option value={lead.phone}>
@@ -289,10 +285,10 @@ export function WhatsAppModal({
 
           {/* Recent Chat History */}
           <div className="space-y-1.5">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            <div className="text-[11px] font-medium text-muted-foreground">
               Recent Chat History
             </div>
-            <div className="rounded-xl border border-border/70 bg-muted/20 p-3 max-h-40 overflow-y-auto space-y-2">
+            <div className="rounded-lg border border-border bg-muted/20 p-2.5 max-h-40 overflow-y-auto space-y-1.5">
               {loading ? (
                 <div className="py-4 text-center text-muted-foreground flex items-center justify-center gap-1.5">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -308,7 +304,7 @@ export function WhatsAppModal({
                     key={m.id}
                     className={`p-2 rounded-lg text-xs max-w-[85%] ${
                       m.direction === "outbound"
-                        ? "ml-auto bg-emerald-600 text-white"
+                        ? "ml-auto bg-foreground text-background"
                         : "bg-card border border-border text-foreground"
                     }`}
                   >
@@ -320,7 +316,7 @@ export function WhatsAppModal({
           </div>
 
           {/* Mode Toggle */}
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               disabled={!windowStatus.isOpen}
@@ -330,12 +326,12 @@ export function WhatsAppModal({
                   ? "Send a free-text reply"
                   : "Free-text replies are only allowed within 24 hours of the customer's last inbound message"
               }
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 border transition-colors ${
                 !windowStatus.isOpen
-                  ? "bg-muted/50 text-muted-foreground/60 cursor-not-allowed border border-border/50"
+                  ? "bg-muted/40 text-muted-foreground/60 cursor-not-allowed border-border"
                   : mode === "text"
-                  ? "bg-emerald-600 text-white cursor-pointer"
-                  : "bg-muted text-muted-foreground cursor-pointer"
+                  ? "bg-foreground text-background border-foreground cursor-pointer"
+                  : "bg-background text-muted-foreground border-border hover:bg-muted/50 hover:text-foreground cursor-pointer"
               }`}
             >
               {!windowStatus.isOpen && <Lock className="w-3 h-3" />}
@@ -344,8 +340,10 @@ export function WhatsAppModal({
             <button
               type="button"
               onClick={() => setMode("template")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                mode === "template" ? "bg-emerald-600 text-white" : "bg-muted text-muted-foreground"
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1 border transition-colors cursor-pointer ${
+                mode === "template"
+                  ? "bg-foreground text-background border-foreground"
+                  : "bg-background text-muted-foreground border-border hover:bg-muted/50 hover:text-foreground"
               }`}
             >
               <Sparkles className="w-3 h-3" />
@@ -378,9 +376,9 @@ export function WhatsAppModal({
                   setAiLoading(false);
                 }
               }}
-              className="ml-auto px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer border border-indigo-500/30 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20"
+              className="ml-auto h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1 cursor-pointer border border-border bg-muted/40 text-foreground hover:bg-muted"
             >
-              {aiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+              {aiLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 text-muted-foreground" />}
               <span>AI Draft</span>
             </button>
           </div>
@@ -411,10 +409,10 @@ export function WhatsAppModal({
           )}
 
           {!windowStatus.isOpen && (
-            <div className="px-3 py-2 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-800 dark:text-amber-300 flex items-center gap-2">
+            <div className="px-3 py-2 rounded-lg bg-muted/40 border border-border text-[11px] text-muted-foreground flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 shrink-0" />
               <span>
-                Meta requires an <strong>Approved Template</strong> when no inbound reply was received in the last 24 hours.
+                Meta requires an <strong className="text-foreground">Approved Template</strong> when no inbound reply was received in the last 24 hours.
               </span>
             </div>
           )}
@@ -425,7 +423,7 @@ export function WhatsAppModal({
               value={freeText}
               onChange={(e) => setFreeText(e.target.value)}
               placeholder="Write a WhatsApp message..."
-              className="text-xs rounded-xl"
+              className="text-xs rounded-lg border-border shadow-none"
             />
           ) : (
             <div className="space-y-3">
@@ -443,9 +441,9 @@ export function WhatsAppModal({
                         setMediaOverrideUrl("");
                         handleSelectTemplate(t);
                       }}
-                      className={`px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-md border text-xs cursor-pointer transition-colors ${
                         selectedTemplateId === t.id
-                          ? "bg-emerald-600 text-white border-emerald-600 font-semibold"
+                          ? "bg-foreground text-background border-foreground font-medium"
                           : "bg-muted/40 border-border text-foreground hover:bg-muted"
                       }`}
                     >
@@ -456,13 +454,13 @@ export function WhatsAppModal({
               </div>
 
               {selectedTemplate && (
-                <div className="p-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+                <div className="p-3 rounded-lg border border-border bg-muted/30 grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
                   {/* Left: Compact Variables + Lead Detail Suggestions */}
                   <div className="md:col-span-6 space-y-2">
                     {(selectedTemplate.variables || []).length > 0 ? (
                       <>
                         <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                          <span className="text-[11px] font-semibold text-foreground">
+                          <span className="text-[11px] font-medium text-foreground">
                             Fill Variables ({selectedTemplate.variables?.length || 0})
                           </span>
                           <span className="text-[10px] text-muted-foreground">
@@ -487,7 +485,7 @@ export function WhatsAppModal({
 
                             return (
                               <div key={v.name} className="flex items-center gap-1.5">
-                                <span className="w-12 shrink-0 text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                                <span className="w-12 shrink-0 text-[10px] font-mono font-medium text-foreground truncate">
                                   {`{{${v.name}}}`}
                                 </span>
                                 <Input
@@ -497,7 +495,7 @@ export function WhatsAppModal({
                                     setVarValues((prev) => ({ ...prev, [v.name]: e.target.value }))
                                   }
                                   placeholder={`Value for {{${v.name}}}`}
-                                  className="h-7 text-xs bg-background flex-1 min-w-0"
+                                  className="h-7 text-xs bg-background border-border shadow-none flex-1 min-w-0"
                                 />
                                 <select
                                   value=""
@@ -530,14 +528,14 @@ export function WhatsAppModal({
                     {selectedTemplate.header_type &&
                       ["IMAGE", "VIDEO", "DOCUMENT"].includes(selectedTemplate.header_type) && (
                         <div className="space-y-1 pt-1">
-                          <label className="text-[10px] font-semibold text-muted-foreground">
+                          <label className="text-[10px] font-medium text-muted-foreground">
                             {selectedTemplate.header_type} Header URL / Media ID
                           </label>
                           <Input
                             value={mediaOverrideUrl}
                             onChange={(e) => setMediaOverrideUrl(e.target.value)}
                             placeholder={selectedTemplate.header_content || "https://... or Media ID"}
-                            className="h-7 text-xs font-mono bg-background"
+                            className="h-7 text-xs font-mono bg-background border-border shadow-none"
                           />
                         </div>
                       )}
@@ -563,8 +561,8 @@ export function WhatsAppModal({
           )}
         </div>
 
-        <div className="px-5 py-3.5 bg-muted/30 border-t border-border/60 flex items-center justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onClose} className="h-8 text-xs">
+        <div className="px-4 py-2.5 bg-muted/20 border-t border-border flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" size="sm" onClick={onClose} className="h-7 text-xs rounded-md border-border">
             Cancel
           </Button>
           <Button
@@ -575,7 +573,7 @@ export function WhatsAppModal({
               (mode === "text" ? !freeText.trim() : !selectedTemplate)
             }
             onClick={handleSend}
-            className="h-8 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 cursor-pointer"
+            className="h-7 px-3 text-xs font-medium rounded-md gap-1.5 cursor-pointer"
           >
             {sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
             <span>{sending ? "Sending..." : "Send WhatsApp"}</span>

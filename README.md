@@ -15,8 +15,8 @@
 
 - **Framework**: [Next.js 16 (App Router + Turbopack)](https://nextjs.org) with React 19
 - **Database Engine**: Embedded **SQLite with WAL Mode** (`better-sqlite3`), 64MB memory cache tuning, sub-30ms queries across 500k records, and normalized indexed JSON metadata
-- **Services Architecture**: Decoupled domain service layer (`authService`, `leadsService`, `policyService`, `tasksService`, `kapsoWhatsappService`, `broadcastsService`)
-- **WhatsApp & Mobile**: Integrated **Kapso Cloud API** WhatsApp Inbox, Meta Template Studio, 24h window guard, Broadcasts with Android notification-bar actions, and **Hybrid Expo WebView Mobile App (`v1.5.0`)**
+- **Services Architecture**: Decoupled domain service layer (`authService`, `leadsService`, `policyService`, `tasksService`, `kapsoWhatsappService`, `broadcastsService`, `callSyncService`, `scoringService`, `webhookService`, `aiCopilotService`)
+- **WhatsApp & Mobile**: Integrated **Kapso Cloud API** + **Evolution API v2.3.7** + **Direct Meta Cloud API** WhatsApp Inbox, Meta Template Studio (5-step WABA wizard), 24h window guard, Broadcasts with Android notification-bar actions, and **Hybrid Expo WebView Mobile App (`v2.0.0`)**
 - **Styling**: Tailwind CSS v4 + Radix UI / Base UI accessible primitives
 - **Analytics & Data Viz**: Recharts 3 + Lucide Icons + CmdK Command Center
 - **Security & RBAC**: Scrypt password hashing with cryptographically random salts, instant session revocation, IP & Geolocation tracking
@@ -173,55 +173,86 @@ Replaces bloated, 3,000px vertical activity feeds with an intelligent, high-dens
 
 ## 🌐 Complete REST API Reference
 
-The CRM exposes 30+ optimized App Router REST endpoints with strict session authentication and RBAC validation:
+The CRM exposes **94** optimized Next.js App Router REST endpoints with strict session authentication, External API Key (`Bearer` / `X-API-Key`) support, and RBAC validation. Interactive OpenAPI 3.1 documentation is available at `/api/docs` (Scalar) and `/api/openapi.json`.
 
 | Category | Method | Endpoint | Description | Access |
 |---|---|---|---|---|
-| **Auth** | `POST` | `/api/auth/login` | Staff authentication with Scrypt & session cookie | Public |
+| **Auth & Keys** | `POST` | `/api/auth/login` | Staff authentication with Scrypt & session cookie | Public |
 | | `POST` | `/api/auth/logout` | Session invalidation and cookie purge | Authenticated |
 | | `GET` | `/api/auth/me` | Current user profile, role, and workspace scope | Authenticated |
-| **Leads** | `GET` | `/api/leads` | Paginated lead queries with faceted filters | Role-scoped |
+| | `GET / POST / DELETE` | `/api/api-keys` | Manage External API Keys (`dd_live_...`) | Super Admin |
+| | `GET / POST / PATCH / DELETE` | `/api/webhooks` | Configure outbound webhooks, payloads & delivery logs | Super Admin |
+| **Leads & 360** | `GET` | `/api/leads` | Paginated lead queries with faceted filters | Role-scoped |
 | | `POST` | `/api/leads` | Create single student lead record | Authenticated |
-| | `POST` | `/api/leads/import` | CSV/Excel batch lead ingestion | Admin / TL |
+| | `GET` | `/api/leads/by-phone` | Lookup lead by normalized E.164 phone number | Role-scoped |
+| | `POST` | `/api/leads/upsert` | Idempotent create-or-update lead by phone/code | Role-scoped |
+| | `GET` | `/api/leads/[id]/full` | Full Lead 360 profile (details, activities, calls, tasks) | Role-scoped |
+| | `GET` | `/api/leads/[id]/calls` | CallSync & dialer call history for a lead | Role-scoped |
+| | `GET / POST / PATCH / DELETE` | `/api/leads/[id]/contacts` | Multi-contact & channel routing (`Set Primary` / `Set WA`) | Role-scoped |
+| | `POST` | `/api/leads/[id]/notes` | Append consultation note to lead timeline | Role-scoped |
+| | `POST` | `/api/leads/import` | Streaming 60MB+ CSV/Excel batch lead ingestion | Admin / TL |
+| | `POST` | `/api/leads/import/chunk` | Chunked CSV row ingestion endpoint | Admin / TL |
 | | `POST` | `/api/leads/generate` | Mock lead generation for testing | Super Admin |
 | | `POST` | `/api/leads/claim` | Self-claim unassigned lead from public queue | Counselor |
 | | `POST` | `/api/leads/duplicates` | Merge duplicate records and consolidate history | Admin / TL |
 | | `GET` | `/api/leads/[id]/activities` | Retrieve lead activity history & timeline | Role-scoped |
 | | `POST` | `/api/leads/[id]/disposition` | Log call disposition, notes & scheduled callbacks | Role-scoped |
 | | `POST` | `/api/leads/[id]/call-intent` | Secure one-time click-to-dial trigger (`tel:...`) with audit | Role-scoped |
-| | `POST` | `/api/whatsapp/send` | Send Kapso WhatsApp message, media, or Meta template | Role-scoped |
-| | `GET/POST` | `/api/whatsapp/conversations` | Role-scoped WhatsApp Inbox & thread history | Role-scoped |
-| | `GET/POST` | `/api/whatsapp/templates` | Meta/Kapso template studio & sync (`/sync`) | Admin / TL |
-| | `POST` | `/api/broadcasts` | Team broadcasts with dynamic action buttons | Admin / TL |
 | | `POST` | `/api/leads/[id]/unmask` | Compliance unmask of student contact number | Admin / TL |
 | | `PATCH` | `/api/leads/[id]/field` | Update single custom schema field | Role-scoped |
 | | `PATCH` | `/api/leads/[id]/tags` | Add or remove tags on a single lead | Role-scoped |
-| **Bulk Engine** | `POST` | `/api/leads/target-ids` | High-speed filtered ID array resolution (<15ms) | Authenticated |
+| **CallSync** | `GET / POST` | `/api/callsync/sync` | Trigger Linkmy CallSync pull & view sync status | Authenticated |
+| | `GET / POST` | `/api/callsync/settings` | Configure Linkmy CallSync credentials & auto-RNR rules | Admin / TL |
+| | `GET` | `/api/callsync/callers` | List Linkmy caller mappings to CRM users | Admin / TL |
+| | `GET` | `/api/callsync/reconciliation` | Fetch calls pending disposition reconciliation | Role-scoped |
+| | `POST` | `/api/callsync/reconcile/resolve` | Resolve/dismiss call reconciliation items | Role-scoped |
+| | `GET` | `/api/callsync/unmatched` | View unmatched external call logs | Admin / TL |
+| **WhatsApp & AI** | `POST` | `/api/whatsapp/send` | Send Kapso/Evolution/Meta WhatsApp message, media, or template | Role-scoped |
+| | `GET / POST` | `/api/whatsapp/conversations` | Role-scoped WhatsApp Inbox & thread history | Role-scoped |
+| | `GET / POST` | `/api/whatsapp/templates` | Meta/Kapso template studio & sync (`/sync`) | Admin / TL |
+| | `GET / POST / DELETE` | `/api/whatsapp/evolution` | Evolution API v2.3.7 instance, QR & messaging | Admin / TL |
+| | `GET / POST` | `/api/whatsapp/settings` | Configure WhatsApp provider (Kapso / Evolution / Meta) | Admin / TL |
+| | `POST` | `/api/whatsapp/history/sync` | Sync historical WhatsApp threads | Admin / TL |
+| | `POST` | `/api/whatsapp/check` | Verify 24h customer service window & number status | Role-scoped |
+| | `POST` | `/api/whatsapp/ai-assist` | Gemini AI Copilot reply & draft suggestions | Role-scoped |
+| | `GET / POST` | `/api/whatsapp/ai-settings` | Configure WhatsApp AI Knowledge Base & prompts | Admin / TL |
+| | `POST` | `/api/ai/command` | Global AI Copilot command execution & adaptive UI | Authenticated |
+| | `POST` | `/api/ai/lead-assist` | Pre-Call AI Brief & Rough Notes parser | Role-scoped |
+| **Bulk & Jobs** | `POST` | `/api/leads/target-ids` | High-speed filtered ID array resolution (<15ms) | Authenticated |
 | | `POST` | `/api/leads/bulk-assign` | Bulk reallocate with 7-day policy check & task engine | Admin / TL |
 | | `POST` | `/api/leads/auto-distribute` | Round-robin auto-distribution among active counselors | Admin / TL |
 | | `POST` | `/api/leads/bulk-campaign` | Re-attribute leads to campaign with optional tasks | Admin / TL |
 | | `POST` | `/api/leads/bulk-tags` | Batch tag insertion/removal across selected leads | Admin / TL |
 | | `POST` | `/api/leads/bulk-status` | Batch admissions lifecycle stage transition | Admin / TL |
 | | `POST` | `/api/leads/bulk-delete` | Permanent soft/hard purge of selected leads | Super Admin |
-| **Tasks & Alerts** | `GET` | `/api/tasks` | Fetch counselor tasks and scheduled callbacks | Authenticated |
-| | `POST` | `/api/tasks` | Create manual or callback task | Authenticated |
+| **Tasks & Ops** | `GET / POST` | `/api/tasks` | Fetch or create counselor tasks and scheduled callbacks | Authenticated |
 | | `PATCH` | `/api/tasks/[id]` | Mark task complete or update status | Assigned / Admin |
-| | `GET` | `/api/notifications` | Fetch unread in-app alerts and notifications | Authenticated |
-| | `PATCH` | `/api/notifications` | Mark single notification or all alerts as read | Authenticated |
+| | `GET / POST` | `/api/work-tasks` | Operational work tasks (`/[id]`, `/nudge`, `/review`) | Role-scoped |
+| | `GET / POST` | `/api/daily-ops/checkin` | Morning check-in, presence status & EOD (`floor`, `targets`, `templates`) | Authenticated |
+| | `POST` | `/api/broadcasts` | Team broadcasts with dynamic action buttons (`/[id]/respond`) | Admin / TL |
+| | `POST` | `/api/mobile/push-token` | Register Expo mobile push notification token | Authenticated |
+| | `GET / PATCH` | `/api/notifications` | Fetch unread alerts & mark read | Authenticated |
+| | `GET` | `/api/sync/events` | Real-time Server-Sent Events (SSE) stream | Authenticated |
 | **Governance** | `GET` | `/api/policies` | Retrieve active ownership and assignment policies | Authenticated |
 | | `POST` | `/api/policies/check` | Pre-flight validation of 7-day ownership lock | Authenticated |
-| **Schema & Meta** | `GET` / `POST` | `/api/schema` | Custom field definition studio (JSON metadata) | Super Admin |
-| | `GET` / `POST` | `/api/campaigns` | Marketing campaign creation and tracking | Admin / TL |
-| | `GET` / `POST` | `/api/dispositions` | Root disposition & outcome recipe configuration | Admin / TL |
-| | `GET` / `POST` | `/api/dispositions/sub` | Nested 2-level sub-disposition & tag management | Admin / TL |
-| | `GET` / `POST` | `/api/dispositions/scoring-config` | Dynamic lead scoring weights & threshold calibration | Admin / TL |
-| | `GET` / `POST` / `PUT` / `DELETE` | `/api/whatsapp-templates` | Manage, create, and update WhatsApp message templates & variables | Admin / TL |
-| | `GET` / `POST` | `/api/saved-views` | Custom counselor filter views and column sets | Authenticated |
-| **Analytics & Audit**| `GET` | `/api/analytics/report` | Multi-dimensional dashboard analytics | Admin / TL |
-| | `GET` | `/api/analytics/performance`| Counselor workload & throughput metrics | Admin / TL |
+| **Schema & Meta** | `GET / POST` | `/api/schema` | Custom field definition studio (JSON metadata) | Super Admin |
+| | `GET / POST` | `/api/campaigns` | Marketing campaign creation and tracking | Admin / TL |
+| | `GET / POST / PATCH / DELETE` | `/api/dispositions/categories` | Customizable Visual Sales Funnel stages (`disposition_categories`) | Admin / TL |
+| | `GET / POST` | `/api/dispositions` | Root disposition & outcome recipe configuration | Admin / TL |
+| | `GET / POST` | `/api/dispositions/sub` | Nested 2-level sub-disposition & tag management | Admin / TL |
+| | `GET / PATCH` | `/api/dispositions/scoring-config` | Hybrid scoring weights, campaign overrides & live preview | Admin / TL |
+| | `GET / POST / DELETE` | `/api/dispositions/sop-rules` | Automated disposition-triggered SOP task rules | Admin / TL |
+| | `GET / POST / PUT / DELETE` | `/api/whatsapp-templates` | Manage, create, and update WhatsApp message templates & variables | Admin / TL |
+| | `GET / POST` | `/api/saved-views` | Custom counselor filter views and column sets | Authenticated |
+| **Analytics & Admin** | `GET` | `/api/analytics/report` | Multi-dimensional analytics, Numbers Called drill-down & `numbers_csv` export | Admin / TL |
+| | `GET` | `/api/analytics/performance` | Counselor workload & throughput metrics | Admin / TL |
+| | `GET` | `/api/assignments/report` | Named assignment batch progress report | Admin / TL |
 | | `GET` | `/api/activity` | System-wide administrative audit trail | Super Admin |
-| | `GET` / `POST` | `/api/users` | Staff user management and instant deactivation | Super Admin |
-| | `GET` / `DELETE` | `/api/diagnostics` | SQLite WAL health, database storage metrics & error logs | Admin / TL |
+| | `GET / POST / PATCH` | `/api/users` | Staff user management, pods, audit (`/[id]/audit`) & deactivation | Super Admin |
+| | `GET / DELETE` | `/api/diagnostics` | SQLite WAL health, database storage metrics & error logs | Admin / TL |
+| | `GET / POST` | `/api/admin/db` | Live SQLite DB Admin query & schema console | Super Admin |
+| | `GET` | `/api/docs` | Interactive Scalar OpenAPI 3.1 API Reference UI | Public / Auth |
+| | `GET` | `/api/openapi.json` | Machine-readable OpenAPI 3.1 specification | Public / Auth |
 
 ---
 
@@ -332,24 +363,32 @@ DreamDesk CRM/
 ├── docker-compose.yml           # Production Compose specification with volume mapping
 ├── package.json
 ├── README.md
+├── mobile/                      # Hybrid Expo SDK 58 WebView Mobile App & Push Notifications
 ├── scripts/
 │   └── seed.mjs                 # CLI seeder with realistic higher-ed cohorts
 ├── src/
 │   ├── app/
-│   │   ├── api/                 # 30+ App Router REST Endpoints
+│   │   ├── api/                 # 94 App Router REST Endpoints
 │   │   │   ├── activity/        # System-wide audit log endpoints
-│   │   │   ├── analytics/       # Performance & institutional reporting
+│   │   │   ├── admin/db/        # Live SQLite DB Admin query & schema API
+│   │   │   ├── ai/              # Global AI Copilot & Pre-Call Lead Assist
+│   │   │   ├── analytics/       # Performance, IST Call Sync & Numbers Called reports
+│   │   │   ├── api-keys/        # External API Key management (Bearer / X-API-Key)
 │   │   │   ├── auth/            # Scrypt login, logout & session validation
+│   │   │   ├── callsync/        # Linkmy CallSync sync, reconciliation, callers & settings
 │   │   │   ├── campaigns/       # Campaign management
 │   │   │   ├── daily-ops/       # Check-in, live team floor, daily targets & SOP playbooks
-│   │   │   ├── dispositions/    # Dispositions & nested sub-dispositions
+│   │   │   ├── dispositions/    # Dispositions, funnel categories, scoring & SOP rules
+│   │   │   ├── docs/            # Scalar OpenAPI 3.1 Interactive API Reference UI
 │   │   │   ├── jobs/            # Background job queue status & logs
-│   │   │   ├── leads/           # Leads, bulk actions, streaming 60MB+ import & deduplication
+│   │   │   ├── leads/           # Leads, Lead 360, bulk actions, streaming 60MB+ import & dedup
 │   │   │   ├── notifications/   # Counselor in-app notification center
+│   │   │   ├── openapi.json/    # Machine-readable OpenAPI 3.1 spec
 │   │   │   ├── policies/        # 7-day counselor ownership protection
 │   │   │   ├── schema/          # Dynamic Schema Studio definitions
 │   │   │   ├── tasks/           # Priority follow-up & callback task engine
 │   │   │   ├── users/           # Staff accounts, Team Lead pods & instant deactivation
+│   │   │   ├── webhooks/        # Outbound webhooks & delivery logs
 │   │   │   └── work-tasks/      # Operational tasks, proof/sign-off & overdue nudges
 │   │   ├── login/               # Enterprise SaaS Login Screen
 │   │   └── page.tsx             # High-Density Admissions Workspace
@@ -393,6 +432,9 @@ For an in-depth, granular log of all schema additions, API expansions, and UI re
 👉 **[CHANGELOG.md](./CHANGELOG.md)**
 
 ### Release Highlights
+- **v2.0.0 (2026-12-13)**: Linkmy CallSync Integration, Auto-RNR State Machine & Reconciliation UI; Unified IST Call Sync Analytics, Numbers Called Drill-Down & `numbers_csv` Export; Customizable Visual Sales Funnel (`disposition_categories`); Hybrid Lead Scoring Engine (`leads.priority_score`, custom `ScoringRule`s, campaign overrides, live preview); Evolution API v2.3.7 + 5-Step Meta WABA Wizard; Gemini AI Copilot & Pre-Call Briefs; OpenAPI 3.1 (`/api/docs`, `/api/openapi.json`), External API Keys, Lead 360 & Outbound Webhooks; App-Wide Compact 13-Workspace UX Redesign, UI-Skills Polish (self-hosted `Lexend` + `Source_Sans_3`, nested radii, GPU motion, WCAG a11y) & `leads_fts` Self-Heal.
+- **v1.5.0 (2026-11-28)**: Kapso Cloud API WhatsApp Inbox, Meta Template Studio with drag-and-drop CRM placeholders, 24h Customer Service Window Guard, E.164 Phone Normalization, 3-Mode Multi-Contact Deduplication, 2-Layer Lead Timeline Compaction, Broadcasts with Android notification-bar actions, and Hybrid Expo Mobile App.
+- **v1.3.9–v1.4.4 (2026-11-27)**: Mandatory Morning Check-In Gate, Live Presence Dropdown, Disposition → SOP Automation Rules (`disposition_sop_rules`), Full DB Phone Search, User Management Suite (`permissions_override`, Force Logout All Devices), and Background Job Crash Recovery + Cancel.
 - **v1.3.6 (2026-11-27)**: Team Lead Pod Hierarchy (`users.team_lead_id`), Live Team Floor & Daily Targets (`TeamFloorPanel.tsx`), Morning Check-In & Auto-Computed EOD (`DailyCheckinBanner.tsx`), SOP Playbooks (`SopPlaybookModal.tsx`), Proof/Sign-Off/Overdue Nudges (`WorkTasksBoard.tsx`), and strict caller task-creation guardrails.
 - **v1.3.5 (2026-11-27)**: Streaming 60MB+ CSV Uploads (`FormData` + 500-row server chunking) and Persistent Background Job Task Log Console (`BackgroundJobsTracker.tsx`, `JobsService`).
 - **v1.3.0–v1.3.3 (2026-11-26)**: Named Assignment Batches & Caller Reports, Reassigned Lead Handoff Banner, Non-Blocking Background Jobs Engine, Thumb-Friendly Call/WhatsApp Actions Beside Student Name, Zero-Diary Multi-Contact (`alternate_contacts`), and Mobile Swipe Lead Navigation.

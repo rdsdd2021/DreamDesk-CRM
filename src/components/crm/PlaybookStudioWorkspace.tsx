@@ -52,46 +52,41 @@ function getBehaviorTone(behavior?: string): StatusDotTone {
 
 const STARTER_PLAYBOOKS = [
   {
-    id: "general_college",
-    title: "🎓 Undergrad & College Admissions",
-    description: "Standard admissions cycle: Campus visits, parent consultations, scholarship queries, and document verification.",
+    id: "b2b_sales",
+    title: "B2B Sales",
+    description: "End-to-end B2B pipeline: Closed won deals, booked demos, sent proposals, follow-ups, and opt-outs.",
     outcomes: [
-      { name: "🎓 Admission Form Submitted", category: "positive", score: 100, requires_callback: 0, chips: ["Registration Fee Paid", "Documents Verified", "Provisional Issued"] },
-      { name: "🏛️ Campus Visit Scheduled", category: "positive", score: 85, requires_callback: 1, chips: ["Weekend Tour", "Hostel Inspection", "Dean Meeting"] },
-      { name: "🔥 Ready to Apply / High Intent", category: "positive", score: 75, requires_callback: 1, chips: ["Prospectus Reviewed", "Online Portal Help", "Scholarship Test"] },
-      { name: "👨‍👩‍👧 Discussing with Parents", category: "neutral", score: 35, requires_callback: 1, chips: ["Evening Callback", "Father Reviewing Fees", "Parent Consultation"] },
-      { name: "💰 Fee & Installment Inquiry", category: "neutral", score: 30, requires_callback: 1, chips: ["Education Loan", "Installment Plan", "Merit Waiver"] },
-      { name: "📝 Awaiting 12th / CUET Results", category: "neutral", score: 25, requires_callback: 1, chips: ["Results Expected Next Week", "Mark Sheet Pending"] },
-      { name: "📳 Ringing - No Response", category: "unreachable", score: 5, requires_callback: 1, chips: ["Attempt 1", "Attempt 2", "Evening Retry"] },
-      { name: "📵 Switched Off / Busy", category: "unreachable", score: 5, requires_callback: 1, chips: ["Network Issue", "In Coaching Class"] },
-      { name: "🏫 Enrolled in Another College", category: "negative", score: -50, requires_callback: 0, chips: ["State University", "Private College", "Govt Seat"] },
-      { name: "🚫 Not Interested / Opt-Out", category: "negative", score: -30, requires_callback: 0, chips: ["Location Too Far", "Stream Mismatch", "Wrong Number"] },
+      { name: "Closed Won", category: "positive", score: 100, requires_callback: 0, chips: ["Contract Signed", "Invoice Paid", "Onboarding Started"] },
+      { name: "Demo Booked", category: "positive", score: 85, requires_callback: 1, chips: ["Discovery Completed", "Technical Demo", "Stakeholder Call"] },
+      { name: "Proposal Sent", category: "neutral", score: 65, requires_callback: 1, chips: ["Pricing Review", "Legal / Procurement", "Awaiting Sign-off"] },
+      { name: "Follow-up", category: "neutral", score: 35, requires_callback: 1, chips: ["Callback Requested", "Sent Case Study", "Evaluating Vendors"] },
+      { name: "Not Interested", category: "negative", score: -30, requires_callback: 0, chips: ["No Budget", "Using Competitor", "Wrong Timing"] },
     ],
   },
   {
-    id: "engineering_stem",
-    title: "⚙️ Engineering & B.Tech Admissions",
-    description: "Tailored for STEM: JEE Mains / Advanced ranks, branch selection (CSE, AI/ML, ECE), and hostel availability.",
+    id: "real_estate",
+    title: "Real Estate",
+    description: "Property sales pipeline: Bookings, site visits, price negotiations, callbacks, and lost leads.",
     outcomes: [
-      { name: "🎓 Seat Confirmed & Token Paid", category: "positive", score: 100, requires_callback: 0, chips: ["CSE Branch Allocated", "AI/ML Seat Locked", "Fee Receipt Sent"] },
-      { name: "🔥 Branch Counseling Requested", category: "positive", score: 80, requires_callback: 1, chips: ["Comparing CSE vs ECE", "Core Branch Inquiry", "Faculty Interaction"] },
-      { name: "📝 Awaiting JEE / State Exam Rank", category: "neutral", score: 35, requires_callback: 1, chips: ["Counseling Round 1", "Rank Within Cutoff"] },
-      { name: "🏢 Hostel & Lab Facility Inquiry", category: "neutral", score: 30, requires_callback: 1, chips: ["Hostel Accommodation", "Placement Record", "Campus Tour"] },
-      { name: "📳 Unreachable (Auto-Retry)", category: "unreachable", score: 5, requires_callback: 1, chips: ["In Coaching", "Call Cut"] },
-      { name: "🏫 Opted for IIT / NIT / Govt College", category: "negative", score: -50, requires_callback: 0, chips: ["Got Govt Seat", "Taking Drop Year"] },
+      { name: "Booking Confirmed", category: "positive", score: 100, requires_callback: 0, chips: ["Token Paid", "Unit Allotted", "Agreement Initiated"] },
+      { name: "Site Visit Scheduled", category: "positive", score: 85, requires_callback: 1, chips: ["Weekend Visit", "Virtual Tour", "Family Viewing"] },
+      { name: "Price Negotiation", category: "neutral", score: 60, requires_callback: 1, chips: ["Payment Plan", "Discount Requested", "Loan Pre-Approval"] },
+      { name: "Callback", category: "neutral", score: 30, requires_callback: 1, chips: ["Busy Right Now", "Comparing Locations", "Evening Callback"] },
+      { name: "Lost", category: "negative", score: -30, requires_callback: 0, chips: ["Budget Mismatch", "Location Issue", "Bought Elsewhere"] },
     ],
   },
   {
-    id: "mba_management",
-    title: "💼 MBA & Post-Graduate Admissions",
-    description: "Designed for business schools: CAT/MAT/GMAT percentiles, GD/PI rounds, and executive financing.",
+    id: "admissions",
+    title: "Admissions",
+    description: "Optional education admissions pack: Form submissions, campus visits, parent discussions, and fee inquiries.",
     outcomes: [
-      { name: "🎓 GD/PI Cleared & Offer Accepted", category: "positive", score: 100, requires_callback: 0, chips: ["Offer Letter Sent", "Deposit Received"] },
-      { name: "🔥 Interview / GD Scheduled", category: "positive", score: 85, requires_callback: 1, chips: ["Virtual PI", "Campus GD", "Portfolio Review"] },
-      { name: "💼 Work Experience Discussion", category: "neutral", score: 40, requires_callback: 1, chips: ["2+ Years Exp", "Sponsorship Letter", "Evening Batch"] },
-      { name: "💰 Corporate Loan & EMI Inquiry", category: "neutral", score: 30, requires_callback: 1, chips: ["Bank Partner Loan", "Tax Benefit Inquirer"] },
-      { name: "📳 No Answer / Office Hours", category: "unreachable", score: 5, requires_callback: 1, chips: ["In Meeting", "Weekend Callback"] },
-      { name: "❌ Dropped / Ineligible Score", category: "negative", score: -40, requires_callback: 0, chips: ["Below 50% Cutoff", "Job Promotion Instead"] },
+      { name: "Admission Form Submitted", category: "positive", score: 100, requires_callback: 0, chips: ["Registration Fee Paid", "Documents Verified", "Provisional Issued"] },
+      { name: "Campus Visit Scheduled", category: "positive", score: 85, requires_callback: 1, chips: ["Weekend Tour", "Facility Inspection", "Counselor Meeting"] },
+      { name: "Ready to Apply / High Intent", category: "positive", score: 75, requires_callback: 1, chips: ["Brochure Reviewed", "Portal Help", "Scholarship Inquiry"] },
+      { name: "Family / Sponsor Consultation", category: "neutral", score: 35, requires_callback: 1, chips: ["Evening Callback", "Fee Review", "Guardian Call"] },
+      { name: "Fee & Installment Inquiry", category: "neutral", score: 30, requires_callback: 1, chips: ["Education Loan", "Installment Plan", "Merit Waiver"] },
+      { name: "Ringing - No Response", category: "unreachable", score: 5, requires_callback: 1, chips: ["Attempt 1", "Attempt 2", "Evening Retry"] },
+      { name: "Not Interested / Opt-Out", category: "negative", score: -30, requires_callback: 0, chips: ["Location Too Far", "Program Mismatch", "Wrong Number"] },
     ],
   },
 ];
@@ -140,7 +135,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
       }
       if (Array.isArray(campRes)) setCampaigns(campRes);
     } catch (err) {
-      console.error("Failed to load admissions playbook data:", err);
+      console.error("Failed to load playbook data:", err);
     } finally {
       setLoading(false);
     }
@@ -294,13 +289,13 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
-              Call Outcomes &amp; Action Recipes
+              Call Outcomes &amp; Sales Funnel
             </h1>
             <Badge variant="outline" className="font-mono text-[11px] h-5 px-2 border-primary/30 text-primary bg-primary/5">
               {dispositions.length} Live
             </Badge>
             <span className="text-xs text-muted-foreground hidden xl:inline">
-              Configure what the student said, intent score, and automated next steps.
+              Configure what contacts said, intent score, and automated next steps for any team or domain.
             </span>
           </div>
 
@@ -320,7 +315,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                   className="h-7 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
                   title={pb.description}
                 >
-                  {pb.title.split(" ")[0]} {pb.title.split(" ")[1]}
+                  {pb.title}
                 </Button>
               ))}
             </div>
@@ -496,7 +491,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                               )}
                               {cat.behavior === "positive" && score >= 90 && (
                                 <StatusDotBadge tone="positive" className="text-[10px] py-0">
-                                  Admitted
+                                  Converted
                                 </StatusDotBadge>
                               )}
                               {disp.requires_callback !== 1 && cat.behavior !== "unreachable" && !(cat.behavior === "positive" && score >= 90) && (
@@ -630,7 +625,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                 Lead Priority & Scoring Engine (Under the Hood)
               </div>
               <p className="text-[11px] text-muted-foreground">
-                How student intent temperatures and academic weights automatically rank your 112,500+ leads (0 - 100 points).
+                How contact intent temperatures and profile baseline weights automatically rank your leads (0 - 100 points).
               </p>
             </div>
           </div>
@@ -733,7 +728,7 @@ function OutcomeCard({ disposition, behavior, onEdit, onDelete }: OutcomeCardPro
             {resolvedBehavior === "positive" && score >= 90 && (
               <StatusDotBadge tone="positive" className="text-[10px] py-0 px-1.5">
                 <CheckCircle2 className="w-2.5 h-2.5 text-muted-foreground" />
-                Admitted
+                Converted
               </StatusDotBadge>
             )}
           </div>

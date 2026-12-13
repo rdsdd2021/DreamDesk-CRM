@@ -4,6 +4,41 @@ All notable changes, architectural enhancements, schema migrations, and feature 
 
 ---
 
+## [v2.0.0] — 2026-12-13
+
+### 📞 Linkmy CallSync Integration, Auto-RNR State Machine & 3-Tier Timeline
+- **Linkmy CallSync & Reconciliation (`callSyncService.ts`, `CallSyncPanel.tsx`, `/api/callsync/*`, `/api/callsync/reconcile/resolve`)**: Integrated Linkmy call log syncing into `callsync_logs` with multi-number matching, IST `YYYY-MM-DD HH:mm:ss` timestamp parsing, 7/30/90-day historical backfill, 5m-delay ±15m reconciliation, and all-parties cross-caller notifications.
+- **Smart CallSync-Disposition State Machine (`EnhancedLeadDrawer.tsx`, `/api/leads/[id]/disposition`)**: Added duration guardrails, Auto-RNR handling, and an interactive reconciliation UI for resolving unmatched or conflicting call logs.
+- **Extended `callsync_logs` Schema & Dismissals (`database.ts`)**: Added `remote_call_id`, `contact_name`, `sim_label`, `attempts_after_missed`, `never_attended`, `callback_after_sec`, `callsync_dismissed_calls`, and timestamp/type/digits composite indexes.
+- **3-Tier Compact Session Timeline (`LeadTimeline.tsx`)**: Replaced legacy noise with 2-pass call-outcome-stage merging, consistent SQLite UTC timestamp parsing, standalone outcome session folding, and 3-tier timeline cards.
+
+### 📊 Unified Call Sync Analytics, IST Tallying & Numbers Called Drill-Down
+- **Unified Call Metrics & IST Tallying (`callAnalytics.ts`, `leadsService.ts`, `dailyOpsService.ts`)**: Standardized Call Sync metric calculations and IST day-boundary tallying across `AnalyticsDashboard.tsx` and `DailyOpsService`.
+- **Numbers Called Drill-Down & CSV Export (`/api/analytics/report`)**: Added server-side search, pagination, sorting, and connection filtering (`numbers_search`, `numbers_page`, `numbers_page_size`, `numbers_sort`, `numbers_direction`, `numbers_connected`) plus full `export=numbers_csv` download.
+- **Visual Presentation Analytics (`AnalyticsDashboard.tsx`)**: Added a dedicated Visual Presentation mode alongside the operational dashboard.
+
+### 🎯 Customizable Visual Sales Funnel & Hybrid Lead Scoring Engine
+- **Customizable Visual Sales Funnel (`disposition_categories`, `/api/dispositions/categories`, `VisualSalesFunnel.tsx`, `funnelTheme.ts`)**: Replaced fixed reaction trays with database-backed `disposition_categories` (`label`, `subtitle`, `behavior`, `color`, `icon`, `display_order`, `is_funnel_stage`) and an interactive visual sales funnel.
+- **Hybrid Lead Scoring Engine (`ScoringEnginePanel.tsx`, `scoringService.ts`, `/api/dispositions/scoring-config`)**: Added `leads.priority_score` (indexed via `idx_leads_priority_score`), customizable `ScoringRule`s (`schema`, `disposition`, `status`, `call_sync` with `equals`, `not_equals`, `in`, `contains`, `gte`, `lte`, `gt`, `lt`, `exists`), campaign-level overrides (`campaign_id`, `resetToGlobal`), batch recalculation, and dry-run live preview (`previewLeadScore`).
+
+### 💬 WhatsApp Evolution API, Meta WABA Wizard, Gemini AI Copilot & SSE
+- **Dual-Provider WhatsApp (`Evolution API v2.3.7` + Direct Meta Cloud API)**: Added self-hosted Evolution API QR support (with PostgreSQL & Redis in `docker-compose`), a 5-step guided Meta WABA setup & verification wizard, UI-configurable CRM/country/WhatsApp/AI/password settings, >4.5MB image auto-compression, 206 Range/MIME media proxy, per-number availability tracking, and live delivery/read receipt polling.
+- **Gemini AI Copilot & Pre-Call Briefs**: Added WhatsApp AI Copilot with Knowledge Base and reply/template drafts, Global AI Copilot Drawer with Adaptive UI blocks (tables with CSV export, bar charts, KPIs, lists), multi-step sequential workflow execution, 7-day per-caller context, and Phase 2 Pre-Call AI Brief + Rough Notes → Disposition/Callback parser.
+- **Real-Time SSE & Import Hardening**: Pushed WhatsApp/tasks/notifications over SSE (`/api/sync/events`), enabled SQLite `mmap_size`, and added auto-formatting for any 10-digit phone format on CSV import.
+
+### 🔌 OpenAPI 3.1, External API Keys, Lead 360, Outbound Webhooks & RBAC
+- **Scalar API Reference & OpenAPI 3.1 (`/api/docs`, `/api/openapi.json`)**: Added interactive API documentation with full query/body schemas and reverse-proxy forwarded host/proto resolution.
+- **External API Keys & Lead 360 Endpoints (`/api/api-keys`, `ApiKeysDialog.tsx`)**: Added `Bearer`/`X-API-Key` authentication, `lead_code` support in `/api/leads/[id]`, `/api/leads/by-phone`, `/api/leads/[id]/full`, `/api/leads/upsert`, `/api/leads/[id]/notes`, and `Bearer` auth in `/api/auth/me`.
+- **Outbound Webhooks (`webhookService.ts`, `/api/webhooks`)**: Added 9 CRM webhook events, customizable payloads, delivery logs with retry, and a UI tab with event toggles and live Test Ping.
+- **Full Route RBAC Hardening**: Enforced `AuthService.requireAuth` and RBAC permissions across all remaining 12 API routes.
+
+### 🎨 Compact 13-Workspace UX Redesign, UI-Skills Polish & FTS5 Self-Heal
+- **App-Wide Compact Redesign & Monochrome Operational UI (`StatusDotBadge.tsx`)**: Compacted all 13 CRM workspaces, redesigned `CampaignsWorkspace.tsx`, `PlaybookStudioWorkspace.tsx`, and `TeamWorkspace.tsx`, and unified visual status indicators.
+- **Accessibility, Tokens & UI-Skills Polish (`FeedbackProvider.tsx`, `layout.tsx`, `globals.css`)**: Added semantic status tokens, dark mode tokens, `prefers-reduced-motion`, WCAG `aria-labels`/alt/focus rings, `>=10px` typography, self-hosted `Lexend` & `Source_Sans_3` via `next/font/google`, `text-wrap: balance/pretty`, nested radii, and GPU-composited motion.
+- **SQLite FTS5 Self-Heal (`database.ts`)**: Added startup `integrity-check` and automatic `leads_fts` rebuild on `SQLITE_CORRUPT_VTAB` during startup migrations.
+
+---
+
 ## [v1.5.0] — 2026-11-28
 
 ### 💬 Kapso Integrated WhatsApp, Meta Template Studio & 24h Window

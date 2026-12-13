@@ -1,6 +1,6 @@
 # 🎓 Admissions Playbook, Smart Outcomes Studio & Telecalling Framework
 
-This guide covers the **Admissions Playbook & Smart Outcomes Studio**, the **4 Reaction Trays**, the **Frictionless Outcome Recipe Modal**, the **Dynamic Composite Lead Ranking Engine**, **Telecalling Retry Cadence**, and **Supervisory Stage Locking** in DreamDesk CRM.
+This guide covers the **Admissions Playbook & Smart Outcomes Studio**, **Dynamic `disposition_categories` & Visual Sales Funnel (`VisualSalesFunnel.tsx`)**, the **Frictionless Outcome Recipe Modal**, the **Hybrid Lead Scoring Engine (`leads.priority_score`)**, **Telecalling Retry Cadence & CallSync Reconciliation**, and **Supervisory Stage Locking** in DreamDesk CRM.
 
 ---
 
@@ -43,16 +43,17 @@ flowchart TD
 
 ---
 
-## 2. The 4 Visual Reaction Trays
+## 2. Dynamic Outcome Categories (`disposition_categories`) & Visual Sales Funnel (`VisualSalesFunnel.tsx`)
 
-Both in the **Admissions Playbook Studio** (`PlaybookStudioWorkspace.tsx`) and in the **Telecaller Call Drawer** (`EnhancedLeadDrawer.tsx`), outcomes are organized into 4 unmistakable color-coded reaction trays:
+Instead of hardcoded trays, both the **Admissions Playbook Studio** (`PlaybookStudioWorkspace.tsx`) and the **Telecaller Call Drawer** (`EnhancedLeadDrawer.tsx`) render categories dynamically from the `disposition_categories` SQLite table (`/api/dispositions/categories`):
 
-| Reaction Tray | Color Accent | Purpose & Workflow | Automated Engine Reaction |
-|---|---|---|---|
-| 🌟 **Progressing Forward** | Emerald (`#10b981`) | High-intent candidates moving actively toward admission (e.g., *Admission Form Submitted*, *Campus Tour Scheduled*, *Ready to Apply*). | Awards top score points (+75 to +100), updates stage to *Interested* or *Admitted*, and prioritizes in staff queues. |
-| ⏳ **Needs Follow-up** | Amber (`#f59e0b`) | Active conversations requiring another consultation (e.g., *Discussing with Parents*, *Fee Details Shared*, *Awaiting CUET/12th Results*). | Enforces mandatory callback date & time selection with 1-click presets (+2h, Tomorrow 11 AM) and keeps lead in follow-up queues. |
-| 📵 **Couldn't Connect** | Blue (`#3b82f6`) | 1-tap fast retry logging for unreached attempts (*Ringing No Answer*, *Switched Off*, *Busy*). | Increments `attempt_count`, triggers smart cooldown rest (2h–4h), does NOT mark as contacted, and auto-advances queue. |
-| 🛑 **Closed / Dropped** | Rose (`#ef4444`) | Disqualified candidates (*Enrolled Elsewhere*, *Ineligible*, *Not Interested*). | Applies negative score adjustment (-30 to -50), updates stage to *Not Interested*, and safely archives the lead. |
+- **Customizable Stage & Tray Metadata**: Each category defines `id`, `label`, `subtitle`, `behavior` (`positive` | `neutral` | `unreachable` | `negative`), `color`, `icon`, `display_order`, and `is_funnel_stage` (`1` or `0`).
+- **Pre-Seeded Default Categories**:
+  - `positive` (**Progressing** — *High intent & applied*, `emerald`, `flame`, `is_funnel_stage = 1`)
+  - `neutral` (**Follow-up** — *Needs another call*, `amber`, `clock`, `is_funnel_stage = 1`)
+  - `unreachable` (**Unreachable** — *No answer / busy*, `blue`, `phone`, `is_funnel_stage = 1`)
+  - `negative` (**Closed** — *Not interested / lost*, `rose`, `x-circle`, `is_funnel_stage = 0`)
+- **Interactive Visual Sales Funnel (`VisualSalesFunnel.tsx`)**: Renders funnel-enabled categories (`is_funnel_stage = 1`) in `display_order` with themed conversion bars (`funnelTheme.ts`), recipe counts, and live lead counts. Admins can add, reorder, recolor, or toggle funnel visibility for any category.
 
 ---
 
@@ -88,18 +89,28 @@ The Admissions Playbook includes 3 pre-built institutional templates ready for 1
 
 ---
 
-## 5. Composite Lead Ranking & Dynamic Scoring Engine
+## 5. Hybrid Lead Scoring Engine (`leads.priority_score`)
 
-DreamDesk CRM dynamically ranks every student lead based on academic merit and verified phone consultation outcomes:
+DreamDesk CRM ranks every student lead using a hybrid scoring engine (`ScoringService`, `ScoringEnginePanel.tsx`) that persists the computed integer to `leads.priority_score` (indexed via `idx_leads_priority_score`):
 
-$$\text{Composite Score} = (\text{Academic Merit} \times W_{acad}) + (\text{Outcome Score} \times W_{disp}) - (\text{Attempt Penalty} \times \text{Attempts})$$
+$$\text{Priority Score} = (\text{Baseline / Academic Merit} \times W_{acad}) + (\text{Outcome Score} \times W_{disp}) + \text{Custom Rules} - (\text{Attempt Penalty} \times \text{Attempts})$$
 
-- **Configurable Weights**: Managed live from the Playbook Studio calibration panel:
-  - `academic_weight` (Default: 40%)
-  - `disposition_weight` (Default: 60%)
-  - `attempt_penalty` (Default: 5 points per unanswered dial)
-  - `high_intent_threshold` (Default: 70 points for "Hot" candidate badge)
-- **Automatic Recalculation**: Every saved call outcome immediately recalculates the lead's composite score and re-ranks queues in real time.
+- **Configurable Weights & Baseline**: Managed live from `ScoringEnginePanel.tsx`:
+  - `academic_weight` (Default: 40%) and `disposition_weight` (Default: 60%)
+  - `attempt_penalty` (Default: 5 points per unanswered dial) and `high_intent_threshold` (Default: 70 points)
+  - `baseline_fields` and `default_baseline` (fallback `50`)
+- **Custom `ScoringRule`s (`schema` | `disposition` | `status` | `call_sync`)**: Admins can define conditional bonus/penalty rules using operators `equals`, `not_equals`, `in`, `contains`, `gte`, `lte`, `gt`, `lt`, and `exists`.
+- **Campaign-Level Overrides (`campaign_id`)**: Campaigns can override the global scoring policy independently or reset back to global (`resetToGlobal: true`).
+- **Dry-Run Live Preview & Batch Recalculation**: `ScoringService.previewLeadScore` (`GET ?preview_lead_id=...` or `PATCH { previewLeadId, config }`) returns a full `ScoreBreakdown` (`academic_part`, `disposition_part`, `rules_part`, `matched_rules`, `attempt_penalty`, `policy_source`) without writing to the database, while `recalculateAll: true` updates `leads.priority_score` across all or campaign-scoped leads.
+
+---
+
+## 5a. CallSync-Disposition State Machine, Duration Guardrails & Auto-RNR (`v2.0.0`)
+
+[`CallSyncService`](file:///C:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20%282%29/DreamDesk%20CRM/src/lib/services/callSyncService.ts) validates logged dispositions against Linkmy CallSync records (`callsync_logs`) using a `MIN_CONNECTED_SEC = 5` threshold and a ±20-minute matching window (`reconcileDispositionsForLead`):
+- **Duration Guardrails**: Dispositions claiming a connected conversation when the matched call is `< 5s` are flagged as `mismatch_short_call`, while RNR/unreachable dispositions paired with calls `>= 5s` are flagged as `mismatch_connected_rnr`.
+- **Auto-RNR & Cooldown Clearing**: Unlogged `0s` outbound calls trigger burst-coalesced Auto-RNR logging (respecting stage guardrails and `dialer_retry_policy`), while `>= 5s` answered inbound calls automatically clear `leads.cooldown_until`.
+- **Reconciliation UI (`CallSyncPanel.tsx`, `/api/callsync/reconcile/resolve`)**: Supervisors and callers can resolve unmatched, unlogged, unverified, or missed-inbound items directly into verified dispositions or RNR retries.
 
 ---
 
@@ -273,6 +284,19 @@ To eliminate operator mistakes and lost consultation notes during fast telecalli
 
 ### Dynamic Outcomes Tables:
 ```sql
+CREATE TABLE IF NOT EXISTS disposition_categories (
+  id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  subtitle TEXT NOT NULL DEFAULT '',
+  behavior TEXT NOT NULL DEFAULT 'neutral', -- 'positive' | 'neutral' | 'unreachable' | 'negative'
+  color TEXT NOT NULL DEFAULT 'emerald',
+  icon TEXT NOT NULL DEFAULT 'flame',
+  display_order INTEGER NOT NULL DEFAULT 0,
+  is_funnel_stage INTEGER NOT NULL DEFAULT 1,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS dispositions (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -311,11 +335,16 @@ CREATE TABLE IF NOT EXISTS lead_scoring_policies (
   auto_recalculate_on_call INTEGER NOT NULL DEFAULT 1,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+-- Campaign overrides & custom rules are stored in crm_policies / lead_scoring_policies;
+-- computed scores are persisted on leads.priority_score (indexed via idx_leads_priority_score).
 ```
 
 ### Key API Endpoints:
 - `GET /api/dispositions`: Fetch active dispositions with nested sub-dispositions and linked campaigns.
 - `POST / PATCH / DELETE /api/dispositions`: Dynamic outcome creation, updates, and deactivation.
 - `POST / DELETE /api/dispositions/sub`: Dynamic sub-disposition chip insertion and deletion.
-- `GET / POST /api/dispositions/scoring-config`: Fetch and calibrate composite lead ranking weights.
-- `POST /api/leads/[id]/disposition`: Log call outcome, update stage, set callback time, and trigger score recalculation.
+- `GET / POST / PATCH / DELETE /api/dispositions/categories`: Manage customizable `disposition_categories` and Visual Sales Funnel stages.
+- `GET / PATCH /api/dispositions/scoring-config`: Fetch and calibrate hybrid scoring rules, campaign overrides (`campaign_id`, `resetToGlobal`), batch recalculation (`recalculateAll`), and dry-run live preview (`preview_lead_id` / `previewLeadId`).
+- `GET / POST / DELETE /api/dispositions/sop-rules`: Manage automated Disposition → SOP task rules (`disposition_sop_rules`).
+- `POST /api/leads/[id]/disposition`: Log call outcome, update stage, set callback time, and trigger `leads.priority_score` recalculation.
+- `POST /api/callsync/reconcile/resolve`: Resolve CallSync reconciliation items (`unmatched`, `unlogged`, `unverified`, `missed_inbound`).

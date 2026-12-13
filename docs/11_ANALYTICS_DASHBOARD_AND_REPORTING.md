@@ -49,9 +49,12 @@ The dashboard features multi-dimensional filtering, allowing management to slice
 
 ---
 
-## 3. Core Analytics Visualizations
+## 3. Core Analytics Visualizations & 3-Tab Dashboard Layout
 
-### 1. Executive KPI Metrics Cards
+The Analytics Dashboard (`AnalyticsWorkspace.tsx` / `AnalyticsDashboard.tsx`) is organized into a **3-Tab Layout** (**Overview & Funnel**, **Visual Presentation**, and **Numbers Called Drill-Down**):
+
+### 1. Executive KPI Metrics Cards & Unified CallSync Metrics (`IST +05:30`)
+- **Unified CallSync & CRM Tallying (`callsync_logs`, `src/lib/utils/callAnalytics.ts`)**: Combines Linkmy CallSync phone logs with CRM dispositions using consistent **IST (`+05:30`)** day boundaries.
 - **Total Outreach**: Total calls and contact attempts logged within the selected period.
 - **Connection Rate**: Percentage of dialed calls that connected with students or parents.
 - **Conversion Velocity**: Percentage of inquiries successfully converted to `Admitted` status.
@@ -67,13 +70,18 @@ The dashboard features multi-dimensional filtering, allowing management to slice
   - Visualizes daily call throughput, connected conversations, and positive outcome progression across 7-day and 30-day windows.
 - **Disposition Mix**: Real-time breakdown of Progressing vs Follow-up vs Unreachable vs Dropped outcomes.
 
-### 3. Admissions Pipeline Funnel
-Interactive funnel chart tracking candidate progression across admissions milestones:
+### 3. Custom Outcome Funnel & Admissions Pipeline
+Interactive funnel chart (`VisualSalesFunnel.tsx`) backed by customizable `disposition_categories` tracking candidate progression across admissions milestones:
 1. `New Inquiry` (100%)
 2. `Contacted` (78%)
 3. `Interested - High Intent` (42%)
 4. `Application Submitted` (26%)
 5. `Admitted / Fee Paid` (18%)
+
+### 6. Numbers Called Drill-Down (`GET /api/analytics/report`)
+Paginated per-phone-number call audit table supporting server-side search, sorting, and connection filtering:
+- **Query Parameters**: `numbers_search`, `numbers_page`, `numbers_page_size`, `numbers_sort`, `numbers_direction` (`asc`/`desc`), `numbers_connected` (`all`/`connected`/`unconnected`).
+- **Metrics per Number**: Total Calls, Dialled, Inbound, Missed, Connected, Short Drop, Unanswered, Total/Avg Duration (s), Total Ring (s), Last Call At/Type/Disposition.
 
 ### 4. Counselor Throughput & Velocity Leaderboard
 Comparative staff performance table:
@@ -107,14 +115,14 @@ To ensure telecallers don't repeatedly dial the same candidate multiple times in
 
 ---
 
-## 5. 1-Click CSV Export & Reporting
+## 5. 1-Click CSV Export & Numbers Called CSV (`export=numbers_csv`)
 
 *Endpoint*: `GET /api/analytics/report`
 
-At any time, leadership can download a customized admissions report:
+At any time, leadership can download a customized admissions or call-audit report:
 1. Apply desired filters (e.g., *Last 30 Days • Engineering • Campaign: Google Ads*).
-2. Click **"Export CSV"** in the upper right corner.
-3. The server generates a clean, formatted CSV with all student details, consultation remarks, and counselor attributions in under 1 second.
+2. Click **"Export CSV"** in the upper right corner (or pass `export=numbers_csv` to export the full **Numbers Called** drill-down dataset with up to 100,000 rows).
+3. The server generates a clean, formatted CSV with all student details, call tallies, durations, and counselor attributions in under 1 second.
 
 ---
 

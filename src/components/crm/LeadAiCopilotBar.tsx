@@ -102,7 +102,7 @@ export function LeadAiCopilotBar({
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <div className="flex flex-wrap items-center gap-1.5">
         <Button
           type="button"
@@ -110,9 +110,9 @@ export function LeadAiCopilotBar({
           variant="outline"
           disabled={loadingBrief}
           onClick={handleLoadBrief}
-          className="h-7 px-2.5 text-[11px] font-semibold gap-1 border-indigo-500/30 bg-indigo-500/5 hover:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+          className="h-7 px-2.5 text-[11px] font-medium gap-1 rounded-md border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer"
         >
-          {loadingBrief ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
+          {loadingBrief ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3 text-muted-foreground" />}
           <span>Pre-Call AI Brief</span>
         </Button>
 
@@ -123,27 +123,27 @@ export function LeadAiCopilotBar({
           disabled={parsingNotes}
           onClick={handleParseNotes}
           title="Auto-select disposition, callback & clean notes from your rough notes"
-          className="h-7 px-2.5 text-[11px] font-semibold gap-1 border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 cursor-pointer"
+          className="h-7 px-2.5 text-[11px] font-medium gap-1 rounded-md border-border bg-muted/30 hover:bg-muted text-foreground cursor-pointer"
         >
-          {parsingNotes ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3" />}
+          {parsingNotes ? <Loader2 className="w-3 h-3 animate-spin" /> : <Wand2 className="w-3 h-3 text-muted-foreground" />}
           <span>AI Parse Notes → Outcome</span>
         </Button>
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-500/25 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-700 dark:text-rose-300 flex items-center justify-between gap-2">
+        <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[11px] text-destructive flex items-center justify-between gap-2">
           <span>{error}</span>
-          <button type="button" onClick={() => setError(null)} className="cursor-pointer">
+          <button type="button" onClick={() => setError(null)} className="text-muted-foreground hover:text-foreground cursor-pointer">
             <X className="w-3 h-3" />
           </button>
         </div>
       )}
 
       {brief && (
-        <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/5 p-2.5 space-y-1.5 text-xs">
+        <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1 text-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-[11px] text-indigo-700 dark:text-indigo-300 flex items-center gap-1">
-              <Sparkles className="w-3 h-3" /> Pre-Call AI Brief
+            <span className="font-medium text-[11px] text-foreground flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-muted-foreground" /> Pre-Call AI Brief
             </span>
             <button type="button" onClick={() => setBrief(null)} className="text-muted-foreground hover:text-foreground cursor-pointer">
               <X className="w-3.5 h-3.5" />
@@ -157,11 +157,11 @@ export function LeadAiCopilotBar({
               ))}
             </ul>
           )}
-          <div className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300">
+          <div className="text-[11px] font-medium text-foreground">
             Goal: {brief.recommendedAction}
           </div>
           {brief.riskOrObjection && (
-            <div className="flex items-center gap-1.5 text-[10px] text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-md px-2 py-1">
+            <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground bg-background border border-border rounded-md px-2 py-1">
               <AlertTriangle className="w-3 h-3 shrink-0" />
               <span>{brief.riskOrObjection}</span>
             </div>
@@ -170,9 +170,9 @@ export function LeadAiCopilotBar({
       )}
 
       {parsedResult && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-2 space-y-1.5 text-[11px]">
+        <div className="rounded-lg border border-border bg-muted/30 p-2 space-y-1 text-[11px]">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-emerald-700 dark:text-emerald-300">
+            <span className="font-medium text-foreground">
               AI Matched: {parsedResult.disposition_name || "No exact disposition"}
               {parsedResult.sub_disposition_name ? ` → ${parsedResult.sub_disposition_name}` : ""}
               {parsedResult.callback_at ? ` · Callback ${parsedResult.callback_at.replace("T", " ")}` : ""}
@@ -182,7 +182,7 @@ export function LeadAiCopilotBar({
             </button>
           </div>
           {parsedResult.extracted_fields.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1">
               {parsedResult.extracted_fields.map((ef) => {
                 const done = appliedFields[ef.field];
                 const busy = applyingField === ef.field;
@@ -192,13 +192,13 @@ export function LeadAiCopilotBar({
                     type="button"
                     disabled={done || busy}
                     onClick={() => handleApplyField(ef.field, ef.label, ef.value)}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-medium cursor-pointer transition-colors ${
                       done
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
-                        : "bg-card border-border hover:border-emerald-500/50 text-foreground"
+                        ? "bg-muted border-border text-muted-foreground"
+                        : "bg-card border-border hover:bg-muted/60 text-foreground"
                     }`}
                   >
-                    {busy ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : done ? <Check className="w-2.5 h-2.5 text-emerald-600" /> : <span className="text-emerald-600 font-bold">+</span>}
+                    {busy ? <Loader2 className="w-2.5 h-2.5 animate-spin" /> : done ? <Check className="w-2.5 h-2.5 text-foreground" /> : <span className="text-muted-foreground font-semibold">+</span>}
                     <span>{ef.label}: <strong>{ef.value}</strong></span>
                   </button>
                 );
