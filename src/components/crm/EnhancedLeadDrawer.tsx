@@ -17,7 +17,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button } from "@/components/ui/button";
@@ -32,7 +31,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { WhatsAppModal } from "@/components/crm/WhatsAppModal";
+import { WhatsAppChatPanel } from "@/components/crm/WhatsAppChatPanel";
 import { LeadTimeline } from "@/components/crm/LeadTimeline";
 import { LeadAiCopilotBar } from "@/components/crm/LeadAiCopilotBar";
 import {
@@ -100,6 +99,10 @@ import {
   GraduationCap,
   Hash,
   Gauge,
+  LayoutGrid,
+  Activity,
+  MessageCircle,
+  SlidersHorizontal,
 } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
 
@@ -153,10 +156,10 @@ export function EnhancedLeadDrawer({
   leadIndex,
   totalLeadsCount,
 }: EnhancedLeadDrawerProps) {
-  const [activeTab, setActiveTab] = useState<"overview" | "activity" | "calls" | "notes" | "details">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "activity" | "calls" | "whatsapp" | "notes" | "details">("overview");
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNote, setSavingNote] = useState(false);
-  const [isWhatsAppModalOpen, setIsWhatsAppModalOpen] = useState(false);
+  const [waOverridePhone, setWaOverridePhone] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [fieldSearchQuery, setFieldSearchQuery] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -337,6 +340,7 @@ export function EnhancedLeadDrawer({
     setNewContactLabel("Student");
     setMakeNewContactPrimary(true);
     setDuplicateContactNotice(null);
+    setWaOverridePhone(null);
   }, [lead?.id]);
 
   const handleStartCall = async (contactId?: string) => {
@@ -364,9 +368,10 @@ export function EnhancedLeadDrawer({
     }
   };
 
-  const handleWhatsAppContact = (_contactId?: string) => {
+  const handleWhatsAppContact = (phone?: string) => {
     if (!lead?.id) return;
-    window.dispatchEvent(new CustomEvent("open-whatsapp", { detail: { lead } }));
+    setWaOverridePhone(phone || null);
+    setActiveTab("whatsapp");
   };
 
   const handleSaveContactHandoff = async () => {
@@ -734,7 +739,7 @@ export function EnhancedLeadDrawer({
   }, [isOpen, hasPrevLead, hasNextLead, onPrevLead, onNextLead, isNavigationLocked]);
 
   const handleDrawerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (selectedDispId || isAddContactOpen || isWhatsAppModalOpen) return;
+    if (selectedDispId || isAddContactOpen || activeTab === "whatsapp") return;
     if (e.touches.length !== 1) return;
     const target = e.target as HTMLElement | null;
     if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
@@ -1296,7 +1301,10 @@ export function EnhancedLeadDrawer({
               size="sm"
               variant="outline"
               disabled={!lead.phone}
-              onClick={() => setIsWhatsAppModalOpen(true)}
+              onClick={() => {
+                setWaOverridePhone(null);
+                setActiveTab("whatsapp");
+              }}
               aria-label="WhatsApp student"
               title="WhatsApp Student"
               className="h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1 text-[11px] font-medium cursor-pointer"
@@ -1538,11 +1546,15 @@ export function EnhancedLeadDrawer({
                 >
                   <SelectTrigger
                     className={cn(
-                      "h-7 text-xs rounded-md border-border bg-background font-medium px-2",
+                      "w-full max-w-full min-w-0 overflow-hidden h-7 text-xs rounded-md border-border bg-background font-medium px-2",
                       (!isExemptRole || leadLockInfo?.isLocked) && !isExemptRole && "opacity-75 cursor-not-allowed bg-muted/30"
                     )}
                   >
-                    <SelectValue />
+                    <SelectValue className="min-w-0 overflow-hidden">
+                      <span className="truncate">
+                        {users.find((u) => u.id === lead.assigned_to)?.name || "Unassigned Pool"}
+                      </span>
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="unassigned" className="text-xs">
@@ -1625,8 +1637,12 @@ export function EnhancedLeadDrawer({
                   }}
                   disabled={updatingCampaign || !isExemptRole}
                 >
-                  <SelectTrigger className="h-7 text-xs rounded-md border-border bg-background font-medium px-2">
-                    <SelectValue placeholder="Select campaign..." />
+                  <SelectTrigger className="w-full max-w-full min-w-0 overflow-hidden h-7 text-xs rounded-md border-border bg-background font-medium px-2">
+                    <SelectValue placeholder="Select campaign..." className="min-w-0 overflow-hidden">
+                      <span className="truncate">
+                        {campaigns.find((c) => c.id === lead.campaign_id)?.name || (lead as any).campaign_name || "None (Unattributed)"}
+                      </span>
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="unassigned" className="text-xs text-muted-foreground">
@@ -1723,7 +1739,7 @@ export function EnhancedLeadDrawer({
                           type="button"
                           size="sm"
                           variant="outline"
-                          onClick={() => handleWhatsAppContact(cnt.id)}
+                          onClick={() => handleWhatsAppContact(cnt.phone)}
                           className="h-6 px-2 text-[11px] font-medium gap-1 border-border text-foreground hover:bg-muted rounded-md cursor-pointer"
                         >
                           <MessageSquare className="w-3 h-3" />
@@ -1767,59 +1783,66 @@ export function EnhancedLeadDrawer({
         </aside>
 
         {/* RIGHT TABBED CANVAS */}
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => setActiveTab(v as "overview" | "activity" | "calls" | "notes" | "details")}
-          className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden gap-0"
-        >
-          {/* Underline Tab Bar */}
-          <TabsList
-            variant="line"
-            className="w-full justify-start gap-5 h-10 px-4 pr-12 bg-card border-b border-border rounded-none shrink-0 overflow-x-auto"
+        <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden gap-0">
+          {/* Attio-Style Underline Tab Bar */}
+          <div
+            role="tablist"
+            aria-label="Lead sections"
+            className="w-full flex items-center justify-start gap-1 h-10 px-3 sm:px-4 pr-12 bg-card border-b border-border shrink-0 overflow-x-auto no-scrollbar"
           >
-            <TabsTrigger
-              value="overview"
-              className="flex-none h-10 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground focus-visible:outline-none focus-visible:ring-0 after:hidden cursor-pointer"
-            >
-              Overview
-            </TabsTrigger>
-            <TabsTrigger
-              value="activity"
-              className="flex-none h-10 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground focus-visible:outline-none focus-visible:ring-0 after:hidden gap-1.5 cursor-pointer"
-            >
-              <span>Activity</span>
-              {activities.length > 0 && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">{activities.length}</span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              value="calls"
-              className="flex-none h-10 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground focus-visible:outline-none focus-visible:ring-0 after:hidden gap-1.5 cursor-pointer"
-            >
-              <span>Calls</span>
-              {recentCalls.length > 0 && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">{recentCalls.length}</span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              value="notes"
-              className="flex-none h-10 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground focus-visible:outline-none focus-visible:ring-0 after:hidden gap-1.5 cursor-pointer"
-            >
-              <span>Notes</span>
-              {(noteActivities.length + (lead.notes ? 1 : 0)) > 0 && (
-                <span className="text-[11px] text-muted-foreground tabular-nums">
-                  {noteActivities.length + (lead.notes ? 1 : 0)}
-                </span>
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              value="details"
-              className="flex-none h-10 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground focus-visible:outline-none focus-visible:ring-0 after:hidden gap-1.5 cursor-pointer tabular-nums"
-            >
-              <span>Details</span>
-              <span className="text-[11px] text-muted-foreground tabular-nums">{dynamicAttributes.length}</span>
-            </TabsTrigger>
-          </TabsList>
+            {(
+              [
+                { id: "overview" as const, label: "Overview", icon: LayoutGrid },
+                { id: "activity" as const, label: "Activity", icon: Activity, count: activities.length },
+                { id: "calls" as const, label: "Calls", icon: PhoneCall, count: recentCalls.length },
+                { id: "whatsapp" as const, label: "WhatsApp", icon: MessageCircle },
+                {
+                  id: "notes" as const,
+                  label: "Notes",
+                  icon: FileText,
+                  count: noteActivities.length + (lead.notes ? 1 : 0),
+                },
+                {
+                  id: "details" as const,
+                  label: "Details",
+                  icon: SlidersHorizontal,
+                  count: dynamicAttributes.length,
+                  alwaysShowCount: true,
+                },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              const showCount =
+                "count" in tab &&
+                typeof tab.count === "number" &&
+                (tab.count > 0 || ("alwaysShowCount" in tab && tab.alwaysShowCount));
+
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 flex-none h-10 px-2.5 text-xs rounded-t-md border-0 border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-0",
+                    isActive
+                      ? "border-b-foreground text-foreground font-medium"
+                      : "border-b-transparent text-muted-foreground font-normal hover:bg-muted/50 hover:text-foreground"
+                  )}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tab.label}</span>
+                  {showCount && (
+                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums leading-none">
+                      {tab.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
 
           {/* Scrollable Tab Canvas Body */}
           <div
@@ -1833,14 +1856,17 @@ export function EnhancedLeadDrawer({
               transition: swipeOffsetX === 0 ? "transform 180ms ease-out" : "none",
             }}
             className={cn(
-              "flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain touch-pan-y",
+              activeTab === "whatsapp"
+                ? "flex-1 min-h-0 flex flex-col overflow-hidden p-0"
+                : "flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain touch-pan-y",
               slideDirection === "next" && "animate-in slide-in-from-right-8 duration-200 ease-out fade-in-60",
               slideDirection === "prev" && "animate-in slide-in-from-left-8 duration-200 ease-out fade-in-60",
               slideDirection === "none" && "animate-in fade-in-60 duration-150"
             )}
           >
             {/* TAB 1: OVERVIEW */}
-            <TabsContent value="overview" className="space-y-4 m-0 focus-visible:outline-none">
+            {activeTab === "overview" && (
+            <div role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none">
               {/* 3x2 Flat Highlight Cards (Attio style, zero nested boxes) */}
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Highlights</div>
@@ -2387,11 +2413,12 @@ export function EnhancedLeadDrawer({
                   )}
                 </div>
               </div>
-            </TabsContent>
+            </div>
+            )}
 
             {/* TAB 2: ACTIVITY (Lazy-mounted LeadTimeline) */}
-            <TabsContent value="activity" className="m-0 focus-visible:outline-none">
-              {activeTab === "activity" && (
+            {activeTab === "activity" && (
+            <div role="tabpanel" className="m-0 focus-visible:outline-none">
                 <LeadTimeline
                   lead={lead}
                   activities={activities}
@@ -2400,11 +2427,12 @@ export function EnhancedLeadDrawer({
                   onAddNote={handleAddNote}
                   currentUser={currentUser}
                 />
-              )}
-            </TabsContent>
+            </div>
+            )}
 
             {/* TAB 3: CALLS (Dedicated Synced Calls List) */}
-            <TabsContent value="calls" className="space-y-3 m-0 focus-visible:outline-none">
+            {activeTab === "calls" && (
+            <div role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <PhoneCall className="w-3.5 h-3.5" />
@@ -2539,10 +2567,29 @@ export function EnhancedLeadDrawer({
                   })
                 )}
               </div>
-            </TabsContent>
+            </div>
+            )}
 
-            {/* TAB 4: NOTES */}
-            <TabsContent value="notes" className="space-y-4 m-0 focus-visible:outline-none">
+            {/* TAB 4: WHATSAPP (Inline Chat Panel) */}
+            {activeTab === "whatsapp" && (
+            <div role="tabpanel" className="h-full min-h-0 flex flex-col m-0 focus-visible:outline-none">
+              <WhatsAppChatPanel
+                lead={lead}
+                compact
+                onMessageSent={() => {
+                  fetchActivities(lead.id);
+                  if (onLeadUpdated && lead) {
+                    onLeadUpdated({ ...lead, updated_at: new Date().toISOString() });
+                  }
+                }}
+                overridePhone={waOverridePhone || undefined}
+              />
+            </div>
+            )}
+
+            {/* TAB 5: NOTES */}
+            {activeTab === "notes" && (
+            <div role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none">
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Add Note</div>
                 <div className="space-y-2">
@@ -2610,10 +2657,12 @@ export function EnhancedLeadDrawer({
                   )}
                 </div>
               </div>
-            </TabsContent>
+            </div>
+            )}
 
-            {/* TAB 5: DETAILS (Searchable Dynamic Attributes) */}
-            <TabsContent value="details" className="space-y-3 m-0 focus-visible:outline-none">
+            {/* TAB 6: DETAILS (Searchable Dynamic Attributes) */}
+            {activeTab === "details" && (
+            <div role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                 <Input
@@ -2662,9 +2711,10 @@ export function EnhancedLeadDrawer({
                   })
                 )}
               </div>
-            </TabsContent>
+            </div>
+            )}
           </div>
-        </Tabs>
+        </div>
       </SheetContent>
     </Sheet>
 
@@ -3082,17 +3132,6 @@ export function EnhancedLeadDrawer({
       </DialogContent>
     </Dialog>
 
-    {/* WhatsApp Quick Template Messenger Modal */}
-    <WhatsAppModal
-      isOpen={isWhatsAppModalOpen}
-      onClose={() => setIsWhatsAppModalOpen(false)}
-      lead={lead}
-      onMessageSent={() => {
-        if (onLeadUpdated && lead) {
-          onLeadUpdated({ ...lead, updated_at: new Date().toISOString() });
-        }
-      }}
-    />
     </>
   );
 }
