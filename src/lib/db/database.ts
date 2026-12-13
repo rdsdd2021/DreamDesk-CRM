@@ -957,8 +957,14 @@ function initializeSchema(db: Database.Database) {
       });
       runNorm();
     }
-  } catch (e) {
-    console.warn("E.164 phone normalization pass skipped:", e);
+  } catch (e: any) {
+    if (e?.code === "SQLITE_CORRUPT_VTAB") {
+      try {
+        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
+      } catch {}
+    } else {
+      console.warn("E.164 phone normalization pass skipped:", e);
+    }
   }
 
   db.exec(`
@@ -1085,11 +1091,17 @@ function initializeSchema(db: Database.Database) {
       END;
     `);
 
-    // One-time backfill if FTS table is empty while leads exist
+    // One-time backfill if FTS table is empty while leads exist, or self-heal if FTS5 shadow tables drifted
     const ftsHasRow = db.prepare("SELECT rowid FROM leads_fts LIMIT 1").get();
     if (!ftsHasRow) {
       const leadsHasRow = db.prepare("SELECT id FROM leads LIMIT 1").get();
       if (leadsHasRow) {
+        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
+      }
+    } else {
+      try {
+        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('integrity-check');");
+      } catch {
         db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
       }
     }
