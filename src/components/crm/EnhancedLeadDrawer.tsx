@@ -1394,7 +1394,7 @@ export function EnhancedLeadDrawer({
               )}
               {/* Quick Academic Snapshot (shown right before Rapid Logger) */}
               {(lead.raw_attributes?.stream || lead.raw_attributes?.course || lead.raw_attributes?.school || lead.raw_attributes?.city || lead.raw_attributes?.score) && (
-                <div className="bg-card border border-border/80 rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
+                <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
                   <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
                       <BookOpen className="w-3.5 h-3.5 text-primary" />
@@ -1438,7 +1438,7 @@ export function EnhancedLeadDrawer({
               {/* STREAMLINED 2-STEP CALL OUTCOME & RAPID LOGGER */}
               <div
                 className={cn(
-                  "bg-card border rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm transition-all",
+                  "bg-card border rounded-xl p-4 sm:p-5 space-y-4 shadow-sm transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out",
                   isNavigationLocked
                     ? "border-foreground/40 ring-1 ring-foreground/15"
                     : "border-border/80"
@@ -1584,6 +1584,7 @@ export function EnhancedLeadDrawer({
                         onClick={() => fetchRecentCalls(lead.id)}
                         disabled={refreshingCalls}
                         title="Refresh recent synced calls"
+                        aria-label="Refresh recent synced calls"
                         className="h-6 w-6 rounded-md border border-border/80 bg-background hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors disabled:opacity-50"
                       >
                         <RotateCw className={cn("w-3 h-3", refreshingCalls && "animate-spin")} />
@@ -1746,7 +1747,7 @@ export function EnhancedLeadDrawer({
                                     }
                                   }}
                                   className={cn(
-                                    "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
+                                    "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
                                     isSelected
                                       ? "bg-primary text-primary-foreground border-primary ring-2 ring-primary/20"
                                       : "bg-background border-border/80 hover:bg-muted text-foreground"
@@ -1794,7 +1795,7 @@ export function EnhancedLeadDrawer({
                                     }
                                   }}
                                   className={cn(
-                                    "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
+                                    "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
                                     isSelected
                                       ? "bg-primary text-primary-foreground border-primary ring-2 ring-primary/20"
                                       : "bg-background border-border/80 hover:bg-muted text-foreground"
@@ -1842,7 +1843,7 @@ export function EnhancedLeadDrawer({
                                     }
                                   }}
                                   className={cn(
-                                    "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
+                                    "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
                                     isSelected
                                       ? "bg-primary text-primary-foreground border-primary ring-2 ring-primary/20"
                                       : "bg-background border-border/80 hover:bg-muted text-foreground"
@@ -1867,7 +1868,7 @@ export function EnhancedLeadDrawer({
                 {/* Instant 1-Click Unreachable Attempts Section */}
                 <div
                   className={cn(
-                    "space-y-1.5 transition-all",
+                    "space-y-1.5 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out",
                     callSource === "callsync" && effectiveDurationTier === "unanswered"
                       ? "rounded-xl border border-border/80 bg-muted/40 p-2.5"
                       : "pt-1 border-t border-border/60",
@@ -1901,7 +1902,7 @@ export function EnhancedLeadDrawer({
                         disabled={loggingUnreachableId !== null || savingDisp}
                         onClick={() => handleInstantUnreachable(opt)}
                         className={cn(
-                          "min-h-[44px] sm:min-h-0 sm:h-8 py-2 sm:py-1 px-3 sm:px-2.5 text-xs font-semibold border-border/80 hover:bg-muted hover:border-border text-foreground rounded-xl sm:rounded-lg transition-all justify-start gap-2 sm:gap-1.5 cursor-pointer shadow-2xs select-none",
+                          "min-h-[44px] sm:min-h-0 sm:h-8 py-2 sm:py-1 px-3 sm:px-2.5 text-xs font-semibold border-border/80 hover:bg-muted hover:border-border text-foreground rounded-lg transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out justify-start gap-2 sm:gap-1.5 cursor-pointer shadow-2xs select-none",
                           loggingUnreachableId === opt.id && "bg-muted border-foreground/40"
                         )}
                         title={`Log ${opt.label} and apply 3h retry cooldown`}
@@ -1920,7 +1921,7 @@ export function EnhancedLeadDrawer({
 
               {/* Counselor, Stage & Campaign Assignment Card (Desktop Supervisors / Admins Only) */}
               {isExemptRole && (
-                <div className="hidden sm:block bg-card border border-border/80 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xs">
+                <div className="hidden sm:block bg-card border border-border/80 rounded-xl p-4 sm:p-5 space-y-4 shadow-2xs">
                 <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-primary" />
@@ -2095,7 +2096,7 @@ export function EnhancedLeadDrawer({
               )}
 
               {/* Direct Contacts Card */}
-              <div className="bg-card border border-border/80 rounded-2xl p-4 sm:p-5 space-y-3 shadow-2xs">
+              <div className="bg-card border border-border/80 rounded-xl p-4 sm:p-5 space-y-3 shadow-2xs">
                 <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Contact Information
                 </div>
@@ -2139,6 +2140,7 @@ export function EnhancedLeadDrawer({
                           onClick={() => handleCopyText(unmaskedPhone || lead.phone!, "phone")}
                           className="h-7 px-2 text-xs font-medium cursor-pointer"
                           title="Copy Phone"
+                          aria-label="Copy Phone"
                         >
                           {copiedField === "phone" ? (
                             <Check className="w-3.5 h-3.5 text-foreground" />
@@ -2168,6 +2170,7 @@ export function EnhancedLeadDrawer({
                         onClick={() => handleCopyText(lead.email!, "email")}
                         className="h-7 px-2 text-xs font-medium cursor-pointer"
                         title="Copy Email"
+                        aria-label="Copy Email"
                       >
                         {copiedField === "email" ? (
                           <Check className="w-3.5 h-3.5 text-foreground" />
@@ -2280,7 +2283,7 @@ export function EnhancedLeadDrawer({
                     <FileText className="w-3.5 h-3.5 text-muted-foreground" />
                     <span>Historical Counselor Notes</span>
                   </div>
-                  <div className="p-4 rounded-2xl border border-border/80 bg-muted/20 text-xs font-mono whitespace-pre-wrap text-foreground leading-relaxed">
+                  <div className="p-4 rounded-xl border border-border/80 bg-muted/20 text-xs font-mono whitespace-pre-wrap text-foreground leading-relaxed">
                     {lead.notes}
                   </div>
                 </div>
@@ -2304,7 +2307,7 @@ export function EnhancedLeadDrawer({
                         />
                       </div>
 
-                      <div className="border border-border/80 rounded-2xl divide-y divide-border/60 bg-card text-xs overflow-hidden shadow-2xs">
+                      <div className="border border-border/80 rounded-xl divide-y divide-border/60 bg-card text-xs overflow-hidden shadow-2xs">
                         {filteredDynamicAttributes.length === 0 ? (
                           <div className="p-6 text-center text-xs text-muted-foreground">
                             No matching student attributes found.
@@ -2328,6 +2331,7 @@ export function EnhancedLeadDrawer({
                                     onClick={() => handleCopyText(String(val), key)}
                                     className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted cursor-pointer shrink-0"
                                     title="Copy value"
+                                    aria-label="Copy value"
                                   >
                                     {copiedField === key ? (
                                       <Check className="w-3.5 h-3.5 text-foreground" />
@@ -2431,7 +2435,7 @@ export function EnhancedLeadDrawer({
                             type="button"
                             onClick={() => setSelectedSubDispId(isSubActive ? "" : sub.id)}
                             className={cn(
-                              "min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold rounded-xl sm:rounded-lg border transition-all cursor-pointer select-none text-left flex items-center justify-between gap-2",
+                              "min-h-[42px] sm:min-h-0 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold rounded-lg border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer select-none text-left flex items-center justify-between gap-2",
                               isSubActive
                                 ? "bg-primary text-primary-foreground border-primary shadow-xs"
                                 : "bg-background border-border/80 hover:bg-muted text-foreground"
@@ -2675,7 +2679,7 @@ export function EnhancedLeadDrawer({
                     setSelectedSubDispId("");
                     setCallbackDate("");
                   }}
-                  className="h-11 sm:h-9 px-4 text-xs sm:text-sm font-semibold rounded-xl sm:rounded-lg cursor-pointer"
+                  className="h-11 sm:h-9 px-4 text-xs sm:text-sm font-semibold rounded-lg cursor-pointer"
                 >
                   Cancel
                 </Button>
@@ -2683,7 +2687,7 @@ export function EnhancedLeadDrawer({
                   type="button"
                   disabled={savingDisp || isMissingMandatoryOutcomeFields}
                   onClick={() => handleSaveDynamicOutcome()}
-                  className="flex-1 h-11 sm:h-9 px-4 text-sm font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl sm:rounded-lg shadow-xs cursor-pointer gap-2 disabled:opacity-50"
+                  className="flex-1 h-11 sm:h-9 px-4 text-sm font-bold bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg shadow-xs cursor-pointer gap-2 disabled:opacity-50"
                 >
                   {savingDisp ? (
                     <RotateCw className="w-4 h-4 animate-spin" />
@@ -2743,7 +2747,7 @@ export function EnhancedLeadDrawer({
                           setMakeNewContactPrimary(lbl === "Student");
                         }}
                         className={cn(
-                          "min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer",
+                          "min-h-[38px] sm:min-h-0 px-3 py-1.5 sm:px-2.5 sm:py-1 rounded-lg text-xs font-semibold border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer",
                           active
                             ? "bg-primary text-primary-foreground border-primary shadow-2xs"
                             : "bg-background border-border/80 text-foreground hover:bg-muted"
@@ -2782,7 +2786,7 @@ export function EnhancedLeadDrawer({
                 type="button"
                 variant="outline"
                 onClick={() => setIsAddContactOpen(false)}
-                className="h-11 sm:h-9 px-4 text-xs sm:text-sm font-semibold rounded-xl sm:rounded-lg cursor-pointer"
+                className="h-11 sm:h-9 px-4 text-xs sm:text-sm font-semibold rounded-lg cursor-pointer"
               >
                 Cancel
               </Button>
@@ -2790,7 +2794,7 @@ export function EnhancedLeadDrawer({
                 type="button"
                 disabled={savingContact || !newContactPhone.trim()}
                 onClick={handleSaveContactHandoff}
-                className="flex-1 h-11 sm:h-9 px-4 text-sm font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl sm:rounded-lg shadow-xs cursor-pointer"
+                className="flex-1 h-11 sm:h-9 px-4 text-sm font-bold gap-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg shadow-xs cursor-pointer"
               >
                 {savingContact ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 <span>{savingContact ? "Saving..." : "Save Number"}</span>

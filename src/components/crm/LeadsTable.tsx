@@ -97,7 +97,7 @@ function InlineScoreCell({
       type="button"
       onClick={() => setIsEditing(true)}
       title="Click to edit score"
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border transition-all hover:scale-105 cursor-pointer ${colorClass}`}
+      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out hover:scale-105 cursor-pointer ${colorClass}`}
     >
       <span>{scoreNum}</span>
     </button>
@@ -260,7 +260,7 @@ export function LeadsTable({
       return (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={`card-skel-${i}`} className="p-4 rounded-2xl border border-border/60 bg-card space-y-3 animate-pulse">
+            <div key={`card-skel-${i}`} className="p-4 rounded-xl border border-border/60 bg-card space-y-3 animate-pulse">
               <div className="flex items-center justify-between">
                 <div className="w-28 h-4 rounded bg-muted/60" />
                 <div className="w-16 h-4 rounded-full bg-muted/60" />
@@ -304,7 +304,7 @@ export function LeadsTable({
             <div
               key={lead.id}
               className={cn(
-                "bg-card border border-border/80 rounded-xl p-2.5 sm:p-3 shadow-2xs hover:shadow-xs transition-all space-y-2 relative text-xs flex flex-col justify-between",
+                "bg-card border border-border/80 rounded-xl p-2.5 sm:p-3 shadow-2xs hover:shadow-xs transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out space-y-2 relative text-xs flex flex-col justify-between",
                 isSelected ? "border-primary/60 bg-primary/[0.03] ring-1 ring-primary/20" : "",
                 activeLeadId === lead.id ? "ring-2 ring-primary border-transparent" : ""
               )}
@@ -350,7 +350,7 @@ export function LeadsTable({
                   {!isTelecaller ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger className="focus:outline-none cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-ring">
-                        <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-all">
+                        <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out">
                           {getStatusBadge(lead.status)}
                           <ChevronDown className="w-3 h-3 text-muted-foreground" />
                         </span>
@@ -450,7 +450,7 @@ export function LeadsTable({
                         <DropdownMenuTrigger className="focus:outline-none max-w-full focus-visible:ring-2 focus-visible:ring-ring">
                           {lead.disposition_name ? (
                             <span
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs truncate max-w-full cursor-pointer hover:ring-2 hover:ring-primary/20 transition-all"
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs truncate max-w-full cursor-pointer hover:ring-2 hover:ring-primary/20 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out"
                               style={{
                                 backgroundColor: `${lead.disposition_color || "#3b82f6"}15`,
                                 borderColor: `${lead.disposition_color || "#3b82f6"}40`,
@@ -524,7 +524,7 @@ export function LeadsTable({
                   <button
                     onClick={(e) => handleTriggerCall(lead.id, e)}
                     disabled={dialingLeadId === lead.id}
-                    className="col-span-1 h-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer"
+                    className="col-span-1 h-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer"
                     title="Direct Phone Call"
                   >
                     {dialingLeadId === lead.id ? (
@@ -543,7 +543,7 @@ export function LeadsTable({
                 {lead.phone && lead.whatsapp_status !== "invalid" ? (
                   <button
                     onClick={(e) => handleTriggerWhatsApp(lead.id, e)}
-                    className="col-span-1 h-8 rounded-lg bg-muted/60 border border-border/80 text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer hover:bg-muted"
+                    className="col-span-1 h-8 rounded-lg bg-muted/60 border border-border/80 text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer hover:bg-muted"
                     title="Message on WhatsApp"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
@@ -918,6 +918,7 @@ export function LeadsTable({
                                   onClick={(e) => handleTriggerWhatsApp(lead.id, e)}
                                   className="p-1 hover:bg-muted text-muted-foreground hover:text-foreground rounded-md transition-colors inline-flex items-center cursor-pointer"
                                   title="Open WhatsApp"
+                                  aria-label="Open WhatsApp"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
                                 </button>
@@ -941,7 +942,7 @@ export function LeadsTable({
                           {!isTelecaller ? (
                             <DropdownMenu>
                               <DropdownMenuTrigger className="focus:outline-none cursor-pointer group focus-visible:ring-2 focus-visible:ring-ring">
-                                <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-all">
+                                <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out">
                                   {getStatusBadge(lead.status)}
                                   <ChevronDown className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 text-muted-foreground transition-opacity" />
                                 </span>
@@ -977,7 +978,7 @@ export function LeadsTable({
                             <DropdownMenuTrigger className="focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                               {lead.disposition_name ? (
                                 <span
-                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shadow-2xs truncate max-w-[145px] hover:ring-2 hover:ring-primary/20 transition-all cursor-pointer group"
+                                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shadow-2xs truncate max-w-[145px] hover:ring-2 hover:ring-primary/20 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer group"
                                   style={{
                                     backgroundColor: `${lead.disposition_color || "#3b82f6"}12`,
                                     borderColor: `${lead.disposition_color || "#3b82f6"}40`,

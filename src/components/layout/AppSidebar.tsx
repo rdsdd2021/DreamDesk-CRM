@@ -149,7 +149,7 @@ export function AppSidebar({
       className={
         isMobileDrawer
           ? "w-full h-full bg-sidebar flex flex-col justify-between select-none"
-          : `hidden md:flex border-r border-border/80 bg-sidebar flex-col justify-between transition-all duration-200 shrink-0 z-20 select-none ${
+          : `hidden md:flex border-r border-border/80 bg-sidebar flex-col justify-between transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out shrink-0 z-20 select-none ${
               isCollapsed ? "w-16" : "w-60"
             }`
       }
@@ -192,7 +192,7 @@ export function AppSidebar({
               onClick={onToggleCollapse}
               className="h-6 w-6 text-muted-foreground hover:text-foreground shrink-0 hidden md:flex rounded-md"
               title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-             aria-label="Action">
+              aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
               {isCollapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
             </Button>
           ) : (
@@ -227,12 +227,13 @@ export function AppSidebar({
               <button
                 key={item.id}
                 onClick={() => handleItemClick(item.id)}
-                className={`w-full flex items-center gap-2.5 px-2.5 ${isMobileDrawer ? "py-2.5 h-10" : "py-1.5"} rounded-lg text-xs transition-all relative ${
+                className={`w-full flex items-center gap-2.5 px-2.5 ${isMobileDrawer ? "py-2.5 h-10" : "py-1.5"} rounded-lg text-xs transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out relative ${
                   isActive
                     ? "bg-primary/10 text-primary font-semibold border border-primary/20 shadow-2xs"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium"
                 } ${isCollapsed ? "justify-center px-0 h-9" : isMobileDrawer ? "h-10" : "h-8"}`}
                 title={isCollapsed ? item.label : undefined}
+                aria-label={isCollapsed ? item.label : undefined}
               >
                 {isActive && !isCollapsed && (
                   <span className="w-1 h-3.5 rounded-full bg-primary absolute -left-1" />
@@ -327,7 +328,7 @@ export function AppSidebar({
             </div>
           ) : (
             <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white mx-auto shadow-2xs cursor-pointer hover:ring-2 hover:ring-primary/40 transition-all"
+              className="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white mx-auto shadow-2xs cursor-pointer hover:ring-2 hover:ring-primary/40 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out"
               style={{ backgroundColor: currentUser.avatar_color || "#3b82f6" }}
               title={`${currentUser.name} (${currentUser.role}) • Click to Sign Out`}
               onClick={onLogout}

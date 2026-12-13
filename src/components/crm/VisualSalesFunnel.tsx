@@ -250,6 +250,7 @@ export function VisualSalesFunnel({
                 }`}
                 style={{ backgroundColor: c.hex }}
                 title={c.label}
+                aria-label={c.label}
               />
             ))}
           </div>
@@ -269,6 +270,7 @@ export function VisualSalesFunnel({
                       : "bg-card border-border/70 text-muted-foreground hover:text-foreground"
                   }`}
                   title={ic.label}
+                  aria-label={ic.label}
                 >
                   <IconComp className="w-3 h-3" />
                 </button>
@@ -384,7 +386,7 @@ export function VisualSalesFunnel({
                     <div className="flex items-center gap-2">
                       <div className="flex-1 h-7 rounded-md bg-muted/60 overflow-hidden relative flex items-center">
                         <div
-                          className={`h-full ${styles.barFill} opacity-85 transition-all duration-300 rounded-md flex items-center px-2.5`}
+                          className={`h-full ${styles.barFill} opacity-85 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out rounded-md flex items-center px-2.5`}
                           style={{ width: `${Math.min(100, countRatio)}%` }}
                         >
                           <span className="text-[11px] font-bold text-white font-mono tabular-nums whitespace-nowrap drop-shadow-2xs">
@@ -437,6 +439,7 @@ export function VisualSalesFunnel({
                         disabled={categories.findIndex((c) => c.id === stage.id) === 0}
                         className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 cursor-pointer"
                         title="Move up"
+                        aria-label="Move up"
                       >
                         <ArrowUp className="w-3 h-3" />
                       </button>
@@ -446,6 +449,7 @@ export function VisualSalesFunnel({
                         disabled={categories.findIndex((c) => c.id === stage.id) === categories.length - 1}
                         className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-30 cursor-pointer"
                         title="Move down"
+                        aria-label="Move down"
                       >
                         <ArrowDown className="w-3 h-3" />
                       </button>
@@ -454,6 +458,7 @@ export function VisualSalesFunnel({
                         onClick={() => startEdit(stage)}
                         className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
                         title="Customize stage"
+                        aria-label="Customize stage"
                       >
                         <Edit2 className="w-3 h-3" />
                       </button>
@@ -462,6 +467,7 @@ export function VisualSalesFunnel({
                         onClick={() => handleDelete(stage)}
                         className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                         title="Delete stage"
+                        aria-label="Delete stage"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -536,6 +542,7 @@ export function VisualSalesFunnel({
                         onClick={() => startEdit(bucket)}
                         className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
                         title="Customize stage"
+                        aria-label="Customize stage"
                       >
                         <Edit2 className="w-3 h-3" />
                       </button>
@@ -544,6 +551,7 @@ export function VisualSalesFunnel({
                         onClick={() => handleDelete(bucket)}
                         className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                         title="Delete stage"
+                        aria-label="Delete stage"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>

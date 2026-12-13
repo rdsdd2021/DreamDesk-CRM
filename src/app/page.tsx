@@ -1570,7 +1570,7 @@ export default function CRMPage() {
 
   if (authLoading || !currentUser) {
     return (
-      <div className="flex h-screen w-full items-center justify-center bg-background text-foreground">
+      <div className="flex h-dvh w-full items-center justify-center bg-background text-foreground">
         <div className="flex flex-col items-center gap-3">
           <img
             src="/logo.png"
@@ -1595,7 +1595,7 @@ export default function CRMPage() {
         initialPresenceUpdatedAt={presenceUpdatedAt}
         onLogout={handleLogout}
       >
-      <div className="flex h-screen bg-background overflow-hidden text-foreground">
+      <div className="flex h-dvh bg-background overflow-hidden text-foreground">
         {/* Floating Network Offline/Online Indicator */}
         <NetworkStatusPill />
 
@@ -1807,7 +1807,7 @@ export default function CRMPage() {
           <main
             className={
               currentView === "whatsapp"
-                ? "flex-1 overflow-hidden p-0 min-w-0 h-[calc(100vh-48px)]"
+                ? "flex-1 overflow-hidden p-0 min-w-0 h-[calc(100dvh-48px)]"
                 : "flex-1 overflow-y-auto p-2.5 sm:px-4 sm:pt-3 pb-20 md:pb-5 min-w-0"
             }
           >

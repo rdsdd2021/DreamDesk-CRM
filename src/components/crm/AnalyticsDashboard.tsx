@@ -885,7 +885,7 @@ export function AnalyticsDashboard({
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Leads</div>
-              <div className="text-xl font-black text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</div>
+              <div className="text-xl font-bold tracking-tight text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</div>
               <p className="text-[11px] text-muted-foreground truncate">
                 {summary.assignedCount.toLocaleString()} assigned · {summary.unassignedCount.toLocaleString()} pool
               </p>
@@ -893,7 +893,7 @@ export function AnalyticsDashboard({
 
             <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Conversion %</div>
-              <div className="text-xl font-black text-foreground tabular-nums">{summary.conversionRate}%</div>
+              <div className="text-xl font-bold tracking-tight text-foreground tabular-nums">{summary.conversionRate}%</div>
               <p className="text-[11px] text-muted-foreground truncate">
                 {summary.admittedCount.toLocaleString()} admitted · {summary.interestedCount.toLocaleString()} interested
               </p>
@@ -901,7 +901,7 @@ export function AnalyticsDashboard({
 
             <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Calls</div>
-              <div className="text-xl font-black text-foreground tabular-nums">
+              <div className="text-xl font-bold tracking-tight text-foreground tabular-nums">
                 {(reportData?.callSync?.totalCalls ?? summary.callsLogged).toLocaleString()}
               </div>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -913,7 +913,7 @@ export function AnalyticsDashboard({
 
             <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Connected</div>
-              <div className="text-xl font-black text-foreground tabular-nums">
+              <div className="text-xl font-bold tracking-tight text-foreground tabular-nums">
                 {(reportData?.callSync?.totalUniqueConnected ?? reportData?.summary.connectedCalls ?? 0).toLocaleString()}
               </div>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -925,7 +925,7 @@ export function AnalyticsDashboard({
 
             <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Talk Duration</div>
-              <div className="text-xl font-black text-foreground tabular-nums">
+              <div className="text-xl font-bold tracking-tight text-foreground tabular-nums">
                 {formatDuration(reportData?.callSync?.totalDurationSec ?? 0)}
               </div>
               <p className="text-[11px] text-muted-foreground truncate">
@@ -937,7 +937,7 @@ export function AnalyticsDashboard({
 
             <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Avg Score</div>
-              <div className="text-xl font-black text-foreground tabular-nums">
+              <div className="text-xl font-bold tracking-tight text-foreground tabular-nums">
                 {summary.avgScore} <span className="text-xs font-normal text-muted-foreground">/ 100</span>
               </div>
               <p className="text-[11px] text-muted-foreground truncate">Academic intent quality</p>
@@ -1023,7 +1023,7 @@ export function AnalyticsDashboard({
                                 className={`h-full rounded-md bg-gradient-to-r ${barGradient} text-white flex items-center justify-between px-3 shadow-2xs transition-all duration-500`}
                                 style={{ width: `${barWidth}%` }}
                               >
-                                <span className="text-xs font-black tabular-nums">{stage.count.toLocaleString()}</span>
+                                <span className="text-xs font-bold tracking-tight tabular-nums">{stage.count.toLocaleString()}</span>
                                 <span className="text-[11px] font-mono font-bold opacity-95">{stage.percentage}%</span>
                               </div>
                             </div>
@@ -1081,7 +1081,7 @@ export function AnalyticsDashboard({
                     </PieChart>
                   </ResponsiveContainer>
                   <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pb-8">
-                    <span className="text-lg font-black text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</span>
+                    <span className="text-lg font-bold tracking-tight text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</span>
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Leads</span>
                   </div>
                 </div>
@@ -1413,7 +1413,7 @@ export function AnalyticsDashboard({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Calls</span>
-              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalCalls.toLocaleString()}</div>
+              <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalCalls.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 Dial <strong className="text-foreground">{reportData.callSync.totalDialled}</strong> · In{" "}
                 <strong className="text-foreground">{reportData.callSync.totalInbound}</strong> · Miss{" "}
@@ -1424,7 +1424,7 @@ export function AnalyticsDashboard({
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Dialled</span>
-              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalDialled.toLocaleString()}</div>
+              <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalDialled.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 &ge;5s <strong className="text-foreground">{reportData.callSync.outboundConnected}</strong> · 1–4s{" "}
                 <strong className="text-foreground">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
@@ -1434,7 +1434,7 @@ export function AnalyticsDashboard({
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Calls</span>
-              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalUniqueCalls.toLocaleString()}</div>
+              <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalUniqueCalls.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 Match <strong className="text-foreground">{reportData.callSync.matchedCallsCount}</strong> · Unmatch{" "}
                 <strong className="text-foreground">{reportData.callSync.unmatchedCallsCount}</strong>
@@ -1443,7 +1443,7 @@ export function AnalyticsDashboard({
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Connected</span>
-              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalUniqueConnected.toLocaleString()}</div>
+              <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalUniqueConnected.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 Connect Rate <strong className="text-foreground">{reportData.callSync.uniqueConnectRate}%</strong>
               </p>
@@ -1451,7 +1451,7 @@ export function AnalyticsDashboard({
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Talk Duration</span>
-              <div className="text-lg font-black text-foreground tabular-nums">{formatDuration(reportData.callSync.totalDurationSec)}</div>
+              <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">{formatDuration(reportData.callSync.totalDurationSec)}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 Conn <strong className="text-foreground">{formatDuration(reportData.callSync.connectedDurationSec)}</strong> · Avg{" "}
                 <strong className="text-foreground">{formatDuration(reportData.callSync.avgConnectedDurationSec)}</strong>
@@ -1460,7 +1460,7 @@ export function AnalyticsDashboard({
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Verification</span>
-              <div className="text-lg font-black text-foreground tabular-nums">
+              <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">
                 {reportData.callSync.verifiedDispositions.toLocaleString()} <span className="text-xs font-semibold text-muted-foreground">OK</span>
               </div>
               <p className="text-[10px] text-muted-foreground leading-snug">

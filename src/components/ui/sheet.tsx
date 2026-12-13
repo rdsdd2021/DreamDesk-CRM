@@ -59,7 +59,7 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed z-50 flex flex-col bg-card border-border/80 text-foreground shadow-2xl transition duration-200 ease-in-out",
+          "fixed z-50 flex flex-col bg-card border-border/80 text-foreground shadow-2xl transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[side=right]:data-[starting-style]:translate-x-4 data-[side=right]:data-[ending-style]:translate-x-4 data-[side=left]:data-[starting-style]:-translate-x-4 data-[side=left]:data-[ending-style]:-translate-x-4 data-[side=top]:data-[starting-style]:-translate-y-4 data-[side=top]:data-[ending-style]:-translate-y-4 data-[side=bottom]:data-[starting-style]:translate-y-4 data-[side=bottom]:data-[ending-style]:translate-y-4",
           sideClass,
           className
         )}
@@ -110,7 +110,7 @@ function SheetTitle({ className, ...props }: SheetPrimitive.Title.Props) {
   return (
     <SheetPrimitive.Title
       data-slot="sheet-title"
-      className={cn("text-base font-semibold text-foreground", className)}
+      className={cn("font-heading text-base font-semibold text-balance text-foreground", className)}
       {...props}
     />
   )
