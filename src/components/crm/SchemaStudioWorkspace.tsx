@@ -303,10 +303,10 @@ export function SchemaStudioWorkspace({
   return (
     <div className="space-y-3">
       {/* Compact Workspace Header with Inline Count Pills */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-card border border-border/80 rounded-xl px-4 py-2.5 shadow-2xs">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-card border border-border rounded-lg px-3.5 py-2.5 shadow-none">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="w-8 h-8 rounded-lg bg-muted border border-border/80 text-muted-foreground flex items-center justify-center shrink-0">
-            <SlidersHorizontal className="w-4 h-4" />
+          <div className="w-7 h-7 rounded-md bg-muted border border-border text-muted-foreground flex items-center justify-center shrink-0">
+            <SlidersHorizontal className="w-3.5 h-3.5" />
           </div>
           <div>
             <h2 className="text-sm sm:text-base font-bold text-foreground tracking-tight">
@@ -336,7 +336,7 @@ export function SchemaStudioWorkspace({
         <Button
           size="sm"
           onClick={handleOpenAddField}
-          className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground shrink-0 cursor-pointer"
+          className="h-8 text-xs font-semibold gap-1.5 rounded-md shadow-none bg-primary hover:bg-primary/90 text-primary-foreground shrink-0 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Add Dynamic Field</span>
@@ -344,14 +344,14 @@ export function SchemaStudioWorkspace({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-card px-3 py-2 rounded-xl border border-border/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 bg-card px-3 py-2 rounded-lg border border-border shadow-none">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search attributes by label or raw key..."
-            className="h-8 pl-8 text-xs bg-muted/30"
+            className="h-8 pl-8 text-xs rounded-md border-border bg-muted/30"
           />
         </div>
 
@@ -361,10 +361,10 @@ export function SchemaStudioWorkspace({
             <button
               key={dt}
               onClick={() => setTypeFilter(dt)}
-              className={`px-2 py-1 text-xs rounded-md font-medium capitalize transition-all cursor-pointer ${
+              className={`h-7 px-2 text-xs rounded-md font-medium capitalize transition-colors border cursor-pointer ${
                 typeFilter === dt
-                  ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
-                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
+                  ? "bg-primary text-primary-foreground border-primary font-semibold shadow-none"
+                  : "bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               }`}
             >
               {dt}
@@ -374,21 +374,21 @@ export function SchemaStudioWorkspace({
       </div>
 
       {/* Attributes Registry Table */}
-      <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-xs">
+      <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-muted/40 border-b border-border/80 text-muted-foreground font-semibold">
+          <table className="w-full text-[13px] border-collapse">
+            <thead className="bg-muted/40 border-b border-border text-xs font-medium text-muted-foreground">
               <tr>
-                <th className="py-2 px-3.5 text-left">Display Label &amp; System Key</th>
-                <th className="py-2 px-2.5 text-left">Data Type</th>
-                <th className="py-2 px-2.5 text-left">Filter Widget</th>
-                <th className="py-2 px-2.5 text-center">Faceted Filter</th>
-                <th className="py-2 px-2.5 text-left">Database Lead Usage</th>
-                <th className="py-2 px-2.5 text-center">Visible in Table</th>
-                <th className="py-2 px-3.5 text-right">Actions</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Display Label &amp; System Key</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Data Type</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Filter Widget</th>
+                <th className="py-1.5 px-3 border-r border-border text-center">Faceted Filter</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Database Lead Usage</th>
+                <th className="py-1.5 px-3 border-r border-border text-center">Visible in Table</th>
+                <th className="py-1.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/60">
+            <tbody className="divide-y divide-border">
               {filteredFields.map((field) => {
                 const count = field.lead_count || 0;
                 const usagePercent =
@@ -396,10 +396,10 @@ export function SchemaStudioWorkspace({
                 const isEditingRow = inlineEditKey === field.key_name;
 
                 return (
-                  <tr key={field.id} className="hover:bg-muted/30 transition-colors h-11">
-                    <td className="py-1.5 px-3.5">
+                  <tr key={field.id} className="hover:bg-muted/30 transition-colors">
+                    <td className="py-1.5 px-3 border-r border-border">
                       <div className="flex items-center gap-2">
-                        <span className="p-1.5 rounded-lg bg-muted/60 border border-border/60 shrink-0">
+                        <span className="p-1 rounded-md bg-muted/60 border border-border shrink-0">
                           {getDataTypeIcon(isEditingRow ? inlineDataType : field.data_type)}
                         </span>
                         <div className="min-w-0">
@@ -415,32 +415,32 @@ export function SchemaStudioWorkspace({
                                   setInlineEditKey(null);
                                 }
                               }}
-                              className="h-7 text-xs font-semibold w-44"
+                              className="h-7 text-xs font-semibold w-44 rounded-md border-border"
                               autoFocus
                             />
                           ) : (
                             <button
                               type="button"
                               onClick={() => handleStartInlineEdit(field)}
-                              className="font-semibold text-foreground tracking-tight hover:text-primary text-left cursor-pointer"
+                              className="font-medium text-foreground tracking-tight hover:text-primary text-left cursor-pointer"
                               title="Click to edit inline"
                             >
                               {field.display_label}
                             </button>
                           )}
-                          <div className="text-[10px] font-mono text-muted-foreground">
+                          <div className="text-[11px] font-mono text-muted-foreground">
                             raw_attributes.{field.key_name}
                           </div>
                         </div>
                       </div>
                     </td>
 
-                    <td className="py-1.5 px-2.5">
+                    <td className="py-1.5 px-3 border-r border-border">
                       {isEditingRow ? (
                         <select
                           value={inlineDataType}
                           onChange={(e) => setInlineDataType(e.target.value as any)}
-                          className="h-7 rounded-md border border-border/80 bg-background px-1.5 text-xs"
+                          className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
                         >
                           <option value="string">string</option>
                           <option value="number">number</option>
@@ -448,31 +448,31 @@ export function SchemaStudioWorkspace({
                           <option value="boolean">boolean</option>
                         </select>
                       ) : (
-                        <Badge variant="outline" className="text-[10px] capitalize font-medium">
+                        <Badge variant="outline" className="text-[11px] capitalize font-medium border-border">
                           {field.data_type}
                         </Badge>
                       )}
                     </td>
 
-                    <td className="py-1.5 px-2.5">
+                    <td className="py-1.5 px-3 border-r border-border">
                       {isEditingRow ? (
                         <select
                           value={inlineFilterType}
                           onChange={(e) => setInlineFilterType(e.target.value as any)}
-                          className="h-7 rounded-md border border-border/80 bg-background px-1.5 text-xs"
+                          className="h-7 rounded-md border border-border bg-background px-1.5 text-xs"
                         >
                           <option value="faceted">faceted</option>
                           <option value="range">range</option>
                           <option value="search">search</option>
                         </select>
                       ) : (
-                        <span className="text-[11px] text-muted-foreground capitalize">
+                        <span className="text-[12px] text-muted-foreground capitalize">
                           {field.filter_type}
                         </span>
                       )}
                     </td>
 
-                    <td className="py-1.5 px-2.5 text-center">
+                    <td className="py-1.5 px-3 border-r border-border text-center">
                       <button
                         type="button"
                         onClick={() => handleToggleFieldFilterable(field)}
@@ -488,9 +488,9 @@ export function SchemaStudioWorkspace({
                       </button>
                     </td>
 
-                    <td className="py-1.5 px-2.5 min-w-[160px]">
+                    <td className="py-1.5 px-3 border-r border-border min-w-[160px]">
                       <div className="space-y-1">
-                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
+                        <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
                           <span className="font-medium text-foreground">
                             {count.toLocaleString()} leads
                           </span>
@@ -500,7 +500,7 @@ export function SchemaStudioWorkspace({
                       </div>
                     </td>
 
-                    <td className="py-1.5 px-2.5 text-center">
+                    <td className="py-1.5 px-3 border-r border-border text-center">
                       <Button
                         size="icon"
                         variant="ghost"
@@ -517,7 +517,7 @@ export function SchemaStudioWorkspace({
                       </Button>
                     </td>
 
-                    <td className="py-1.5 px-3.5 text-right">
+                    <td className="py-1.5 px-3 text-right">
                       {isEditingRow ? (
                         <div className="flex items-center justify-end gap-1">
                           <Button

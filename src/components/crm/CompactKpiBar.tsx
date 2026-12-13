@@ -53,30 +53,30 @@ export function CompactKpiBar({
     summary.totalLeads > 0 ? ((reachedCount / summary.totalLeads) * 100).toFixed(0) : "0";
 
   return (
-    <div className="rounded-lg border border-border/70 bg-card/75 backdrop-blur-xs shadow-2xs transition-all duration-200 overflow-hidden">
+    <div className="rounded-md border border-border bg-card shadow-none overflow-hidden">
       {/* Slim 1-Line KPI Ribbon */}
-      <div className="flex items-center justify-between px-3 py-1.5 text-xs gap-2">
-        {/* Left: Key Metrics in Clean Pills */}
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+      <div className="flex items-center justify-between px-3 py-1.5 text-xs text-muted-foreground tabular-nums gap-2">
+        {/* Left: Key Metrics in Clean Hairline Strip */}
+        <div className="flex items-center gap-3 flex-wrap min-w-0 divide-x divide-border">
           {/* Metric 1: Total / Filtered */}
-          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted/60 border border-border/60">
+          <div className="flex items-center gap-1.5 pr-1">
             {summary.isFiltered ? (
-              <span className="w-1.5 h-1.5 rounded-full bg-foreground/70 animate-pulse shrink-0" />
+              <span className="w-1.5 h-1.5 rounded-full bg-foreground shrink-0" />
             ) : (
               <GraduationCap className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             )}
-            <span className="font-semibold text-foreground">
-              {totalDisplay}{" "}
-              <span className="font-normal text-muted-foreground text-[11px]">
-                {summary.isFiltered ? (
-                  <>
-                    <span className="hidden sm:inline">matching ({conversionPct}% of {globalTotalDisplay})</span>
-                    <span className="sm:hidden">filtered</span>
-                  </>
-                ) : (
-                  "leads"
-                )}
-              </span>
+            <span className="font-medium text-foreground tabular-nums">
+              {totalDisplay}
+            </span>
+            <span className="text-muted-foreground">
+              {summary.isFiltered ? (
+                <>
+                  <span className="hidden sm:inline">matching ({conversionPct}% of {globalTotalDisplay})</span>
+                  <span className="sm:hidden">filtered</span>
+                </>
+              ) : (
+                "leads"
+              )}
             </span>
           </div>
 
@@ -84,54 +84,54 @@ export function CompactKpiBar({
           {isRestrictedCounselor ? (
             <button
               onClick={() => onFilterStatus("Follow-up")}
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted/60 hover:bg-muted text-foreground border border-border/80 transition-colors cursor-pointer text-xs"
+              className="flex items-center gap-1.5 pl-3 pr-1 hover:text-foreground transition-colors cursor-pointer text-xs tabular-nums"
               title="Click to view urgent follow-ups"
             >
               <Clock className="w-3 h-3 text-muted-foreground shrink-0" />
-              <span className="font-semibold tabular-nums">
+              <span className="font-medium text-foreground tabular-nums">
                 {(summary.statusBreakdown["Follow-up"] || 0).toLocaleString()}
               </span>
-              <span className="font-normal text-muted-foreground text-[11px]">Callbacks</span>
+              <span className="text-muted-foreground">callbacks</span>
             </button>
           ) : (
             <button
               onClick={onFilterUnassigned}
-              className="flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted/60 hover:bg-muted text-foreground border border-border/80 transition-colors cursor-pointer text-xs"
+              className="flex items-center gap-1.5 pl-3 pr-1 hover:text-foreground transition-colors cursor-pointer text-xs tabular-nums"
               title="Click to view unassigned leads"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-slate-500 shrink-0" />
-              <span className="font-semibold tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 shrink-0" />
+              <span className="font-medium text-foreground tabular-nums">
                 {summary.unassignedCount.toLocaleString()}
               </span>
-              <span className="font-normal text-muted-foreground text-[11px]">Unassigned</span>
+              <span className="text-muted-foreground">unassigned</span>
             </button>
           )}
 
           {/* Metric 3: High Intent / Conversion */}
-          <div className="hidden sm:flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted/60 text-foreground border border-border/80 text-xs">
+          <div className="hidden sm:flex items-center gap-1.5 pl-3 pr-1 text-xs tabular-nums">
             <CheckCircle2 className="w-3 h-3 text-muted-foreground shrink-0" />
-            <span className="font-semibold tabular-nums">
+            <span className="font-medium text-foreground tabular-nums">
               {((summary.statusBreakdown["Interested"] || 0) + (summary.statusBreakdown["Admitted"] || 0)).toLocaleString()}
             </span>
-            <span className="font-normal text-muted-foreground text-[11px]">
-              Interested ({conversionPct}%)
+            <span className="text-muted-foreground">
+              interested ({conversionPct}%)
             </span>
           </div>
 
           {/* Metric 4: Outreach / Assigned */}
-          <div className="hidden md:flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-muted/40 border border-border/50 text-muted-foreground text-xs">
+          <div className="hidden md:flex items-center gap-1.5 pl-3 text-muted-foreground text-xs tabular-nums">
             {isRestrictedCounselor ? (
               <>
                 <PhoneCall className="w-3 h-3 text-muted-foreground shrink-0" />
-                <span className="text-[11px]">
-                  <strong className="text-foreground font-semibold">{reachedPct}%</strong> reached
+                <span>
+                  <span className="text-foreground font-medium tabular-nums">{reachedPct}%</span> reached
                 </span>
               </>
             ) : (
               <>
                 <Users className="w-3 h-3 text-muted-foreground shrink-0" />
-                <span className="text-[11px]">
-                  <strong className="text-foreground font-semibold">{users.length}</strong> counselors (
+                <span>
+                  <span className="text-foreground font-medium tabular-nums">{users.length}</span> counselors (
                   {summary.assignedCount.toLocaleString()} assigned)
                 </span>
               </>
@@ -144,81 +144,73 @@ export function CompactKpiBar({
           variant="ghost"
           size="sm"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="h-6.5 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground shrink-0 gap-1 rounded-md cursor-pointer"
+          className="h-6 px-2 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0 gap-1 rounded-md cursor-pointer"
         >
-          <span>{isExpanded ? "Hide Cards" : "Details"}</span>
+          <span>{isExpanded ? "Hide" : "Details"}</span>
           {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
         </Button>
       </div>
 
       {/* Expandable Visual Cards (Full 4-Card View) */}
       {isExpanded && (
-        <div className="p-3 pt-1 border-t border-border/60 bg-muted/15 grid grid-cols-2 lg:grid-cols-4 gap-2.5 animate-in fade-in slide-in-from-top-2 duration-150">
+        <div className="p-3 border-t border-border bg-muted/20 grid grid-cols-2 lg:grid-cols-4 gap-2.5 animate-in fade-in slide-in-from-top-1 duration-150">
           {/* Card 1: Volume */}
-          <div className="p-2.5 rounded-lg border border-border/80 bg-card shadow-2xs space-y-1">
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-xs font-medium">
                 {summary.isFiltered ? "Filtered Cohort" : isRestrictedCounselor ? "My Assigned Desk" : "Total Database"}
               </span>
-              <div className="p-1 rounded-md bg-muted text-muted-foreground">
-                <GraduationCap className="w-3 h-3" />
-              </div>
+              <GraduationCap className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             </div>
-            <div className="text-xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+            <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
               {totalDisplay}
             </div>
-            <div className="text-[10px] text-muted-foreground flex items-center gap-1">
-              <span className="text-muted-foreground font-semibold font-mono">
-                {summary.isFiltered
-                  ? `${summary.totalLeads} of ${globalTotalDisplay} total`
-                  : isRestrictedCounselor
-                  ? "Assigned to you"
-                  : "All leads in CRM"}
-              </span>
+            <div className="text-[11px] text-muted-foreground tabular-nums">
+              {summary.isFiltered
+                ? `${summary.totalLeads} of ${globalTotalDisplay} total`
+                : isRestrictedCounselor
+                ? "Assigned to you"
+                : "All leads in CRM"}
             </div>
           </div>
 
           {/* Card 2: Outreach / Unallocated */}
           {isRestrictedCounselor ? (
-            <div className="p-2.5 rounded-lg border border-border/80 bg-card shadow-2xs space-y-1">
+            <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-[10px] font-bold uppercase tracking-wider">Pending Callbacks</span>
-                <div className="p-1 rounded-md bg-muted text-muted-foreground">
-                  <Clock className="w-3 h-3" />
-                </div>
+                <span className="text-xs font-medium">Pending Callbacks</span>
+                <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
               </div>
-              <div className="text-xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
                 {(summary.statusBreakdown["Follow-up"] || 0).toLocaleString()}
               </div>
-              <div className="text-[10px] text-muted-foreground flex items-center justify-between">
+              <div className="text-[11px] text-muted-foreground flex items-center justify-between">
                 <span>Requires outreach</span>
                 <button
                   onClick={() => onFilterStatus("Follow-up")}
-                  className="text-foreground hover:underline font-semibold cursor-pointer text-[10px]"
+                  className="text-foreground hover:underline font-medium cursor-pointer"
                 >
                   Filter
                 </button>
               </div>
             </div>
           ) : (
-            <div className="p-2.5 rounded-lg border border-border/80 bg-card shadow-2xs space-y-1">
+            <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-[10px] font-bold uppercase tracking-wider">
+                <span className="text-xs font-medium">
                   {summary.isFiltered ? "Unallocated in Filter" : "Unallocated Pool"}
                 </span>
-                <div className="p-1 rounded-md bg-muted text-muted-foreground">
-                  <Clock className="w-3 h-3" />
-                </div>
+                <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
               </div>
-              <div className="text-xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
                 {summary.unassignedCount.toLocaleString()}
               </div>
-              <div className="text-[10px] text-muted-foreground flex items-center justify-between">
+              <div className="text-[11px] text-muted-foreground flex items-center justify-between">
                 <span>Awaiting counselor</span>
                 {summary.unassignedCount > 0 && (
                   <button
                     onClick={onFilterUnassigned}
-                    className="text-foreground hover:underline font-semibold cursor-pointer text-[10px]"
+                    className="text-foreground hover:underline font-medium cursor-pointer"
                   >
                     Filter Pool
                   </button>
@@ -228,18 +220,16 @@ export function CompactKpiBar({
           )}
 
           {/* Card 3: High Intent / Conversion */}
-          <div className="p-2.5 rounded-lg border border-border/80 bg-card shadow-2xs space-y-1">
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[10px] font-bold uppercase tracking-wider">Interested & Admitted</span>
-              <div className="p-1 rounded-md bg-muted text-muted-foreground">
-                <CheckCircle2 className="w-3 h-3" />
-              </div>
+              <span className="text-xs font-medium">Interested & Admitted</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             </div>
-            <div className="text-xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+            <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
               {((summary.statusBreakdown["Interested"] || 0) + (summary.statusBreakdown["Admitted"] || 0)).toLocaleString()}
             </div>
-            <div className="text-[10px] text-muted-foreground flex items-center gap-1">
-              <span className="font-mono font-bold text-foreground">
+            <div className="text-[11px] text-muted-foreground flex items-center gap-1 tabular-nums">
+              <span className="font-medium text-foreground">
                 {conversionPct}%
               </span>
               <span>conversion pipeline</span>
@@ -247,23 +237,25 @@ export function CompactKpiBar({
           </div>
 
           {/* Card 4: Outreach / Assigned */}
-          <div className="p-2.5 rounded-lg border border-border/80 bg-card shadow-2xs space-y-1">
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-xs font-medium">
                 {isRestrictedCounselor ? "Outreach Progress" : summary.isFiltered ? "Assigned in Filter" : "Counselor Roster"}
               </span>
-              <div className="p-1 rounded-md bg-muted text-muted-foreground">
-                {isRestrictedCounselor ? <PhoneCall className="w-3 h-3" /> : <Users className="w-3 h-3" />}
-              </div>
+              {isRestrictedCounselor ? (
+                <PhoneCall className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              ) : (
+                <Users className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+              )}
             </div>
-            <div className="text-xl font-bold tracking-tight text-foreground font-sans tabular-nums">
+            <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
               {isRestrictedCounselor
                 ? reachedCount.toLocaleString()
                 : summary.isFiltered
                 ? summary.assignedCount.toLocaleString()
                 : `${users.length} Counselors`}
             </div>
-            <div className="text-[10px] text-muted-foreground flex items-center justify-between">
+            <div className="text-[11px] text-muted-foreground flex items-center justify-between tabular-nums">
               <span>
                 {isRestrictedCounselor
                   ? `${reachedPct}% reached`
@@ -274,7 +266,7 @@ export function CompactKpiBar({
               {!isRestrictedCounselor && !summary.isFiltered && onManageTeam && (
                 <button
                   onClick={onManageTeam}
-                  className="text-primary hover:underline font-semibold cursor-pointer text-[10px]"
+                  className="text-foreground hover:underline font-medium cursor-pointer"
                 >
                   Manage Team
                 </button>

@@ -290,7 +290,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
       )}
 
       {/* COMPACT STUDIO BAR: Title + Quick Starter Packs + Primary Actions */}
-      <div className="bg-card border border-border/80 rounded-xl px-4 py-3 shadow-2xs flex flex-col gap-2.5">
+      <div className="bg-card border border-border rounded-lg px-3.5 py-2.5 shadow-none flex flex-col gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-2.5 min-w-0">
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
@@ -339,7 +339,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
             <Button
               size="sm"
               onClick={() => handleOpenCreate()}
-              className="h-8 px-3 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-2xs hover:bg-primary/90 cursor-pointer"
+              className="h-8 px-3 text-xs font-semibold gap-1.5 rounded-md bg-primary text-primary-foreground shadow-none hover:bg-primary/90 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Create Recipe</span>
@@ -355,18 +355,18 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search recipes, codes, or reason chips..."
-              className="h-8 pl-8 text-xs bg-muted/30 border-border/70"
+              className="h-8 pl-8 text-xs rounded-md bg-muted/30 border-border"
             />
           </div>
 
           <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2">
-            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-lg bg-muted/50 border border-border/70">
+            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-md bg-muted/50 border border-border">
               <button
                 type="button"
                 onClick={() => setActiveTrayFilter("all")}
                 className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer inline-flex items-center gap-1.5 border ${
                   activeTrayFilter === "all"
-                    ? "bg-background text-foreground shadow-2xs border-border/60"
+                    ? "bg-background text-foreground shadow-none border-border"
                     : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -383,7 +383,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                     onClick={() => setActiveTrayFilter(cat.id)}
                     className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer inline-flex items-center gap-1.5 border ${
                       activeTrayFilter === cat.id
-                        ? "bg-background text-foreground shadow-2xs border-border/60"
+                        ? "bg-background text-foreground shadow-none border-border"
                         : "border-transparent text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -395,12 +395,12 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
               })}
             </div>
 
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-muted/50 border border-border/70">
+            <div className="inline-flex items-center p-0.5 rounded-md bg-muted/50 border border-border">
               <button
                 type="button"
                 onClick={() => setViewMode("grid")}
                 className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  viewMode === "grid" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                  viewMode === "grid" ? "bg-background text-foreground shadow-none" : "text-muted-foreground hover:text-foreground"
                 }`}
                 title="Compact grid view"
               >
@@ -411,7 +411,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                 type="button"
                 onClick={() => setViewMode("table")}
                 className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  viewMode === "table" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                  viewMode === "table" ? "bg-background text-foreground shadow-none" : "text-muted-foreground hover:text-foreground"
                 }`}
                 title="Dense table view"
               >
@@ -422,7 +422,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                 type="button"
                 onClick={() => setViewMode("funnel")}
                 className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  viewMode === "funnel" ? "bg-background text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+                  viewMode === "funnel" ? "bg-background text-foreground shadow-none" : "text-muted-foreground hover:text-foreground"
                 }`}
                 title="Visual Sales Funnel & Stage Customizer"
               >
@@ -447,20 +447,20 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
           onCreateRecipeForCategory={(catId) => handleOpenCreate(catId)}
         />
       ) : viewMode === "table" ? (
-        <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-2xs">
+        <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="border-b border-border/70 bg-muted/40 text-[11px] font-semibold text-muted-foreground">
-                  <th className="py-2 px-3">Outcome Recipe</th>
-                  <th className="py-2 px-3">Stage / Tray</th>
-                  <th className="py-2 px-3 text-right">Score</th>
-                  <th className="py-2 px-3">Automation</th>
-                  <th className="py-2 px-3">Sub-Reason Chips</th>
-                  <th className="py-2 px-3 text-right">Actions</th>
+                <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
+                  <th className="py-1.5 px-3 border-r border-border">Outcome Recipe</th>
+                  <th className="py-1.5 px-3 border-r border-border">Stage / Tray</th>
+                  <th className="py-1.5 px-3 border-r border-border text-right">Score</th>
+                  <th className="py-1.5 px-3 border-r border-border">Automation</th>
+                  <th className="py-1.5 px-3 border-r border-border">Sub-Reason Chips</th>
+                  <th className="py-1.5 px-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/50">
+              <tbody className="divide-y divide-border">
                 {categories
                   .filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id)
                   .flatMap((cat) => {
@@ -470,19 +470,19 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                       const score = disp.score ?? 50;
                       return (
                         <tr key={disp.id} className="hover:bg-muted/30 transition-colors group">
-                          <td className="py-2 px-3">
-                            <div className="font-semibold text-foreground">{disp.name}</div>
-                            <div className="text-[10px] font-mono text-muted-foreground">{disp.code}</div>
+                          <td className="py-1.5 px-3 border-r border-border">
+                            <div className="font-medium text-foreground">{disp.name}</div>
+                            <div className="text-[11px] font-mono text-muted-foreground">{disp.code}</div>
                           </td>
-                          <td className="py-2 px-3">
-                            <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[10px]">
+                          <td className="py-1.5 px-3 border-r border-border">
+                            <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[11px]">
                               {cat.label}
                             </StatusDotBadge>
                           </td>
-                          <td className="py-2 px-3 text-right font-mono font-bold tabular-nums text-foreground">
+                          <td className="py-1.5 px-3 border-r border-border text-right font-mono font-medium tabular-nums text-foreground">
                             {score > 0 ? `+${score}` : score}
                           </td>
-                          <td className="py-2 px-3">
+                          <td className="py-1.5 px-3 border-r border-border">
                             <div className="flex flex-wrap gap-1">
                               {disp.requires_callback === 1 && (
                                 <StatusDotBadge tone="warning" className="text-[10px] py-0">
@@ -500,27 +500,27 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                                 </StatusDotBadge>
                               )}
                               {disp.requires_callback !== 1 && cat.behavior !== "unreachable" && !(cat.behavior === "positive" && score >= 90) && (
-                                <span className="text-[10px] text-muted-foreground">—</span>
+                                <span className="text-[11px] text-muted-foreground">—</span>
                               )}
                             </div>
                           </td>
-                          <td className="py-2 px-3 max-w-xs">
+                          <td className="py-1.5 px-3 border-r border-border max-w-xs">
                             {chips.length > 0 ? (
                               <div className="flex flex-wrap gap-1">
                                 {chips.slice(0, 3).map((c) => (
-                                  <span key={c.id} className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-foreground border border-border/60">
+                                  <span key={c.id} className="text-[11px] px-1.5 py-0.5 rounded-md bg-muted text-foreground border border-border">
                                     {c.name}
                                   </span>
                                 ))}
                                 {chips.length > 3 && (
-                                  <span className="text-[10px] text-muted-foreground self-center">+{chips.length - 3}</span>
+                                  <span className="text-[11px] text-muted-foreground self-center tabular-nums">+{chips.length - 3}</span>
                                 )}
                               </div>
                             ) : (
-                              <span className="text-[10px] text-muted-foreground italic">None</span>
+                              <span className="text-[11px] text-muted-foreground italic">None</span>
                             )}
                           </td>
-                          <td className="py-2 px-3 text-right">
+                          <td className="py-1.5 px-3 text-right">
                             <div className="inline-flex items-center gap-1">
                               <Button
                                 size="sm"
@@ -615,15 +615,15 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
       )}
 
       {/* LEAD SCORING & RANKING ENGINE (POWER-USER DRAWER) */}
-      <div className="border border-border/80 rounded-2xl bg-card overflow-hidden">
+      <div className="border border-border rounded-lg bg-card overflow-hidden shadow-none">
         <button
           type="button"
           onClick={() => setIsScoringExpanded((prev) => !prev)}
-          className="w-full p-4 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
+          className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-muted text-muted-foreground border border-border/80 flex items-center justify-center">
-              <Sliders className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-md bg-muted text-muted-foreground border border-border flex items-center justify-center">
+              <Sliders className="w-3.5 h-3.5" />
             </div>
             <div>
               <div className="text-xs font-bold text-foreground">
@@ -691,7 +691,7 @@ function OutcomeCard({ disposition, behavior, onEdit, onDelete }: OutcomeCardPro
 
   return (
     <div
-      className="rounded-lg bg-card border border-border/80 hover:border-foreground/25 shadow-2xs transition-colors px-3 py-2 flex flex-col justify-between gap-1.5 group"
+      className="rounded-lg bg-card border border-border hover:border-foreground/25 shadow-none transition-colors px-3 py-2 flex flex-col justify-between gap-1.5 group"
     >
       {/* Top line: Title + Score + Compact Actions */}
       <div className="flex items-start justify-between gap-2">

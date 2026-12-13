@@ -568,20 +568,20 @@ export function LeadsTable({
   };
 
   return (
-    <div className="border border-border/80 rounded-xl bg-card shadow-xs overflow-hidden flex flex-col">
+    <div className="rounded-md border border-border bg-card shadow-none overflow-hidden flex flex-col">
       {/* High-Volume Filtered Selection Banner */}
       {!isTelecaller && isAllPageSelected && totalFilteredCount > leads.length && (
-        <div className="bg-primary/5 border-b border-primary/20 px-4 py-2 text-xs flex items-center justify-between">
+        <div className="bg-blue-50/70 dark:bg-blue-950/30 border-b border-border px-3 py-1.5 text-xs flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Sparkles className="w-3.5 h-3.5 text-primary" />
+            <Sparkles className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
             <span>
               {isAllFilteredSelected ? (
                 <span>
-                  All <span className="font-bold tabular-nums">{totalFilteredCount.toLocaleString()}</span> matching leads across entire database are selected.
+                  All <span className="font-semibold tabular-nums">{totalFilteredCount.toLocaleString()}</span> matching leads across entire database are selected.
                 </span>
               ) : (
                 <span>
-                  All <span className="font-bold tabular-nums">{leads.length}</span> leads on this page are selected.
+                  All <span className="font-semibold tabular-nums">{leads.length}</span> leads on this page are selected.
                 </span>
               )}
             </span>
@@ -593,7 +593,7 @@ export function LeadsTable({
                 variant="link"
                 size="sm"
                 onClick={onSelectAllFiltered}
-                className="h-auto p-0 text-xs font-semibold text-primary underline"
+                className="h-auto p-0 text-xs font-medium text-blue-600 dark:text-blue-400 underline"
               >
                 Select all {totalFilteredCount.toLocaleString()} leads
               </Button>
@@ -612,16 +612,16 @@ export function LeadsTable({
       )}
 
       {/* Top View Mode Switcher & Page Info Bar */}
-      <div className="flex items-center justify-between px-3 py-2 bg-muted/20 border-b border-border/60 text-xs">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-muted/30 border-b border-border text-xs">
         <div className="flex items-center gap-2">
           <Checkbox
             checked={isAllPageSelected || isAllFilteredSelected}
             onCheckedChange={onToggleSelectAllPage}
             aria-label="Select all on page"
           />
-          <span className="text-[11px] text-muted-foreground font-medium">
+          <span className="text-xs text-muted-foreground font-medium tabular-nums">
             {leads.length > 0 ? (
-              <span>Showing <strong className="text-foreground tabular-nums">{leads.length}</strong> leads</span>
+              <span>Showing <strong className="text-foreground font-semibold">{leads.length}</strong> leads</span>
             ) : (
               <span>0 leads</span>
             )}
@@ -632,10 +632,10 @@ export function LeadsTable({
       {/* Table Container */}
       <div className="overflow-x-auto min-h-[420px]">
           <Table>
-          <TableHeader className="bg-muted/95 sticky top-0 z-10 border-b border-border/80">
-            <TableRow className="hover:bg-transparent border-none">
+          <TableHeader className="bg-muted/40 sticky top-0 z-10">
+            <TableRow className="hover:bg-transparent border-b border-border">
               {!isTelecaller && (
-                <TableHead className="w-10 px-3 text-center hidden sm:table-cell">
+                <TableHead className="w-10 h-9 py-1.5 px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
                   <Checkbox
                     checked={isAllPageSelected || isAllFilteredSelected}
                     onCheckedChange={onToggleSelectAllPage}
@@ -645,7 +645,7 @@ export function LeadsTable({
               )}
 
               {visibleColumns.includes("lead_code") && (
-                <TableHead className="w-28 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 hidden md:table-cell">
+                <TableHead className="w-28 h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
                   <button
                     onClick={() => onSortChange("lead_code")}
                     className="flex items-center gap-1 hover:text-foreground transition-colors"
@@ -657,7 +657,7 @@ export function LeadsTable({
               )}
 
               {visibleColumns.includes("name") && (
-                <TableHead className="min-w-[150px] sm:min-w-[180px] text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                <TableHead className="min-w-[150px] sm:min-w-[180px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
                   <button
                     onClick={() => onSortChange("name")}
                     className="flex items-center gap-1 hover:text-foreground transition-colors"
@@ -669,13 +669,13 @@ export function LeadsTable({
               )}
 
               {visibleColumns.includes("phone") && (
-                <TableHead className="min-w-[130px] sm:min-w-[150px] text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                <TableHead className="min-w-[130px] sm:min-w-[150px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
                   <span>Contact</span>
                 </TableHead>
               )}
 
               {visibleColumns.includes("status") && (
-                <TableHead className="w-28 sm:w-32 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                <TableHead className="w-28 sm:w-32 h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
                   <button
                     onClick={() => onSortChange("status")}
                     className="flex items-center gap-1 hover:text-foreground transition-colors"
@@ -687,31 +687,31 @@ export function LeadsTable({
               )}
 
               {visibleColumns.includes("disposition") && (
-                <TableHead className="min-w-[135px] sm:min-w-[160px] text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                <TableHead className="min-w-[135px] sm:min-w-[160px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
                   <span>Call Outcome</span>
                 </TableHead>
               )}
 
               {visibleColumns.includes("campaign") && (
-                <TableHead className="min-w-[140px] text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 hidden md:table-cell">
+                <TableHead className="min-w-[140px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
                   <span>Campaign</span>
                 </TableHead>
               )}
 
               {visibleColumns.includes("assigned_to") && (
-                <TableHead className="min-w-[160px] text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 hidden md:table-cell">
+                <TableHead className="min-w-[160px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
                   <span>Counselor</span>
                 </TableHead>
               )}
 
               {/* Dynamic Columns - Hidden on mobile by default to preserve compact view */}
               {dynamicColumns.map((col) => (
-                <TableHead key={col.key_name} className="min-w-[140px] text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80 hidden md:table-cell">
+                <TableHead key={col.key_name} className="min-w-[140px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
                   <span className="truncate">{col.display_label}</span>
                 </TableHead>
               ))}
 
-              <TableHead className="w-12 text-right pr-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+              <TableHead className="w-12 h-9 py-1.5 px-3 text-right text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
                 Action
               </TableHead>
             </TableRow>
@@ -722,20 +722,20 @@ export function LeadsTable({
               Array.from({ length: 8 }).map((_, i) => (
                 <TableRow
                   key={`skeleton-${i}`}
-                  className={cn("border-b border-border/40", density === "compact" ? "h-8" : "h-9.5")}
+                  className={cn("border-b border-border", density === "compact" ? "h-9" : "h-[38px]")}
                 >
                   {!isTelecaller && (
-                    <TableCell className="px-3 text-center hidden sm:table-cell">
+                    <TableCell className="py-1.5 px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
                       <div className="w-3.5 h-3.5 rounded bg-muted/60 animate-pulse mx-auto" />
                     </TableCell>
                   )}
                   {visibleColumns.includes("lead_code") && (
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                       <div className="w-16 h-3 rounded bg-muted/60 animate-pulse" />
                     </TableCell>
                   )}
                   {visibleColumns.includes("name") && (
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0">
                       <div className="flex items-center gap-2">
                         <div className="w-5 h-5 rounded-full bg-muted/60 animate-pulse shrink-0" />
                         <div className="w-28 h-3 rounded bg-muted/60 animate-pulse" />
@@ -743,46 +743,46 @@ export function LeadsTable({
                     </TableCell>
                   )}
                   {visibleColumns.includes("phone") && (
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0">
                       <div className="w-24 h-3 rounded bg-muted/60 animate-pulse" />
                     </TableCell>
                   )}
                   {visibleColumns.includes("status") && (
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0">
                       <div className="w-16 h-4 rounded-full bg-muted/60 animate-pulse" />
                     </TableCell>
                   )}
                   {visibleColumns.includes("disposition") && (
-                    <TableCell>
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0">
                       <div className="w-24 h-4 rounded-full bg-muted/60 animate-pulse" />
                     </TableCell>
                   )}
                   {visibleColumns.includes("campaign") && (
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                       <div className="w-20 h-4 rounded bg-muted/60 animate-pulse" />
                     </TableCell>
                   )}
                   {visibleColumns.includes("assigned_to") && (
-                    <TableCell className="hidden md:table-cell">
+                    <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                       <div className="w-20 h-3 rounded bg-muted/60 animate-pulse" />
                     </TableCell>
                   )}
                   {dynamicColumns.map((col) => (
-                    <TableCell key={`dyn-skel-${col.key_name}-${i}`} className="hidden md:table-cell">
+                    <TableCell key={`dyn-skel-${col.key_name}-${i}`} className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                       <div className="w-16 h-3 rounded bg-muted/60 animate-pulse" />
                     </TableCell>
                   ))}
-                  <TableCell className="text-right pr-3">
+                  <TableCell className="py-1.5 px-3 text-right border-b border-r border-border last:border-r-0">
                     <div className="w-4 h-4 rounded bg-muted/60 animate-pulse ml-auto" />
                   </TableCell>
                 </TableRow>
               ))
             ) : leads.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={(isTelecaller ? 7 : 8) + dynamicColumns.length} className="h-64 text-center">
+                <TableCell colSpan={(isTelecaller ? 7 : 8) + dynamicColumns.length} className="h-64 text-center border-b border-border">
                   <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
                     <School className="w-8 h-8 stroke-[1.25] text-muted-foreground/50" />
-                    <div className="text-sm font-semibold text-foreground">No student leads found</div>
+                    <div className="text-sm font-medium text-foreground">No student leads found</div>
                     <div className="text-xs text-muted-foreground max-w-sm">
                       No student leads match your current query or filters. Import leads from CSV to get started.
                     </div>
@@ -797,17 +797,19 @@ export function LeadsTable({
                     key={lead.id}
                     data-state={isSelected ? "selected" : undefined}
                     className={cn(
-                      "cursor-pointer text-xs transition-colors border-b border-border/60",
-                      density === "compact" ? "h-8" : "h-9.5",
-                      activeLeadId === lead.id
-                        ? "bg-primary/10 border-l-2 border-l-primary shadow-xs font-medium"
-                        : "hover:bg-muted/40"
+                      "cursor-pointer text-[13px] transition-colors border-b border-border",
+                      density === "compact" ? "h-9" : "h-[38px]",
+                      isSelected
+                        ? "bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                        : activeLeadId === lead.id
+                          ? "bg-blue-50/70 dark:bg-blue-950/30 shadow-[inset_2px_0_0_0_#2563eb] font-medium"
+                          : "hover:bg-muted/40"
                     )}
                     onClick={() => onViewLeadDetails(lead)}
                   >
                     {/* Selection Checkbox */}
                     {!isTelecaller && (
-                      <TableCell className="px-3 text-center hidden sm:table-cell" onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="py-1.5 px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell" onClick={(e) => e.stopPropagation()}>
                         <Checkbox
                           checked={isSelected}
                           onCheckedChange={() => onToggleLeadSelection(lead.id)}
@@ -818,21 +820,21 @@ export function LeadsTable({
 
                     {/* Lead Code */}
                     {visibleColumns.includes("lead_code") && (
-                      <TableCell className="font-mono text-muted-foreground text-[11px] tabular-nums font-medium hidden md:table-cell">
+                      <TableCell className="py-1.5 px-3 font-mono text-muted-foreground text-xs tabular-nums font-normal border-b border-r border-border last:border-r-0 hidden md:table-cell">
                         {lead.lead_code}
                       </TableCell>
                     )}
 
                     {/* Student Name */}
                     {visibleColumns.includes("name") && (
-                      <TableCell className="font-medium">
+                      <TableCell className="py-1.5 px-3 font-medium border-b border-r border-border last:border-r-0">
                         <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[11px] font-bold shrink-0 shadow-2xs border border-primary/20">
+                          <div className="w-5 h-5 rounded-full bg-muted text-foreground flex items-center justify-center text-[10px] font-semibold shrink-0 border border-border">
                             {(lead.name || "S").charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-foreground truncate max-w-[160px] tracking-tight hover:text-primary transition-colors block">
+                              <span className="text-[13px] font-medium text-foreground truncate max-w-[160px] hover:text-blue-600 dark:hover:text-blue-400 transition-colors block">
                                 {lead.name || "Unnamed Student"}
                               </span>
                               <span className="md:hidden font-mono text-[10px] font-semibold text-muted-foreground bg-muted/80 px-1 rounded">
@@ -896,10 +898,10 @@ export function LeadsTable({
 
                     {/* Phone & Email */}
                     {visibleColumns.includes("phone") && (
-                      <TableCell>
+                      <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0">
                         <div className="space-y-0.5">
                           {lead.phone && (
-                            <div className="flex items-center gap-2 text-xs font-mono tabular-nums text-foreground/90 group/phone">
+                            <div className="flex items-center gap-2 text-[13px] font-mono tabular-nums text-foreground/90 group/phone">
                               <button
                                 onClick={(e) => handleTriggerCall(lead.id, e)}
                                 disabled={dialingLeadId === lead.id}
@@ -937,7 +939,7 @@ export function LeadsTable({
 
                     {/* Status Badge (Inline Editable) */}
                     {visibleColumns.includes("status") && (
-                      <TableCell onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0" onClick={(e) => e.stopPropagation()}>
                         <div className="space-y-1">
                           {!isTelecaller ? (
                             <DropdownMenu>
@@ -972,7 +974,7 @@ export function LeadsTable({
 
                     {/* Call Disposition */}
                     {visibleColumns.includes("disposition") && (
-                      <TableCell onClick={(e) => e.stopPropagation()}>
+                      <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0" onClick={(e) => e.stopPropagation()}>
                         {!isTelecaller && dispositions.length > 0 && onQuickDispositionChange ? (
                           <DropdownMenu>
                             <DropdownMenuTrigger className="focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
@@ -1060,7 +1062,7 @@ export function LeadsTable({
 
                     {/* Campaign */}
                     {visibleColumns.includes("campaign") && (
-                      <TableCell className="hidden md:table-cell">
+                      <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                         {lead.campaign_name ? (
                           <Badge variant="outline" className="text-[10px] bg-muted/40 font-normal border-border/80 truncate max-w-[130px]">
                             {lead.campaign_name}
@@ -1073,7 +1075,7 @@ export function LeadsTable({
 
                     {/* Assigned Counselor (Inline Editable) */}
                     {visibleColumns.includes("assigned_to") && (
-                      <TableCell onClick={(e) => e.stopPropagation()} className="hidden md:table-cell">
+                      <TableCell onClick={(e) => e.stopPropagation()} className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                         {!isTelecaller ? (
                           <DropdownMenu>
                             <DropdownMenuTrigger className="focus:outline-none cursor-pointer group focus-visible:ring-2 focus-visible:ring-ring">
@@ -1155,7 +1157,7 @@ export function LeadsTable({
                               ? "text-foreground bg-muted/60 border-border/80"
                               : "text-muted-foreground bg-muted/40 border-border/60";
                           return (
-                            <TableCell key={col.key_name} className="hidden md:table-cell">
+                            <TableCell key={col.key_name} className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                               <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${colorClass}`}>
                                 {scoreNum}
                               </span>
@@ -1163,7 +1165,7 @@ export function LeadsTable({
                           );
                         }
                         return (
-                          <TableCell key={col.key_name} onClick={(e) => e.stopPropagation()} className="hidden md:table-cell">
+                          <TableCell key={col.key_name} onClick={(e) => e.stopPropagation()} className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                             <InlineScoreCell
                               initialScore={Number(val || 0)}
                               onSave={(newScore) => onInlineUpdate?.(lead.id, "score", newScore)}
@@ -1172,7 +1174,7 @@ export function LeadsTable({
                         );
                       }
                       return (
-                        <TableCell key={col.key_name} className="text-muted-foreground text-[11px] tabular-nums hidden md:table-cell">
+                        <TableCell key={col.key_name} className="py-1.5 px-3 text-muted-foreground text-[13px] tabular-nums border-b border-r border-border last:border-r-0 hidden md:table-cell">
                           {val !== undefined && val !== null && String(val) !== "" ? (
                             <span className="truncate block max-w-[130px]" title={String(val)}>
                               {String(val)}
@@ -1185,7 +1187,7 @@ export function LeadsTable({
                     })}
 
                     {/* Row Action Dropdown */}
-                    <TableCell className="text-right pr-3" onClick={(e) => e.stopPropagation()}>
+                    <TableCell className="py-1.5 px-3 text-right border-b border-r border-border last:border-r-0" onClick={(e) => e.stopPropagation()}>
                       <DropdownMenu>
                         <DropdownMenuTrigger
                           className={cn(

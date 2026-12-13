@@ -149,14 +149,14 @@ export function AppSidebar({
       className={
         isMobileDrawer
           ? "w-full h-full bg-sidebar flex flex-col justify-between select-none"
-          : `hidden md:flex border-r border-border/80 bg-sidebar flex-col justify-between transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out shrink-0 z-20 select-none ${
-              isCollapsed ? "w-16" : "w-60"
+          : `hidden md:flex border-r border-sidebar-border bg-sidebar flex-col justify-between transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out shrink-0 z-20 select-none ${
+              isCollapsed ? "w-14" : "w-60"
             }`
       }
     >
       {/* Top Branding */}
       <div>
-        <div className="p-3.5 border-b border-border/60 flex items-center justify-between h-14">
+        <div className="px-3 border-b border-sidebar-border flex items-center justify-between h-12">
           {!isCollapsed && (
             <div className="flex items-center gap-2.5 overflow-hidden">
               <img
@@ -212,7 +212,7 @@ export function AppSidebar({
         {/* Navigation List */}
         <nav className="p-2 space-y-0.5">
           {!isCollapsed && (
-            <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
               Workspace
             </div>
           )}
@@ -227,20 +227,17 @@ export function AppSidebar({
               <button
                 key={item.id}
                 onClick={() => handleItemClick(item.id)}
-                className={`w-full flex items-center gap-2.5 px-2.5 ${isMobileDrawer ? "py-2.5 h-10" : "py-1.5"} rounded-lg text-xs transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out relative ${
+                className={`w-full flex items-center gap-2 px-2 ${isMobileDrawer ? "py-2 h-10" : "py-1"} rounded-md text-[13px] transition-[color,background-color,border-color] duration-150 ease-out relative ${
                   isActive
-                    ? "bg-primary/10 text-primary font-semibold border border-primary/20 shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium"
-                } ${isCollapsed ? "justify-center px-0 h-9" : isMobileDrawer ? "h-10" : "h-8"}`}
+                    ? "bg-sidebar-accent text-foreground font-medium"
+                    : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60 font-normal"
+                } ${isCollapsed ? "justify-center px-0 h-8" : isMobileDrawer ? "h-10" : "h-[30px]"}`}
                 title={isCollapsed ? item.label : undefined}
                 aria-label={isCollapsed ? item.label : undefined}
               >
-                {isActive && !isCollapsed && (
-                  <span className="w-1 h-3.5 rounded-full bg-primary absolute -left-1" />
-                )}
                 <Icon
                   className={`w-4 h-4 shrink-0 transition-colors ${
-                    isActive ? "text-primary" : "text-muted-foreground/80"
+                    isActive ? "text-foreground" : "text-muted-foreground"
                   }`}
                 />
                 {!isCollapsed && (

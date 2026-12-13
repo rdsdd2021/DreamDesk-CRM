@@ -63,20 +63,20 @@ export function BulkActionBar({
 
   return (
     <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] animate-in fade-in slide-in-from-bottom-4 duration-200">
-      <div className="flex items-center gap-2 bg-card/95 backdrop-blur-md border border-border/80 shadow-[0_14px_40px_-10px_rgba(0,0,0,0.28)] px-3 py-2 rounded-2xl overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1.5 bg-popover border border-border shadow-lg px-3 py-1.5 rounded-xl overflow-x-auto max-w-full">
         {/* Selection Pill */}
-        <div className="flex items-center gap-2 pr-2.5 border-r border-border/80 shrink-0 whitespace-nowrap">
-          <div className="inline-flex items-center gap-1.5 bg-primary/10 text-primary px-2.5 py-1 rounded-lg text-xs font-semibold">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{effectiveCount.toLocaleString()}</span>
-            <span className="font-medium text-primary/80">selected</span>
+        <div className="flex items-center gap-2 pr-2.5 border-r border-border shrink-0 whitespace-nowrap">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground tabular-nums">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <span className="font-semibold">{effectiveCount.toLocaleString()}</span>
+            <span className="text-muted-foreground">selected</span>
           </div>
 
           {!isAllFilteredSelected && totalFilteredCount > selectedCount && (
             <button
               type="button"
               onClick={onSelectAllFiltered}
-              className="text-[11px] font-semibold text-primary bg-primary/5 hover:bg-primary/15 border border-primary/20 px-2 py-1 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50/70 dark:hover:bg-blue-950/30 border border-border px-2 py-0.5 rounded-md transition-colors cursor-pointer whitespace-nowrap tabular-nums"
             >
               Select all {totalFilteredCount.toLocaleString()}
             </button>
@@ -84,12 +84,12 @@ export function BulkActionBar({
         </div>
 
         {/* Single-Row Action Dock */}
-        <div className="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+        <div className="flex items-center gap-1 shrink-0 whitespace-nowrap">
           {onOpenAssignModal && (
             <Button
               size="sm"
               onClick={onOpenAssignModal}
-              className="h-8 px-3 gap-1.5 text-xs font-semibold rounded-xl shadow-xs whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md shadow-none whitespace-nowrap cursor-pointer"
             >
               <UserCheck className="w-3.5 h-3.5" />
               <span>Assign</span>
@@ -100,7 +100,7 @@ export function BulkActionBar({
             <DropdownMenuTrigger
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
-                "h-8 px-2.5 gap-1.5 text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
+                "h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
               )}
             >
               <Tag className="w-3.5 h-3.5 text-muted-foreground" />
@@ -126,9 +126,9 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onOpenBulkCampaignModal}
-              className="h-8 px-2.5 gap-1.5 text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
             >
-              <Target className="w-3.5 h-3.5 text-amber-500" />
+              <Target className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Campaign</span>
             </Button>
           ) : onBulkCampaignChange && (
@@ -136,10 +136,10 @@ export function BulkActionBar({
               <DropdownMenuTrigger
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "h-8 px-2.5 gap-1.5 text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
+                  "h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
                 )}
               >
-                <Target className="w-3.5 h-3.5 text-primary" />
+                <Target className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>Campaign</span>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="center" className="w-52 max-h-64 overflow-y-auto">
@@ -169,9 +169,9 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onOpenBulkTagsModal}
-              className="h-8 px-2.5 gap-1.5 text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
             >
-              <Bookmark className="w-3.5 h-3.5 text-primary" />
+              <Bookmark className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Tags</span>
             </Button>
           )}
@@ -181,7 +181,7 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onExportCsv}
-              className="h-8 px-2.5 gap-1.5 text-xs font-medium rounded-xl whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Export</span>
@@ -190,12 +190,12 @@ export function BulkActionBar({
 
           {onBulkDelete && (
             <>
-              <div className="h-5 w-px bg-border/80 mx-0.5 shrink-0" />
+              <div className="h-4 w-px bg-border mx-0.5 shrink-0" />
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={onBulkDelete}
-                className="h-8 px-2.5 gap-1.5 text-xs font-medium rounded-xl text-destructive hover:bg-destructive/10 hover:text-destructive whitespace-nowrap cursor-pointer"
+                className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete</span>
@@ -206,11 +206,11 @@ export function BulkActionBar({
           <button
             type="button"
             onClick={onClearSelection}
-            className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition-colors ml-0.5 shrink-0 cursor-pointer"
+            className="h-7 w-7 inline-flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors ml-0.5 shrink-0 cursor-pointer"
             title="Clear selection"
             aria-label="Clear selection"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>

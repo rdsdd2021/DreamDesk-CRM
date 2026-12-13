@@ -426,7 +426,7 @@ export function ScoringEnginePanel({
   return (
     <div className="space-y-3 text-xs">
       {/* Scope Selector Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-border/80 bg-card">
+      <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-border bg-card shadow-none">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
             Policy Scope
@@ -434,7 +434,7 @@ export function ScoringEnginePanel({
           <select
             value={selectedCampaignId}
             onChange={(e) => setSelectedCampaignId(e.target.value)}
-            className="h-7 rounded-md border border-input bg-background px-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            className="h-7 rounded-md border border-border bg-background px-2 text-xs font-semibold text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
           >
             <option value="">Global Default</option>
             {campaigns.map((camp) => (
@@ -513,10 +513,10 @@ export function ScoringEnginePanel({
 
       {/* Coupled Weights & Thresholds */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-        <div className="p-2.5 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+        <div className="p-2.5 rounded-lg border border-border bg-muted/20 shadow-none space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-foreground">Baseline Field Weight</span>
-            <span className="font-mono text-xs font-bold text-primary">{config.academic_weight}%</span>
+            <span className="font-mono text-xs font-bold text-primary tabular-nums">{config.academic_weight}%</span>
           </div>
           <input
             type="range"
@@ -529,14 +529,14 @@ export function ScoringEnginePanel({
           />
           <div className="flex items-center justify-between text-[10px] text-muted-foreground">
             <span>Auto-balances Call Weight</span>
-            <span className="font-mono">Sum = 100%</span>
+            <span className="font-mono tabular-nums">Sum = 100%</span>
           </div>
         </div>
 
-        <div className="p-2.5 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+        <div className="p-2.5 rounded-lg border border-border bg-muted/20 shadow-none space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-foreground">Call Outcome Weight</span>
-            <span className="font-mono text-xs font-bold text-emerald-600">{config.disposition_weight}%</span>
+            <span className="font-mono text-xs font-bold text-emerald-600 tabular-nums">{config.disposition_weight}%</span>
           </div>
           <input
             type="range"
@@ -552,10 +552,10 @@ export function ScoringEnginePanel({
           </div>
         </div>
 
-        <div className="p-2.5 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+        <div className="p-2.5 rounded-lg border border-border bg-muted/20 shadow-none space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-foreground">Default Baseline</span>
-            <span className="font-mono text-xs font-bold text-foreground">{config.default_baseline ?? 50}</span>
+            <span className="font-mono text-xs font-bold text-foreground tabular-nums">{config.default_baseline ?? 50}</span>
           </div>
           <Input
             type="number"
@@ -568,15 +568,15 @@ export function ScoringEnginePanel({
                 default_baseline: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
               }))
             }
-            className="h-7 text-xs font-mono font-bold bg-background"
+            className="h-7 text-xs font-mono font-bold rounded-md border-border bg-background tabular-nums"
           />
           <div className="text-[10px] text-muted-foreground">Fallback when no field matches</div>
         </div>
 
-        <div className="p-2.5 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+        <div className="p-2.5 rounded-lg border border-border bg-muted/20 shadow-none space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-foreground">Attempt Penalty</span>
-            <span className="font-mono text-xs font-bold text-rose-600">-{config.attempt_penalty} pts</span>
+            <span className="font-mono text-xs font-bold text-rose-600 tabular-nums">-{config.attempt_penalty} pts</span>
           </div>
           <Input
             type="number"
@@ -589,18 +589,18 @@ export function ScoringEnginePanel({
                 attempt_penalty: Math.max(0, Number(e.target.value) || 0),
               }))
             }
-            className="h-7 text-xs font-mono font-bold bg-background"
+            className="h-7 text-xs font-mono font-bold rounded-md border-border bg-background tabular-nums"
           />
           <div className="text-[10px] text-muted-foreground">Deducted per failed dial attempt</div>
         </div>
 
-        <div className="p-2.5 rounded-lg border border-border/70 bg-muted/20 space-y-1.5">
+        <div className="p-2.5 rounded-lg border border-border bg-muted/20 shadow-none space-y-1.5">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold text-foreground flex items-center gap-1">
               <Flame className="w-3 h-3 text-amber-500" />
               High-Intent Cutoff
             </span>
-            <span className="font-mono text-xs font-bold text-amber-600">&ge; {config.high_intent_threshold}</span>
+            <span className="font-mono text-xs font-bold text-amber-600 tabular-nums">&ge; {config.high_intent_threshold}</span>
           </div>
           <Input
             type="number"
@@ -613,7 +613,7 @@ export function ScoringEnginePanel({
                 high_intent_threshold: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
               }))
             }
-            className="h-7 text-xs font-mono font-bold bg-background"
+            className="h-7 text-xs font-mono font-bold rounded-md border-border bg-background tabular-nums"
           />
           <label className="flex items-center gap-1.5 pt-0.5 cursor-pointer select-none">
             <input
@@ -630,7 +630,7 @@ export function ScoringEnginePanel({
       </div>
 
       {/* Baseline Schema Field Picker */}
-      <div className="p-2.5 rounded-lg border border-border/80 bg-card space-y-2">
+      <div className="p-2.5 rounded-lg border border-border bg-card shadow-none space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold text-foreground">
@@ -743,7 +743,7 @@ export function ScoringEnginePanel({
       </div>
 
       {/* Custom Point Rules Builder */}
-      <div className="p-2.5 rounded-lg border border-border/80 bg-card space-y-2">
+      <div className="p-2.5 rounded-lg border border-border bg-card shadow-none space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div>
             <span className="text-[11px] font-bold text-foreground">
@@ -810,7 +810,7 @@ export function ScoringEnginePanel({
                       onChange={(e) =>
                         handleUpdateRule(rule.id, { source: e.target.value as ScoringRuleSource })
                       }
-                      className="w-full h-7 rounded-md border border-input bg-background px-1.5 text-[11px]"
+                      className="w-full h-7 rounded-md border border-border bg-background px-1.5 text-[11px]"
                     >
                       {RULE_SOURCE_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -841,7 +841,7 @@ export function ScoringEnginePanel({
                       onChange={(e) =>
                         handleUpdateRule(rule.id, { operator: e.target.value as ScoringRuleOperator })
                       }
-                      className="w-full h-7 rounded-md border border-input bg-background px-1.5 text-[11px]"
+                      className="w-full h-7 rounded-md border border-border bg-background px-1.5 text-[11px]"
                     >
                       {RULE_OPERATOR_OPTIONS.map((opt) => (
                         <option key={opt.value} value={opt.value}>
@@ -888,7 +888,7 @@ export function ScoringEnginePanel({
       </div>
 
       {/* Live Lead Score Preview */}
-      <div className="p-2.5 rounded-lg border border-border/80 bg-muted/15 space-y-2">
+      <div className="p-2.5 rounded-lg border border-border bg-muted/15 shadow-none space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
             <Eye className="w-3.5 h-3.5 text-primary" />
@@ -1024,7 +1024,7 @@ export function ScoringEnginePanel({
             size="sm"
             disabled={saving || recalculating || resetting}
             onClick={() => handleSave(true)}
-            className="h-8 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-xs cursor-pointer"
+            className="h-8 text-xs font-semibold gap-1.5 rounded-md bg-primary text-primary-foreground shadow-none cursor-pointer"
           >
             <Sparkles className={`w-3.5 h-3.5 ${recalculating ? "animate-spin" : ""}`} />
             <span>{recalculating ? "Re-ranking..." : "Save & Re-rank Leads"}</span>

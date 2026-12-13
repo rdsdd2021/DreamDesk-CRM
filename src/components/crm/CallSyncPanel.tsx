@@ -361,17 +361,17 @@ export function CallSyncPanel({
     unmatched.length + unloggedCalls.length + combinedUnverified.length + missedInbound.length;
 
   return (
-    <div className="bg-card border border-border/80 rounded-xl shadow-2xs overflow-hidden">
+    <div className="bg-card border border-border rounded-lg shadow-none overflow-hidden">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
+        className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="h-7 w-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center">
+          <div className="h-7 w-7 rounded-md bg-muted border border-border text-muted-foreground flex items-center justify-center">
             <PhoneCall className="w-3.5 h-3.5" />
           </div>
-          <span className="text-xs sm:text-sm font-bold text-foreground">
+          <span className="text-xs sm:text-sm font-semibold text-foreground">
             Linkmy CallSync (Phone Call Logs &amp; Recordings)
           </span>
           {isEnabled && (
@@ -404,7 +404,7 @@ export function CallSyncPanel({
 
           {/* Admin Configuration & Caller Mapping */}
           {canManageTeam && (
-            <div className="rounded-xl border border-border/70 bg-muted/20 p-3.5 space-y-3">
+            <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="font-semibold text-foreground">
                   Linkmy API Configuration {hasKey ? "(Key Saved)" : ""}
@@ -421,7 +421,7 @@ export function CallSyncPanel({
                     variant="outline"
                     disabled={syncing}
                     onClick={() => handleSyncNow()}
-                    className="h-7 text-[11px] gap-1"
+                    className="h-7 rounded-md border-border text-[11px] gap-1"
                   >
                     <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
                     <span>{syncing ? "Syncing..." : "Sync Calls Now"}</span>
@@ -430,7 +430,7 @@ export function CallSyncPanel({
               </div>
 
               {/* Historical Backfill Bar */}
-              <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-border/50">
+              <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-border">
                 <span className="text-[11px] font-medium text-muted-foreground">Backfill History:</span>
                 {[7, 30, 90].map((days) => (
                   <Button
@@ -446,7 +446,7 @@ export function CallSyncPanel({
                       setBackfillTo(to);
                       handleSyncNow(from, to);
                     }}
-                    className="h-7 text-[11px] px-2"
+                    className="h-7 rounded-md border-border text-[11px] px-2"
                   >
                     Last {days}d
                   </Button>
@@ -456,14 +456,14 @@ export function CallSyncPanel({
                     type="date"
                     value={backfillFrom}
                     onChange={(e) => setBackfillFrom(e.target.value)}
-                    className="h-7 text-[11px] w-32"
+                    className="h-7 rounded-md border-border text-[11px] w-32"
                   />
                   <span className="text-[11px] text-muted-foreground">→</span>
                   <Input
                     type="date"
                     value={backfillTo}
                     onChange={(e) => setBackfillTo(e.target.value)}
-                    className="h-7 text-[11px] w-32"
+                    className="h-7 rounded-md border-border text-[11px] w-32"
                   />
                   <Button
                     type="button"
@@ -471,7 +471,7 @@ export function CallSyncPanel({
                     variant="secondary"
                     disabled={syncing}
                     onClick={() => handleSyncNow(backfillFrom, backfillTo)}
-                    className="h-7 text-[11px]"
+                    className="h-7 rounded-md text-[11px]"
                   >
                     Sync Range
                   </Button>
@@ -489,7 +489,7 @@ export function CallSyncPanel({
                       value={companyKey}
                       onChange={(e) => setCompanyKey(e.target.value)}
                       placeholder={hasKey ? "Leave blank to keep existing key" : "Paste X-Company-Key from Linkmy Dashboard"}
-                      className="h-8 text-xs font-mono"
+                      className="h-8 rounded-md border-border text-xs font-mono"
                     />
                   </div>
                   <div className="flex items-center justify-between gap-2">
@@ -506,7 +506,7 @@ export function CallSyncPanel({
                       size="sm"
                       disabled={savingKey}
                       onClick={handleSaveAndTest}
-                      className="h-8 text-xs gap-1"
+                      className="h-8 rounded-md text-xs gap-1"
                     >
                       {savingKey ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
                       <span>Save &amp; Test</span>
@@ -540,7 +540,7 @@ export function CallSyncPanel({
                               prev.map((x) => (x.caller_id === c.caller_id ? { ...x, user_id: e.target.value || null } : x))
                             )
                           }
-                          className="h-7 rounded border border-input bg-background px-2 text-[11px] max-w-[150px]"
+                          className="h-7 rounded-md border border-border bg-background px-2 text-[11px] max-w-[150px]"
                         >
                           <option value="">Unmapped</option>
                           {users.map((u) => (
@@ -599,7 +599,7 @@ export function CallSyncPanel({
                     const busyDismiss = resolvingKey === `unlogged_dismiss_${c.id}`;
                     const busyAny = busyRnr || busyDismiss;
                     return (
-                      <div key={c.id} className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div key={c.id} className="rounded-lg border border-border bg-muted/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-foreground">{c.lead_code} · {c.lead_name || "Unnamed"}</span>
@@ -682,7 +682,7 @@ export function CallSyncPanel({
                     const isPickerOpen = relinkDispId === d.id;
 
                     return (
-                      <div key={d.id} className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 space-y-2">
+                      <div key={d.id} className="rounded-lg border border-border bg-muted/20 px-3 py-2 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -838,7 +838,7 @@ export function CallSyncPanel({
                     const busyDismiss = resolvingKey === `missed_dismiss_${c.id}`;
                     const busyAny = busyRnr || busyDismiss;
                     return (
-                      <div key={c.id} className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div key={c.id} className="rounded-lg border border-border bg-muted/20 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-foreground">
@@ -981,7 +981,7 @@ export function CallSyncPanel({
                           <select
                             value={linkLabel}
                             onChange={(e) => setLinkLabel(e.target.value)}
-                            className="h-7 rounded border border-input bg-background px-2 text-[11px]"
+                            className="h-7 rounded-md border border-border bg-background px-2 text-[11px]"
                           >
                             <option value="Guardian">Guardian</option>
                             <option value="Father">Father</option>

@@ -694,12 +694,12 @@ export function WhatsAppInboxWorkspace({
             </Button>
           )}
 
-          <div className="inline-flex rounded-xl border border-border bg-muted/40 p-1 gap-1">
+          <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 gap-0.5">
             <button
               type="button"
               onClick={() => setActiveTab("inbox")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                activeTab === "inbox" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+              className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                activeTab === "inbox" ? "bg-card text-foreground shadow-none border border-border font-semibold" : "border border-transparent text-muted-foreground hover:text-foreground"
               }`}
             >
               <Inbox className="w-3.5 h-3.5" />
@@ -709,8 +709,8 @@ export function WhatsAppInboxWorkspace({
               <button
                 type="button"
                 onClick={() => setActiveTab("templates")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  activeTab === "templates" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  activeTab === "templates" ? "bg-card text-foreground shadow-none border border-border font-semibold" : "border border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
@@ -721,8 +721,8 @@ export function WhatsAppInboxWorkspace({
               <button
                 type="button"
                 onClick={() => setActiveTab("setup")}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  activeTab === "setup" ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground"
+                className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  activeTab === "setup" ? "bg-card text-foreground shadow-none border border-border font-semibold" : "border border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
                 <Settings2 className="w-3.5 h-3.5" />
@@ -1195,7 +1195,7 @@ export function WhatsAppInboxWorkspace({
 
                   {/* Selected Template Variable Auto-fill Card */}
                   {selectedTemplate && (
-                    <div className="p-2.5 rounded-xl bg-muted/40 border border-border/80 space-y-2 text-xs max-h-[240px] overflow-y-auto">
+                    <div className="p-2.5 rounded-lg bg-muted/40 border border-border shadow-none space-y-2 text-xs max-h-[240px] overflow-y-auto">
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-foreground">
                           Sending Template: <code className="font-mono">{selectedTemplate.name}</code>
@@ -1414,7 +1414,7 @@ export function WhatsAppInboxWorkspace({
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <form
           onSubmit={handleSaveSettings}
-          className="bg-card border border-border/80 rounded-2xl p-4 space-y-3.5 shadow-2xs"
+          className="bg-card border border-border rounded-lg p-4 space-y-3.5 shadow-none"
         >
           <div className="flex items-center justify-between gap-2 flex-wrap border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
@@ -1475,7 +1475,7 @@ export function WhatsAppInboxWorkspace({
                   key={p.id}
                   type="button"
                   onClick={() => setSettings({ ...settings, provider: p.id as any })}
-                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                  className={`text-left p-3 rounded-lg border transition-all cursor-pointer shadow-none ${
                     selected
                       ? "border-foreground bg-muted/60 ring-1 ring-foreground/20"
                       : "border-border bg-background hover:bg-muted/40"
@@ -1499,7 +1499,7 @@ export function WhatsAppInboxWorkspace({
             />
           ) : (
             <div className="space-y-3 text-xs">
-              <div className="rounded-xl border border-border/80 bg-muted/40 p-3 space-y-1">
+              <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-1 shadow-none">
                 <div className="font-semibold text-foreground">
                   How to connect Evolution API (Self-Hosted QR — No 24h / Template Limits)
                 </div>
@@ -1608,21 +1608,21 @@ export function WhatsAppInboxWorkspace({
               </div>
 
               {evoQrBase64 && (
-                <div className="p-4 rounded-xl border border-border/80 bg-muted/40 flex flex-col items-center gap-2">
+                <div className="p-4 rounded-lg border border-border bg-muted/40 flex flex-col items-center gap-2 shadow-none">
                   <div className="text-xs font-semibold text-foreground">
                     Scan with WhatsApp → Settings → Linked Devices
                   </div>
                   <img
                     src={evoQrBase64.startsWith("data:") ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
                     alt="WhatsApp QR Code"
-                    className="w-52 h-52 rounded-xl bg-card p-2 border border-border"
+                    className="w-52 h-52 rounded-lg bg-card p-2 border border-border"
                   />
                 </div>
               )}
             </div>
           )}
 
-          <div className="p-3 rounded-xl bg-muted/30 border border-border/60 space-y-1.5 text-xs">
+          <div className="p-3 rounded-lg bg-muted/30 border border-border space-y-1.5 text-xs shadow-none">
             <div className="font-semibold text-foreground">
               Webhook Endpoint URL{" "}
               {settings.provider === "evolution"
@@ -1662,7 +1662,7 @@ export function WhatsAppInboxWorkspace({
         {/* Gemini AI Copilot & College Knowledge Base */}
         <form
           onSubmit={handleSaveAiSettings}
-          className="bg-card border border-border/80 rounded-2xl p-5 space-y-4 shadow-2xs"
+          className="bg-card border border-border rounded-lg p-4 space-y-3.5 shadow-none"
         >
           <div className="flex items-center justify-between border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">

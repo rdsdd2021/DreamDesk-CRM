@@ -177,15 +177,15 @@ export function CampaignsWorkspace({
   return (
     <div className="space-y-3">
       {/* Compact Workspace Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-muted border border-border/80 text-muted-foreground flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-md bg-muted border border-border text-muted-foreground flex items-center justify-center shrink-0">
             <Target className="w-4 h-4" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-foreground tracking-tight flex items-center gap-2">
+            <h2 className="text-[15px] font-semibold text-foreground tracking-tight flex items-center gap-2">
               <span>Campaigns &amp; Sources Management</span>
-              <Badge variant="outline" className="text-[10px] font-mono bg-muted/60 text-foreground border-border/80">
+              <Badge variant="outline" className="text-[10px] font-mono tabular-nums bg-muted/60 text-foreground border-border">
                 {campaigns.length} Sources
               </Badge>
             </h2>
@@ -201,7 +201,7 @@ export function CampaignsWorkspace({
             size="sm"
             onClick={loadData}
             disabled={loading}
-            className="h-8 text-xs gap-1.5"
+            className="h-8 rounded-md border-border text-xs gap-1.5"
             title="Refresh campaign stats"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -211,7 +211,7 @@ export function CampaignsWorkspace({
           <Button
             size="sm"
             onClick={handleOpenCreate}
-            className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground"
+            className="h-8 rounded-md text-xs font-semibold gap-1.5 shadow-none bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Create Campaign</span>
@@ -220,7 +220,7 @@ export function CampaignsWorkspace({
       </div>
 
       {/* Unified Compact KPI Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 bg-card border border-border/80 rounded-xl divide-y md:divide-y-0 md:divide-x divide-border/70 shadow-2xs overflow-hidden">
+      <div className="grid grid-cols-2 md:grid-cols-4 bg-card border border-border rounded-lg divide-y md:divide-y-0 md:divide-x divide-border shadow-none overflow-hidden">
         <div className="py-2 px-3 flex items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Active Campaigns</div>
@@ -268,7 +268,7 @@ export function CampaignsWorkspace({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card p-2.5 rounded-xl border border-border/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card p-2 rounded-lg border border-border shadow-none">
         <div className="flex items-center gap-2 flex-1">
           <div className="relative flex-1 max-w-sm">
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -276,13 +276,13 @@ export function CampaignsWorkspace({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search campaigns, audience, or channel..."
-              className="h-8 pl-8 text-xs bg-muted/30"
+              className="h-8 pl-8 text-xs rounded-md border-border bg-muted/30"
             />
           </div>
 
           {channels.length > 0 && (
             <Select value={selectedChannel} onValueChange={(val: any) => setSelectedChannel(val || "all")}>
-              <SelectTrigger className="h-8 text-xs w-[170px]">
+              <SelectTrigger className="h-8 rounded-md border-border text-xs w-[170px]">
                 <SelectValue placeholder="All Channels" />
               </SelectTrigger>
               <SelectContent>
@@ -298,16 +298,16 @@ export function CampaignsWorkspace({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/50">
+          <div className="flex items-center bg-muted/40 p-0.5 rounded-md border border-border">
             {(["all", "active", "paused", "completed"] as const).map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setStatusFilter(st)}
-                className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize transition-all cursor-pointer ${
+                className={`h-7 px-2.5 text-xs rounded-md font-medium capitalize transition-all cursor-pointer ${
                   statusFilter === st
-                    ? "bg-card text-foreground font-semibold shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-card text-foreground font-semibold border border-border"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
                 }`}
               >
                 {st}
@@ -315,15 +315,15 @@ export function CampaignsWorkspace({
             ))}
           </div>
 
-          <div className="flex items-center bg-muted/60 p-0.5 rounded-lg border border-border/50">
+          <div className="flex items-center bg-muted/40 p-0.5 rounded-md border border-border">
             <button
               type="button"
               onClick={() => setViewMode("cards")}
               aria-label="Card view"
-              className={`p-1.5 rounded-md transition-all cursor-pointer ${
+              className={`h-7 w-7 flex items-center justify-center rounded-md transition-all cursor-pointer ${
                 viewMode === "cards"
-                  ? "bg-card text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-card text-foreground border border-border"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -332,10 +332,10 @@ export function CampaignsWorkspace({
               type="button"
               onClick={() => setViewMode("table")}
               aria-label="Table view"
-              className={`p-1.5 rounded-md transition-all cursor-pointer ${
+              className={`h-7 w-7 flex items-center justify-center rounded-md transition-all cursor-pointer ${
                 viewMode === "table"
-                  ? "bg-card text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-card text-foreground border border-border"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -346,51 +346,51 @@ export function CampaignsWorkspace({
 
       {/* Campaigns Grid or Table */}
       {filteredCampaigns.length === 0 ? (
-        <div className="p-6 text-center border border-dashed rounded-xl bg-muted/10 space-y-2">
+        <div className="p-6 text-center border border-dashed border-border rounded-lg bg-card space-y-2">
           <Target className="w-7 h-7 text-muted-foreground mx-auto opacity-50" />
           <h3 className="text-sm font-semibold text-foreground">No campaigns match your search</h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
             Try adjusting your search query, clearing filters, or create a brand new campaign.
           </p>
-          <Button size="sm" onClick={handleOpenCreate} className="h-8 text-xs font-semibold gap-1.5">
+          <Button size="sm" onClick={handleOpenCreate} className="h-8 rounded-md text-xs font-semibold gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             <span>Create Campaign</span>
           </Button>
         </div>
       ) : viewMode === "table" ? (
-        <div className="bg-card border border-border/80 rounded-2xl overflow-hidden shadow-2xs">
+        <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="border-b border-border/70 bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="py-3 px-4">Campaign</th>
-                  <th className="py-3 px-3">Channel</th>
-                  <th className="py-3 px-3">Status</th>
-                  <th className="py-3 px-3 text-right">Leads</th>
-                  <th className="py-3 px-3 text-right">Converted</th>
-                  <th className="py-3 px-3 w-36">Conv. Rate</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                  <th className="py-1.5 px-3 border-r border-border">Campaign</th>
+                  <th className="py-1.5 px-3 border-r border-border">Channel</th>
+                  <th className="py-1.5 px-3 border-r border-border">Status</th>
+                  <th className="py-1.5 px-3 border-r border-border text-right">Leads</th>
+                  <th className="py-1.5 px-3 border-r border-border text-right">Converted</th>
+                  <th className="py-1.5 px-3 border-r border-border w-36">Conv. Rate</th>
+                  <th className="py-1.5 px-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60">
+              <tbody className="divide-y divide-border">
                 {filteredCampaigns.map((camp) => {
                   const total = camp.total_leads || 0;
                   const converted = camp.converted_leads || 0;
                   const convNum = total > 0 ? (converted / total) * 100 : 0;
                   return (
                     <tr key={camp.id} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-3 px-4">
-                        <div className="font-semibold text-foreground">{camp.name}</div>
+                      <td className="py-1.5 px-3 border-r border-border">
+                        <div className="font-medium text-foreground">{camp.name}</div>
                         {camp.target_audience && (
                           <div className="text-[11px] text-muted-foreground truncate max-w-xs">{camp.target_audience}</div>
                         )}
                       </td>
-                      <td className="py-3 px-3">
-                        <Badge variant="outline" className="text-[10px] bg-muted/40">
+                      <td className="py-1.5 px-3 border-r border-border">
+                        <Badge variant="outline" className="text-[11px] rounded-md border-border bg-muted/40">
                           {camp.channel}
                         </Badge>
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-1.5 px-3 border-r border-border">
                         <button
                           type="button"
                           onClick={() => handleToggleStatus(camp)}
@@ -408,19 +408,19 @@ export function CampaignsWorkspace({
                                 ? "warning"
                                 : "neutral"
                             }
-                            className="text-[10px] capitalize"
+                            className="text-[11px] capitalize"
                           >
                             {togglingId === camp.id ? "..." : camp.status}
                           </StatusDotBadge>
                         </button>
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
+                      <td className="py-1.5 px-3 border-r border-border text-right font-mono font-medium tabular-nums text-foreground">
                         {total.toLocaleString()}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold text-foreground tabular-nums">
+                      <td className="py-1.5 px-3 border-r border-border text-right font-mono font-medium text-foreground tabular-nums">
                         {converted.toLocaleString()}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-1.5 px-3 border-r border-border">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
                             <div
@@ -428,18 +428,18 @@ export function CampaignsWorkspace({
                               style={{ width: `${Math.min(100, convNum)}%` }}
                             />
                           </div>
-                          <span className="font-mono text-[11px] font-semibold tabular-nums w-10 text-right">
+                          <span className="font-mono text-[11px] font-medium tabular-nums w-10 text-right">
                             {convNum.toFixed(1)}%
                           </span>
                         </div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-1.5 px-3">
                         <div className="flex items-center justify-end gap-1">
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => onFilterByCampaign(camp.id, camp.name)}
-                            className="h-7 px-2 text-[11px] gap-1"
+                            className="h-7 rounded-md border-border px-2 text-[11px] gap-1"
                           >
                             <Filter className="w-3 h-3" />
                             <span>Leads</span>
@@ -449,7 +449,7 @@ export function CampaignsWorkspace({
                             variant="ghost"
                             onClick={() => handleOpenEdit(camp)}
                             aria-label={`Edit ${camp.name}`}
-                            className="h-7 w-7 p-0"
+                            className="h-7 w-7 rounded-md p-0"
                           >
                             <Settings2 className="w-3.5 h-3.5" />
                           </Button>
@@ -458,7 +458,7 @@ export function CampaignsWorkspace({
                             variant="ghost"
                             onClick={() => handleDeleteCampaign(camp.id, camp.name)}
                             aria-label={`Delete ${camp.name}`}
-                            className="h-7 w-7 p-0 text-muted-foreground hover:text-rose-600"
+                            className="h-7 w-7 rounded-md p-0 text-muted-foreground hover:text-rose-600"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>
@@ -472,7 +472,7 @@ export function CampaignsWorkspace({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filteredCampaigns.map((camp) => {
             const total = camp.total_leads || 0;
             const converted = camp.converted_leads || 0;
@@ -484,7 +484,7 @@ export function CampaignsWorkspace({
             return (
               <Card
                 key={camp.id}
-                className="hover:border-primary/50 transition-all shadow-xs flex flex-col justify-between border-border/80 py-0 gap-0"
+                className="rounded-lg border border-border bg-card shadow-none hover:border-foreground/25 transition-colors flex flex-col justify-between py-0 gap-0"
               >
                 <CardHeader className="p-4 pb-2">
                   <div className="flex items-center justify-between">
@@ -539,7 +539,7 @@ export function CampaignsWorkspace({
 
                 <CardContent className="p-4 pt-2 space-y-3">
                   {/* Lead Generation & Conversion Metrics */}
-                  <div className="grid grid-cols-2 gap-3 p-3 bg-muted/30 rounded-xl text-xs border border-border/40">
+                  <div className="grid grid-cols-2 gap-3 p-3 bg-muted/30 rounded-lg text-xs border border-border">
                     <div>
                       <div className="text-[10px] uppercase font-semibold text-muted-foreground">
                         Captured Leads

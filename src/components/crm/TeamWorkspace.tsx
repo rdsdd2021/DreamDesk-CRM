@@ -274,13 +274,13 @@ export function TeamWorkspace({
   return (
     <div className="space-y-3 max-w-7xl mx-auto pb-6">
       {/* Compact Header */}
-      <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2.5">
+      <div className="bg-card border border-border rounded-lg p-3 shadow-none flex flex-col md:flex-row md:items-center justify-between gap-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-md bg-muted border border-border text-muted-foreground flex items-center justify-center shrink-0">
             <Users className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+            <h1 className="text-[15px] font-semibold tracking-tight text-foreground truncate">
               Counselor Directory &amp; Workloads
             </h1>
             <p className="text-[11px] text-muted-foreground truncate">
@@ -296,7 +296,7 @@ export function TeamWorkspace({
               variant="outline"
               onClick={onAutoDistribute}
               disabled={isAutoDistributing}
-              className="h-7 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 shadow-2xs cursor-pointer"
+              className="h-7 rounded-md text-xs font-medium gap-1.5 border-border text-primary hover:bg-primary/10 shadow-none cursor-pointer"
             >
               <Zap className="w-3.5 h-3.5 fill-current" />
               <span>{isAutoDistributing ? "Distributing..." : "Auto-Distribute Leads"}</span>
@@ -310,7 +310,7 @@ export function TeamWorkspace({
                 setActiveTab("directory");
                 setShowAddForm((prev) => !prev);
               }}
-              className="h-7 text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-2xs cursor-pointer"
+              className="h-7 rounded-md text-xs font-semibold gap-1.5 bg-primary text-primary-foreground shadow-none cursor-pointer"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>{showAddForm && activeTab === "directory" ? "Close Form" : "Add Counselor"}</span>
@@ -320,7 +320,7 @@ export function TeamWorkspace({
       </div>
 
       {/* Compact Unified KPI Strip */}
-      <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden">
+      <div className="bg-card border border-border rounded-lg shadow-none grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
         <div className="py-2 px-3">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between gap-2">
             <span>Active Counselors</span>
@@ -366,14 +366,14 @@ export function TeamWorkspace({
       </div>
 
       {/* Workspace Tabs */}
-      <div className="inline-flex items-center p-1 rounded-xl bg-muted/60 border border-border/70">
+      <div className="inline-flex items-center p-0.5 rounded-md bg-muted/40 border border-border">
         <button
           type="button"
           onClick={() => setActiveTab("directory")}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+          className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all cursor-pointer inline-flex items-center gap-1.5 ${
             activeTab === "directory"
-              ? "bg-background text-foreground shadow-xs border border-border/60"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-background text-foreground border border-border"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <Users className="w-3.5 h-3.5" />
@@ -382,10 +382,10 @@ export function TeamWorkspace({
         <button
           type="button"
           onClick={() => setActiveTab("floor")}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+          className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all cursor-pointer inline-flex items-center gap-1.5 ${
             activeTab === "floor"
-              ? "bg-background text-foreground shadow-xs border border-border/60"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-background text-foreground border border-border"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <Radio className="w-3.5 h-3.5" />
@@ -394,10 +394,10 @@ export function TeamWorkspace({
         <button
           type="button"
           onClick={() => setActiveTab("sync")}
-          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+          className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all cursor-pointer inline-flex items-center gap-1.5 ${
             activeTab === "sync"
-              ? "bg-background text-foreground shadow-xs border border-border/60"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-background text-foreground border border-border"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <PhoneCall className="w-3.5 h-3.5" />
@@ -437,7 +437,7 @@ export function TeamWorkspace({
       {showAddForm && (
         <form
           onSubmit={handleCreateCounselor}
-          className="bg-card border border-primary/30 rounded-2xl p-5 shadow-sm space-y-4 animate-in fade-in slide-in-from-top-3 duration-200"
+          className="bg-card border border-border rounded-lg p-4 shadow-none space-y-3.5 animate-in fade-in slide-in-from-top-3 duration-200"
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
@@ -559,17 +559,17 @@ export function TeamWorkspace({
       {/* Directory Controls Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="relative flex-1 max-w-sm">
-          <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search counselors by name, email, or role..."
-            className="h-9 pl-9 text-xs bg-card"
+            className="h-8 pl-8 text-xs rounded-md border-border bg-card"
           />
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-xl bg-muted/60 border border-border/70">
+          <div className="inline-flex items-center p-0.5 rounded-md bg-muted/40 border border-border">
             {(
               [
                 { id: "all", label: `All (${users.length})` },
@@ -581,10 +581,10 @@ export function TeamWorkspace({
                 key={tab.id}
                 type="button"
                 onClick={() => setStatusFilter(tab.id)}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+                className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all cursor-pointer tabular-nums ${
                   statusFilter === tab.id
-                    ? "bg-background text-foreground shadow-xs border border-border/60"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-background text-foreground border border-border"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
                 }`}
               >
                 {tab.label}
@@ -592,15 +592,15 @@ export function TeamWorkspace({
             ))}
           </div>
 
-          <div className="inline-flex items-center p-1 rounded-xl bg-muted/60 border border-border/70">
+          <div className="inline-flex items-center p-0.5 rounded-md bg-muted/40 border border-border">
             <button
               type="button"
               onClick={() => setViewMode("table")}
               aria-label="Table view"
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                 viewMode === "table"
-                  ? "bg-background text-foreground shadow-xs border border-border/60"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-background text-foreground border border-border"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
               <List className="w-3.5 h-3.5" />
@@ -610,10 +610,10 @@ export function TeamWorkspace({
               type="button"
               onClick={() => setViewMode("cards")}
               aria-label="Cards view"
-              className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`h-7 px-2.5 text-xs font-medium rounded-md transition-all cursor-pointer inline-flex items-center gap-1.5 ${
                 viewMode === "cards"
-                  ? "bg-background text-foreground shadow-xs border border-border/60"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-background text-foreground border border-border"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -625,25 +625,25 @@ export function TeamWorkspace({
 
       {/* Counselor Roster */}
       {filteredUsers.length === 0 ? (
-        <div className="bg-card border border-dashed border-border/80 rounded-xl p-6 text-center space-y-1">
+        <div className="bg-card border border-dashed border-border rounded-lg p-6 text-center space-y-1">
           <Users className="w-7 h-7 text-muted-foreground/50 mx-auto" />
           <div className="text-sm font-semibold text-foreground">No counselors match your filter</div>
           <p className="text-xs text-muted-foreground">Try clearing the search query or switching status filter.</p>
         </div>
       ) : viewMode === "table" ? (
-        <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="bg-card border border-border rounded-lg shadow-none overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-left border-collapse text-[13px]">
               <thead>
-                <tr className="border-b border-border/70 bg-muted/30 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                  <th className="py-3 px-4">Counselor</th>
-                  <th className="py-3 px-4">Role & Reporting</th>
-                  <th className="py-3 px-4 min-w-[200px]">Lead Capacity</th>
-                  <th className="py-3 px-4">Last Activity</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
+                  <th className="py-1.5 px-3 border-r border-border">Counselor</th>
+                  <th className="py-1.5 px-3 border-r border-border">Role & Reporting</th>
+                  <th className="py-1.5 px-3 border-r border-border min-w-[200px]">Lead Capacity</th>
+                  <th className="py-1.5 px-3 border-r border-border">Last Activity</th>
+                  <th className="py-1.5 px-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60 text-xs">
+              <tbody className="divide-y divide-border">
                 {filteredUsers.map((user) => {
                   const leadCount = user.assigned_count || 0;
                   const maxCapacity = user.max_leads_cap || 500;
@@ -664,21 +664,21 @@ export function TeamWorkspace({
                   return (
                     <tr
                       key={user.id}
-                      className={`transition-colors hover:bg-muted/25 ${
+                      className={`transition-colors hover:bg-muted/20 ${
                         isDeactivated ? "opacity-70 bg-destructive/5" : ""
                       }`}
                     >
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3 min-w-0">
+                      <td className="py-1.5 px-3 border-r border-border">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           <div
-                            className="w-9 h-9 rounded-lg flex items-center justify-center font-bold text-white text-sm shadow-2xs shrink-0"
+                            className="w-8 h-8 rounded-md flex items-center justify-center font-semibold text-white text-xs shrink-0"
                             style={{ backgroundColor: isDeactivated ? "#64748b" : user.avatar_color || "#3b82f6" }}
                           >
                             {user.name.charAt(0)}
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-foreground truncate">{user.name}</span>
+                              <span className="font-medium text-foreground truncate">{user.name}</span>
                               {isCurrentUser && (
                                 <Badge variant="outline" className="text-[9px] px-1.5 py-0 border-primary/30 text-primary bg-primary/5">
                                   You
@@ -698,11 +698,11 @@ export function TeamWorkspace({
                         </div>
                       </td>
 
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
+                      <td className="py-1.5 px-3 border-r border-border">
+                        <div className="space-y-0.5">
                           <Badge
                             variant="outline"
-                            className="text-[10px] font-semibold capitalize border-border/80 bg-muted/40"
+                            className="text-[11px] font-medium capitalize rounded-md border-border bg-muted/40"
                           >
                             {user.role === "admin" && <ShieldCheck className="w-3 h-3 mr-1 text-primary" />}
                             {user.role.replace("_", " ")}
@@ -715,10 +715,10 @@ export function TeamWorkspace({
                         </div>
                       </td>
 
-                      <td className="py-3 px-4">
-                        <div className="space-y-1.5 max-w-[220px]">
+                      <td className="py-1.5 px-3 border-r border-border">
+                        <div className="space-y-1 max-w-[220px]">
                           <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-mono tabular-nums font-semibold text-foreground">
+                            <span className="font-mono tabular-nums font-medium text-foreground">
                               {leadCount.toLocaleString()} / {maxCapacity.toLocaleString()}
                             </span>
                             <span className="font-mono tabular-nums text-muted-foreground">{percentage}%</span>
@@ -732,9 +732,9 @@ export function TeamWorkspace({
                         </div>
                       </td>
 
-                      <td className="py-3 px-4">
+                      <td className="py-1.5 px-3 border-r border-border">
                         <div className="space-y-0.5 text-[11px] text-muted-foreground">
-                          <div className="flex items-center gap-1">
+                          <div className="flex items-center gap-1 tabular-nums">
                             <Clock className="w-3 h-3 shrink-0" />
                             <span>
                               {user.last_login_at
@@ -756,19 +756,19 @@ export function TeamWorkspace({
                         </div>
                       </td>
 
-                      <td className="py-3 px-4">
+                      <td className="py-1.5 px-3">
                         <div className="flex items-center justify-end gap-1.5 flex-wrap">
                           <Button
                             size="sm"
                             variant="outline"
                             onClick={() => onFilterByCounselor(user.id, user.name)}
-                            className="h-7 px-2.5 text-[11px] gap-1 cursor-pointer"
+                            className="h-7 rounded-md border-border px-2.5 text-[11px] gap-1 cursor-pointer"
                           >
                             <span>Leads</span>
                             <ArrowRight className="w-3 h-3" />
                           </Button>
                           {canManageTeam && !isPrimaryAdmin && (
-                            <div className="inline-flex items-center rounded-lg border border-border/80 divide-x divide-border/80 bg-background overflow-hidden">
+                            <div className="inline-flex items-center rounded-md border border-border divide-x divide-border bg-background overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() => setTargetUserToManage(user)}
@@ -838,10 +838,10 @@ export function TeamWorkspace({
           return (
             <div
               key={user.id}
-              className={`bg-card border rounded-xl p-3.5 shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between gap-3 group overflow-hidden min-w-0 ${
+              className={`bg-card border rounded-lg p-3 shadow-none transition-colors flex flex-col justify-between gap-2.5 group overflow-hidden min-w-0 ${
                 isDeactivated
                   ? "border-destructive/30 bg-destructive/5 opacity-90"
-                  : "border-border/80"
+                  : "border-border hover:border-foreground/25"
               }`}
             >
               <div className="space-y-2.5 min-w-0">

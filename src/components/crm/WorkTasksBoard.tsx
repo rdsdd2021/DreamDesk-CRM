@@ -265,7 +265,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
               key={chip.id}
               type="button"
               onClick={() => setTypeFilter(chip.id)}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+              className={`h-7 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                 typeFilter === chip.id
                   ? "bg-primary text-primary-foreground border-primary"
                   : "bg-card text-muted-foreground border-border hover:text-foreground"
@@ -280,7 +280,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="h-8 rounded-lg border border-border bg-card px-2.5 text-xs font-medium"
+            className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium"
           >
             <option value="all">All Status</option>
             <option value="todo">To Do</option>
@@ -292,7 +292,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
             size="sm"
             variant="outline"
             onClick={() => setIsPrintReportOpen(true)}
-            className="h-8 gap-1.5 text-xs font-semibold"
+            className="h-8 rounded-md border-border gap-1.5 text-xs font-medium"
             title="Track & Print Work Task Reports"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -305,7 +305,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                 size="sm"
                 variant="outline"
                 onClick={() => setIsPlaybookOpen(true)}
-                className="h-8 gap-1.5 text-xs font-semibold"
+                className="h-8 rounded-md border-border gap-1.5 text-xs font-medium"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>SOP Playbooks</span>
@@ -314,7 +314,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
               <Button
                 size="sm"
                 onClick={() => setIsCreateOpen(true)}
-                className="h-8 gap-1.5 text-xs font-semibold"
+                className="h-8 rounded-md gap-1.5 text-xs font-semibold"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>New Task</span>
@@ -331,9 +331,9 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           <span>Loading work tasks...</span>
         </div>
       ) : tasks.length === 0 ? (
-        <div className="border border-dashed border-border rounded-2xl p-10 text-center space-y-2 bg-card/40">
+        <div className="border border-dashed border-border rounded-lg p-10 text-center space-y-2 bg-card shadow-none">
           <Sparkles className="w-7 h-7 text-primary mx-auto opacity-70" />
-          <div className="text-sm font-bold">No operational tasks yet</div>
+          <div className="text-sm font-semibold">No operational tasks yet</div>
           <p className="text-xs text-muted-foreground max-w-md mx-auto">
             Create daily recurring checklists, timed tasks, or tasks linked to a teammate&apos;s task.
           </p>
@@ -341,7 +341,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
             size="sm"
             variant="outline"
             onClick={() => setIsPrintReportOpen(true)}
-            className="h-8 gap-1.5 text-xs font-semibold"
+            className="h-8 rounded-md border-border gap-1.5 text-xs font-medium"
             title="Track & Print Work Task Reports"
           >
             <Printer className="w-3.5 h-3.5" />
@@ -349,7 +349,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           </Button>
 
           {roleMode === "admin" && (
-            <Button size="sm" onClick={() => setIsCreateOpen(true)} className="mt-2 gap-1.5 text-xs">
+            <Button size="sm" onClick={() => setIsCreateOpen(true)} className="mt-2 h-8 rounded-md gap-1.5 text-xs">
               <Plus className="w-3.5 h-3.5" />
               <span>Create First Task</span>
             </Button>
@@ -366,7 +366,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
             return (
               <div
                 key={task.id}
-                className="border border-border/80 rounded-2xl p-3.5 sm:p-4 bg-card transition-all space-y-3"
+                className="border border-border rounded-lg p-3 bg-card shadow-none transition-colors hover:border-foreground/25 space-y-2.5"
               >
                 <div className="flex items-start gap-3">
                   {/* 1-Tap Progress / Done Checkbox Button */}
@@ -477,7 +477,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                       )}
 
                       {task.requires_proof && (
-                        <Badge variant="outline" className="text-[10px] gap-1 bg-muted/40 text-slate-600">
+                        <Badge variant="outline" className="text-[10px] gap-1 bg-muted/40 text-muted-foreground border-border">
                           <FileCheck2 className="w-3 h-3" />
                           Proof Required
                         </Badge>
@@ -522,7 +522,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                     {/* Soft Dependency Warning + 1-Tap Remind */}
                     {task.depends_on && (
                       <div
-                        className="flex items-center justify-between gap-2 flex-wrap p-2 rounded-xl border border-border/80 bg-muted/40 text-xs text-foreground"
+                        className="flex items-center justify-between gap-2 flex-wrap p-2 rounded-lg border border-border bg-muted/40 text-xs text-foreground"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           {task.is_blocked ? (
@@ -595,7 +595,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                             style={{ width: `${task.progress_pct}%` }}
                           />
                         </div>
-                        <span className="text-[11px] font-mono font-bold text-muted-foreground w-9 text-right">
+                        <span className="text-[11px] font-mono tabular-nums font-semibold text-muted-foreground w-9 text-right">
                           {task.progress_pct}%
                         </span>
                       </div>
@@ -687,7 +687,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           <form
             onSubmit={handleCreateTask}
             onClick={(e) => e.stopPropagation()}
-            className="bg-card border border-border rounded-2xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
+            className="bg-card border border-border rounded-xl max-w-lg w-full max-h-[90vh] flex flex-col shadow-lg overflow-hidden"
           >
             <div className="p-4 border-b border-border flex items-center justify-between bg-muted/30">
               <h2 className="text-sm font-bold">New Operational / Daily Task</h2>
@@ -916,7 +916,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-card border border-border/80 rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+            className="bg-card border border-border rounded-xl max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-lg"
           >
             <div className="px-6 py-4 border-b border-border/70 bg-muted/25 flex items-center justify-between print:hidden">
               <h3 className="text-sm font-bold flex items-center gap-2">
@@ -947,17 +947,17 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           <form
             onSubmit={handleProofSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="bg-card border border-border/80 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+            className="bg-card border border-border rounded-xl max-w-md w-full overflow-hidden shadow-lg"
           >
-            <div className="px-6 py-4 border-b border-border/70 bg-muted/25 flex items-center justify-between">
-              <h3 className="text-sm font-bold flex items-center gap-2">
+            <div className="px-6 py-4 border-b border-border bg-muted/25 flex items-center justify-between">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
                 <FileCheck2 className="w-4 h-4 text-muted-foreground" />
                 Completion Proof Required
               </h3>
               <button
                 type="button"
                 onClick={() => setProofTask(null)}
-                className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80"
+                className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -972,14 +972,14 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                 value={proofText}
                 onChange={(e) => setProofText(e.target.value)}
                 placeholder="e.g. Updated 18 stale leads and scheduled callbacks for tomorrow 11 AM..."
-                className="w-full p-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring resize-y"
+                className="w-full p-2.5 rounded-md border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring resize-y"
               />
             </div>
-            <div className="px-6 py-3.5 border-t border-border/70 bg-muted/20 flex justify-end gap-2.5">
-              <Button type="button" variant="outline" size="sm" className="h-9 px-4 rounded-xl" onClick={() => setProofTask(null)}>
+            <div className="px-6 py-3.5 border-t border-border bg-muted/20 flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" className="h-8 px-3 rounded-md border-border" onClick={() => setProofTask(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="h-9 px-5 rounded-xl">
+              <Button type="submit" size="sm" className="h-8 px-4 rounded-md">
                 Submit Proof & Complete
               </Button>
             </div>
@@ -999,17 +999,17 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
               handleReviewDecision(reviewTask.id, "revision_requested", reviewFeedback);
             }}
             onClick={(e) => e.stopPropagation()}
-            className="bg-card border border-border/80 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl"
+            className="bg-card border border-border rounded-xl max-w-md w-full overflow-hidden shadow-lg"
           >
-            <div className="px-6 py-4 border-b border-border/70 bg-muted/25 flex items-center justify-between">
-              <h3 className="text-sm font-bold flex items-center gap-2">
+            <div className="px-6 py-4 border-b border-border bg-muted/25 flex items-center justify-between">
+              <h3 className="text-sm font-semibold flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-muted-foreground" />
                 Request Task Revision
               </h3>
               <button
                 type="button"
                 onClick={() => setReviewTask(null)}
-                className="h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80"
+                className="h-7 w-7 rounded-md flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/80"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1024,14 +1024,14 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                 value={reviewFeedback}
                 onChange={(e) => setReviewFeedback(e.target.value)}
                 placeholder="e.g. Please include the list of lead IDs you followed up on..."
-                className="w-full p-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring resize-y"
+                className="w-full p-2.5 rounded-md border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring resize-y"
               />
             </div>
-            <div className="px-6 py-3.5 border-t border-border/70 bg-muted/20 flex justify-end gap-2.5">
-              <Button type="button" variant="outline" size="sm" className="h-9 px-4 rounded-xl" onClick={() => setReviewTask(null)}>
+            <div className="px-6 py-3.5 border-t border-border bg-muted/20 flex justify-end gap-2">
+              <Button type="button" variant="outline" size="sm" className="h-8 px-3 rounded-md border-border" onClick={() => setReviewTask(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="h-9 px-5 rounded-xl">
+              <Button type="submit" size="sm" className="h-8 px-4 rounded-md">
                 Send Back for Revision
               </Button>
             </div>

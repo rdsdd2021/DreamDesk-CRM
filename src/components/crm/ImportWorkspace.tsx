@@ -333,7 +333,7 @@ export function ImportWorkspace({
   return (
     <div className="space-y-3 max-w-6xl mx-auto pb-16">
       {/* Compact Workspace Header */}
-      <div className="bg-card border border-border/80 rounded-xl px-4 py-3 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="bg-card border border-border rounded-lg px-3.5 py-2.5 shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <div className="flex items-center gap-1.5 text-primary font-semibold text-[11px] tracking-wider uppercase">
             <Upload className="w-3.5 h-3.5" />
@@ -364,7 +364,7 @@ export function ImportWorkspace({
 
       {/* Inline Ingestion Status Banner (replaces Step 3 summary screen) */}
       {importResult && (
-        <div className="p-3 rounded-xl bg-card border border-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-in fade-in duration-150">
+        <div className="p-3 rounded-lg bg-card border border-border shadow-none flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-in fade-in duration-150">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground border border-border/80 flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-4 h-4" />
@@ -427,10 +427,10 @@ export function ImportWorkspace({
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           className={cn(
-            "border-2 border-dashed rounded-xl p-5 text-center cursor-pointer transition-all bg-card group shadow-2xs",
+            "border-2 border-dashed rounded-lg p-5 text-center cursor-pointer transition-all bg-card group shadow-none",
             isDragging
               ? "border-primary bg-primary/10 ring-2 ring-primary/20 scale-[1.005]"
-              : "border-border/80 hover:border-primary/60 hover:bg-muted/30"
+              : "border-border hover:border-primary/60 hover:bg-muted/30"
           )}
         >
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
@@ -459,7 +459,7 @@ export function ImportWorkspace({
           </div>
         </div>
       ) : (
-        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-card border border-border/80 shadow-2xs gap-2">
+        <div className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-card border border-border shadow-none gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground border border-border/80 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-4 h-4" />
@@ -493,7 +493,7 @@ export function ImportWorkspace({
       )}
 
       {/* Ingestion Settings & Controls (Always Accessible) */}
-      <div className="bg-card border border-border/80 rounded-xl p-3.5 shadow-2xs space-y-3">
+      <div className="bg-card border border-border rounded-lg p-3.5 shadow-none space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           {/* Campaign Attribution */}
           <div className="space-y-1">
@@ -504,7 +504,7 @@ export function ImportWorkspace({
             <select
               value={selectedCampaignId}
               onChange={(e) => setSelectedCampaignId(e.target.value)}
-              className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="none">Direct / Organic (No Campaign)</option>
               {campaigns.map((camp) => (
@@ -524,7 +524,7 @@ export function ImportWorkspace({
             <select
               value={defaultStatus}
               onChange={(e) => setDefaultStatus(e.target.value)}
-              className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              className="w-full h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="New">New (Uncontacted)</option>
               <option value="Contacted">Contacted</option>
@@ -542,7 +542,7 @@ export function ImportWorkspace({
               value={sourceName}
               onChange={(e) => setSourceName(e.target.value)}
               placeholder="e.g. Education Fair 2026 Batch"
-              className="h-8 text-xs"
+              className="h-8 text-xs rounded-md border-border"
             />
           </div>
 
@@ -555,7 +555,7 @@ export function ImportWorkspace({
             <select
               value={duplicateMode}
               onChange={(e) => setDuplicateMode(e.target.value as "skip" | "merge" | "allow")}
-              className="w-full h-8 px-2.5 rounded-lg border border-border/80 bg-background text-xs font-medium text-foreground cursor-pointer"
+              className="w-full h-8 px-2.5 rounded-md border border-border bg-background text-xs font-medium text-foreground cursor-pointer"
             >
               <option value="skip">Skip Duplicates (Default)</option>
               <option value="merge">Merge Missing Fields</option>
@@ -580,7 +580,7 @@ export function ImportWorkspace({
           )}
 
           {/* Interactive Mapping Grid with max-h scroll container */}
-          <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-2xs">
+          <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
             <div className="px-3.5 py-2.5 bg-muted/30 border-b flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <SlidersHorizontal className="w-3.5 h-3.5 text-primary" />
@@ -683,7 +683,7 @@ export function ImportWorkspace({
           </div>
 
           {/* Collapsible Live 5-Row Interactive Preview */}
-          <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-2xs">
+          <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
             <button
               type="button"
               onClick={() => setShowPreview((p) => !p)}
@@ -705,31 +705,31 @@ export function ImportWorkspace({
             </button>
 
             {showPreview && (
-              <div className="overflow-x-auto border-t border-border/60">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-muted/20 text-[10px] uppercase font-bold text-muted-foreground border-b">
+              <div className="overflow-x-auto border-t border-border">
+                <table className="w-full text-left text-[13px] border-collapse">
+                  <thead className="bg-muted/40 text-xs font-medium text-muted-foreground border-b border-border">
                     <tr>
-                      <th className="px-3.5 py-2 w-10">#</th>
-                      <th className="px-3.5 py-2">Name</th>
-                      <th className="px-3.5 py-2">Phone</th>
-                      <th className="px-3.5 py-2">Email</th>
-                      <th className="px-3.5 py-2">Status</th>
-                      <th className="px-3.5 py-2">Mapped Dynamic Attributes</th>
+                      <th className="px-3 py-1.5 border-r border-border w-10">#</th>
+                      <th className="px-3 py-1.5 border-r border-border">Name</th>
+                      <th className="px-3 py-1.5 border-r border-border">Phone</th>
+                      <th className="px-3 py-1.5 border-r border-border">Email</th>
+                      <th className="px-3 py-1.5 border-r border-border">Status</th>
+                      <th className="px-3 py-1.5">Mapped Dynamic Attributes</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/60">
+                  <tbody className="divide-y divide-border">
                     {previewRows.map((r) => (
                       <tr key={r.index} className="hover:bg-muted/15">
-                        <td className="px-3.5 py-2 font-mono text-[11px] text-muted-foreground">{r.index}</td>
-                        <td className="px-3.5 py-2 font-semibold text-foreground">{r.name}</td>
-                        <td className="px-3.5 py-2 font-mono text-muted-foreground">{r.phone}</td>
-                        <td className="px-3.5 py-2 text-muted-foreground truncate max-w-[150px]">{r.email}</td>
-                        <td className="px-3.5 py-2">
-                          <StatusDotBadge tone="neutral" className="text-[10px] font-medium">
+                        <td className="px-3 py-1.5 border-r border-border font-mono text-[11px] text-muted-foreground tabular-nums">{r.index}</td>
+                        <td className="px-3 py-1.5 border-r border-border font-medium text-foreground">{r.name}</td>
+                        <td className="px-3 py-1.5 border-r border-border font-mono text-muted-foreground tabular-nums">{r.phone}</td>
+                        <td className="px-3 py-1.5 border-r border-border text-muted-foreground truncate max-w-[150px]">{r.email}</td>
+                        <td className="px-3 py-1.5 border-r border-border">
+                          <StatusDotBadge tone="neutral" className="text-[11px] font-medium">
                             {r.status}
                           </StatusDotBadge>
                         </td>
-                        <td className="px-3.5 py-2">
+                        <td className="px-3 py-1.5">
                           <div className="flex flex-wrap gap-1">
                             {Object.entries(r.attributes).slice(0, 4).map(([k, v]) => (
                               <span
@@ -790,7 +790,7 @@ export function ImportWorkspace({
                   size="sm"
                   onClick={handleExecuteImport}
                   disabled={isImporting}
-                  className="h-8 px-5 text-xs font-bold gap-2 shadow-sm cursor-pointer"
+                  className="h-8 px-5 text-xs font-bold gap-2 rounded-md shadow-none cursor-pointer"
                 >
                   {isImporting ? (
                     <>

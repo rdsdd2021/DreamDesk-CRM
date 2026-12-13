@@ -197,11 +197,11 @@ export function UnifiedCommandBar({
   return (
     <div className="space-y-1.5">
       {/* Unified Command Panel Card */}
-      <div className="p-2 sm:p-2.5 rounded-xl bg-card border border-border/80 shadow-2xs space-y-1.5">
+      <div className="rounded-md bg-card border border-border shadow-none overflow-hidden">
         {/* Tier 1: Work Queues Navigation & View Mode Switcher */}
-        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-1.5 pb-1.5 border-b border-border/50">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-1.5 px-2.5 py-1.5 border-b border-border">
           {/* Left: Queue Segment Pills */}
-          <div className="flex items-center gap-1.5 overflow-x-auto min-w-0 flex-1 py-0.5 scrollbar-thin scrollbar-thumb-border/60">
+          <div className="flex items-center gap-1 overflow-x-auto min-w-0 flex-1 scrollbar-thin scrollbar-thumb-border/60">
             {queues.map((q) => {
               const Icon = q.icon;
               const isActive = activeQueue === q.id;
@@ -210,20 +210,20 @@ export function UnifiedCommandBar({
                   key={q.id}
                   type="button"
                   onClick={() => onSelectQueue(q.id)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer shrink-0 ${
+                  className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
                     isActive
-                      ? "bg-primary text-primary-foreground shadow-2xs"
-                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                      ? "bg-muted text-foreground border-border font-semibold"
+                      : "bg-transparent text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/60"
                   }`}
                   title={q.shortcut ? `Shortcut: ${q.shortcut}` : undefined}
                 >
-                  <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-primary-foreground" : "text-muted-foreground"}`} />
+                  <Icon className={`w-3.5 h-3.5 shrink-0 ${isActive ? "text-foreground" : "text-muted-foreground"}`} />
                   <span>{q.label}</span>
                   {q.count !== null && q.count !== undefined && (
                     <span
-                      className={`ml-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full font-bold ${
+                      className={`ml-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded-md leading-none tabular-nums ${
                         isActive
-                          ? "bg-card/20 text-white"
+                          ? "bg-background text-foreground border border-border"
                           : q.badgeColor || "bg-muted text-muted-foreground"
                       }`}
                     >
@@ -237,7 +237,7 @@ export function UnifiedCommandBar({
         </div>
 
         {/* Tier 2: Search, Filters & Action Tools */}
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-1.5">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-1.5 px-2.5 py-1.5">
           {/* Universal Search Input + Filters Button */}
           <div className="flex items-center gap-1.5 flex-1 min-w-0">
             <div className="relative flex-1 max-w-md min-w-[140px]">
@@ -246,7 +246,7 @@ export function UnifiedCommandBar({
                 placeholder="Search leads by name, phone, school (/)..."
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
-                className="pl-8 pr-7 h-8 text-xs rounded-lg bg-background border-border/80 focus-visible:ring-1"
+                className="pl-8 pr-7 h-7 text-xs rounded-md bg-background border-border shadow-none focus-visible:ring-1"
               />
               {search ? (
                 <button
@@ -257,7 +257,7 @@ export function UnifiedCommandBar({
                   <X className="w-3.5 h-3.5" />
                 </button>
               ) : (
-                <kbd className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono font-bold text-muted-foreground bg-muted/60 px-1.5 py-0.2 rounded border">
+                <kbd className="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-mono font-medium text-muted-foreground bg-muted px-1 py-0.5 leading-none rounded border border-border">
                   /
                 </kbd>
               )}
@@ -266,38 +266,35 @@ export function UnifiedCommandBar({
             {/* Filter Flyout Drawer Button with Active Badge */}
             <Button
               type="button"
-              variant={filterDrawerOpen || activeFiltersCount > 0 ? "secondary" : "outline"}
+              variant="outline"
               size="sm"
               onClick={onToggleFilterDrawer}
-              className={`h-8 text-xs gap-1.5 rounded-lg font-medium cursor-pointer shrink-0 ${
-                activeFiltersCount > 0
-                  ? "border-primary/40 bg-primary/10 text-primary font-semibold"
-                  : ""
+              className={`h-7 px-2.5 text-xs gap-1.5 rounded-md font-medium shadow-none cursor-pointer shrink-0 ${
+                activeFiltersCount > 0 || filterDrawerOpen
+                  ? "border-solid border-border bg-blue-50/70 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300"
+                  : "border-dashed border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60"
               }`}
               title="Toggle Filter Panel (F)"
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Filters</span>
+              <span className="hidden xs:inline">Filter</span>
               {activeFiltersCount > 0 && (
-                <Badge
-                  variant="default"
-                  className="h-4 px-1 text-[10px] min-w-4 rounded-full bg-primary text-primary-foreground font-bold"
-                >
+                <span className="inline-flex items-center justify-center h-4 px-1 text-[10px] min-w-4 rounded bg-blue-600 text-white font-semibold tabular-nums leading-none">
                   {activeFiltersCount}
-                </Badge>
+                </span>
               )}
             </Button>
 
             {onToggleReassignedOnly && (
               <Button
                 type="button"
-                variant={reassignedOnly ? "secondary" : "outline"}
+                variant="outline"
                 size="sm"
                 onClick={onToggleReassignedOnly}
-                className={`h-8 text-xs gap-1.5 rounded-lg font-medium cursor-pointer shrink-0 ${
+                className={`h-7 px-2.5 text-xs gap-1.5 rounded-md font-medium shadow-none cursor-pointer shrink-0 ${
                   reassignedOnly
-                    ? "border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold"
-                    : ""
+                    ? "border-solid border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300"
+                    : "border-dashed border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted/60"
                 }`}
                 title="Show only leads reassigned from another caller"
               >
@@ -313,29 +310,29 @@ export function UnifiedCommandBar({
             <div className="hidden sm:inline-flex">
               <DropdownMenu>
             <DropdownMenuTrigger
-              className="inline-flex items-center justify-center h-8 px-2.5 text-xs font-medium border border-border/80 bg-background hover:bg-muted rounded-lg cursor-pointer gap-1.5 shadow-2xs"
+              className="inline-flex items-center justify-center h-7 px-2.5 text-xs font-medium border border-border bg-background hover:bg-muted/60 rounded-md cursor-pointer gap-1.5 shadow-none"
             >
               <Columns className="w-3.5 h-3.5 text-muted-foreground" />
               <span className="hidden md:inline">Display</span>
               <ChevronDown className="w-3 h-3 text-muted-foreground" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56 text-xs p-1.5 rounded-xl shadow-xl">
-              <DropdownMenuLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1">
+            <DropdownMenuContent align="end" className="w-56 text-xs p-1.5 rounded-xl shadow-lg">
+              <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground px-2 py-1">
                 Row Density
               </DropdownMenuLabel>
               <DropdownMenuItem
                 onClick={onToggleDensity}
-                className="gap-2 cursor-pointer text-xs rounded-lg py-1.5 px-2"
+                className="gap-2 cursor-pointer text-xs rounded-md py-1.5 px-2"
               >
                 {density === "compact" ? (
-                  <Rows3 className="w-3.5 h-3.5 text-primary" />
+                  <Rows3 className="w-3.5 h-3.5 text-foreground" />
                 ) : (
                   <LayoutList className="w-3.5 h-3.5 text-muted-foreground" />
                 )}
                 <span>Density: <strong className="capitalize">{density}</strong></span>
               </DropdownMenuItem>
               <DropdownMenuSeparator className="my-1" />
-              <DropdownMenuLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1">
+              <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground px-2 py-1">
                 Visible Columns
               </DropdownMenuLabel>
               <div className="max-h-48 overflow-y-auto space-y-0.5">
@@ -344,7 +341,7 @@ export function UnifiedCommandBar({
                     key={col.key_name}
                     checked={visibleColumns.includes(col.key_name)}
                     onCheckedChange={() => onToggleColumnVisibility(col.key_name)}
-                    className="text-xs cursor-pointer rounded-lg py-1 px-2"
+                    className="text-xs cursor-pointer rounded-md py-1 px-2"
                   >
                     {col.display_label}
                   </DropdownMenuCheckboxItem>
@@ -358,14 +355,14 @@ export function UnifiedCommandBar({
         <div className="hidden sm:inline-flex">
         <DropdownMenu>
             <DropdownMenuTrigger
-              className="inline-flex items-center justify-center h-8 px-2.5 text-xs font-medium border border-border/80 bg-background hover:bg-muted rounded-lg cursor-pointer gap-1.5 shadow-2xs"
+              className="inline-flex items-center justify-center h-7 px-2.5 text-xs font-medium border border-border bg-background hover:bg-muted/60 rounded-md cursor-pointer gap-1.5 shadow-none"
             >
               <Bookmark className="w-3.5 h-3.5 text-muted-foreground" />
               <span className="hidden xl:inline">Views</span>
               <ChevronDown className="w-3 h-3 text-muted-foreground" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64 text-xs p-1.5 rounded-xl shadow-xl">
-              <DropdownMenuLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider px-2 py-1">
+            <DropdownMenuContent align="end" className="w-64 text-xs p-1.5 rounded-xl shadow-lg">
+              <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground px-2 py-1">
                 Saved Segments
               </DropdownMenuLabel>
               {savedViews.length === 0 ? (
@@ -377,17 +374,17 @@ export function UnifiedCommandBar({
                   {savedViews.map((sv) => (
                     <div
                       key={sv.id}
-                      className="flex items-center justify-between py-1 px-2 hover:bg-muted rounded-lg group"
+                      className="flex items-center justify-between py-1 px-2 hover:bg-muted rounded-md group"
                     >
                       <button
                         onClick={() => onApplySavedView(sv)}
-                        className="truncate flex-1 text-left font-medium text-xs hover:text-primary cursor-pointer"
+                        className="truncate flex-1 text-left font-medium text-xs hover:text-foreground cursor-pointer"
                       >
                         {sv.name}
                       </button>
                       <button
                         onClick={() => onDeleteSavedView(sv.id)}
-                        className="text-muted-foreground hover:text-rose-600 opacity-0 group-hover:opacity-100 p-0.5 cursor-pointer"
+                        className="text-muted-foreground hover:text-red-600 opacity-0 group-hover:opacity-100 p-0.5 cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
                       </button>
@@ -401,11 +398,11 @@ export function UnifiedCommandBar({
                   placeholder="View name..."
                   value={newViewName}
                   onChange={(e) => setNewViewName(e.target.value)}
-                  className="h-7 text-xs"
+                  className="h-7 text-xs rounded-md border-border shadow-none"
                 />
                 <Button
                   size="sm"
-                  className="w-full h-7 text-xs font-semibold rounded-lg bg-primary text-primary-foreground cursor-pointer"
+                  className="w-full h-7 text-xs font-medium rounded-md bg-primary text-primary-foreground cursor-pointer shadow-none"
                   disabled={!newViewName.trim()}
                   onClick={() => {
                     onSaveCurrentView(newViewName.trim());
@@ -427,7 +424,7 @@ export function UnifiedCommandBar({
               variant="outline"
               onClick={onClaimLeads}
               disabled={claimingLeads}
-              className="h-8 px-2.5 text-xs font-semibold border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 rounded-lg cursor-pointer gap-1.5 shadow-2xs shrink-0"
+              className="h-7 px-2.5 text-xs font-medium border-emerald-200 dark:border-emerald-800/60 bg-emerald-50 dark:bg-emerald-950/30 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 rounded-md cursor-pointer gap-1.5 shadow-none shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{claimingLeads ? "Claiming..." : "Claim 25 Leads"}</span>
@@ -439,18 +436,18 @@ export function UnifiedCommandBar({
 
       {/* Active Filters Pill Bar (renders only when filters or search are active) */}
       {(activeFiltersCount > 0 || search) && (
-        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted/30 border border-border/50 text-xs animate-in fade-in duration-150">
-          <span className="text-[11px] font-semibold text-muted-foreground mr-1">Active:</span>
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-muted/30 border border-border text-xs animate-in fade-in duration-150">
+          <span className="text-[11px] font-medium text-muted-foreground mr-1">Active:</span>
 
           {search && (
             <Badge
               variant="secondary"
-              className="h-5 gap-1.5 pl-2 pr-1 rounded-md text-[10px] bg-background border border-border/80 shadow-2xs font-normal"
+              className="h-5 gap-1.5 pl-2 pr-1 rounded-md text-[11px] bg-background border border-border shadow-none font-normal"
             >
               <span>Search: &ldquo;{search}&rdquo;</span>
               <button
                 onClick={() => onSearchChange("")}
-                className="hover:text-destructive p-0.5 rounded cursor-pointer"
+                className="hover:text-red-600 p-0.5 rounded cursor-pointer"
               >
                 <X className="w-3 h-3" />
               </button>
@@ -464,13 +461,13 @@ export function UnifiedCommandBar({
               <Badge
                 key={`${key}-${val}`}
                 variant="secondary"
-                className="h-5 gap-1.5 pl-2 pr-1 rounded-md text-[10px] bg-background border border-border/80 shadow-2xs font-normal"
+                className="h-5 gap-1.5 pl-2 pr-1 rounded-md text-[11px] bg-background border border-border shadow-none font-normal"
               >
                 <span className="text-muted-foreground">{label}:</span>
-                <span className="font-semibold text-foreground">{val}</span>
+                <span className="font-medium text-foreground">{val}</span>
                 <button
                   onClick={() => onFacetToggle(key, val)}
-                  className="hover:text-destructive p-0.5 rounded cursor-pointer"
+                  className="hover:text-red-600 p-0.5 rounded cursor-pointer"
                 >
                   <X className="w-3 h-3" />
                 </button>
@@ -482,7 +479,7 @@ export function UnifiedCommandBar({
             variant="ghost"
             size="sm"
             onClick={onClearAllFilters}
-            className="h-5 px-2 text-[10px] text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-md cursor-pointer ml-auto"
+            className="h-5 px-2 text-[11px] text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/20 rounded-md cursor-pointer ml-auto"
           >
             <RotateCcw className="w-3 h-3 mr-1" />
             Clear all

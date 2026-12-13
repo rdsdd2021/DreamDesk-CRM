@@ -1684,14 +1684,14 @@ export default function CRMPage() {
       {/* Main App Container */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar */}
-        <header className="h-12 border-b border-border/80 bg-card/80 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <header className="h-11 border-b border-border bg-card px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           {/* Left Header: Logo + View Title */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <h1 className="text-xs sm:text-base font-bold text-foreground capitalize flex items-center gap-2 truncate">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-[13px] sm:text-[15px] font-semibold tracking-tight text-foreground capitalize flex items-center gap-2 truncate">
               <img
                 src="/logo.png"
                 alt="DreamDesk CRM"
-                className="w-6 h-6 rounded-lg object-contain shrink-0 bg-card/90 p-0.5 ring-1 ring-border/40"
+                className="w-5 h-5 rounded-md object-contain shrink-0 bg-card p-0.5 ring-1 ring-border"
               />
               <span className="truncate max-w-[125px] sm:max-w-none">
                 {currentView === "leads" && "Leads Workspace"}

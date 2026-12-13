@@ -245,7 +245,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
         {/* Composer Card */}
         <form
           onSubmit={handleSend}
-          className="lg:col-span-5 bg-card border border-border/80 rounded-xl p-3.5 space-y-2.5 shadow-2xs"
+          className="lg:col-span-5 bg-card border border-border rounded-lg p-3.5 space-y-2.5 shadow-none"
         >
           <div className="flex items-center justify-between border-b border-border/60 pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-foreground">Compose Broadcast</span>
@@ -260,7 +260,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Urgent: Evening Calling Sprint at 5 PM"
-              className="h-8 text-xs"
+              className="h-8 text-xs rounded-md border-border"
               required
             />
           </div>
@@ -272,7 +272,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               placeholder="Write clear instructions for your team..."
-              className="w-full rounded-lg border border-border bg-background p-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
+              className="w-full rounded-md border border-border bg-background p-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring/30 resize-y"
               required
             />
           </div>
@@ -283,7 +283,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
               <select
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
               >
                 <option value="normal">Normal</option>
                 <option value="high">High</option>
@@ -297,7 +297,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
               <select
                 value={targetType}
                 onChange={(e) => setTargetType(e.target.value as BroadcastTargetType)}
-                className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs"
+                className="w-full h-8 rounded-md border border-border bg-background px-2 text-xs"
               >
                 <option value="all">
                   {currentUser?.role === "team_lead" ? "All My Team Pod" : "All Active Users"}
@@ -461,7 +461,7 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
         </form>
 
         {/* Broadcast History & Inline Audit Accordion */}
-        <div className="lg:col-span-7 bg-card border border-border/80 rounded-xl p-3.5 space-y-2.5 shadow-2xs">
+        <div className="lg:col-span-7 bg-card border border-border rounded-lg p-3.5 space-y-2.5 shadow-none">
           <div className="flex items-center justify-between border-b border-border/60 pb-2">
             <span className="text-xs font-bold uppercase tracking-wider text-foreground">Broadcast History & Audit</span>
             <span className="text-[11px] text-muted-foreground">{broadcasts.length} recorded</span>
@@ -569,41 +569,41 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
                           </div>
                         ) : detail ? (
                           <div className="overflow-x-auto max-h-64 overflow-y-auto">
-                            <table className="w-full text-[11px]">
-                              <thead className="bg-muted/50 text-muted-foreground border-b border-border/70">
+                            <table className="w-full text-[13px] border-collapse">
+                              <thead className="bg-muted/40 text-xs font-medium text-muted-foreground border-b border-border">
                                 <tr>
-                                  <th className="text-left px-3 py-1.5 font-semibold">Recipient</th>
-                                  <th className="text-left px-2.5 py-1.5 font-semibold">Role</th>
-                                  <th className="text-left px-2.5 py-1.5 font-semibold">Read At</th>
-                                  <th className="text-left px-2.5 py-1.5 font-semibold">Response</th>
-                                  <th className="text-left px-3 py-1.5 font-semibold">Responded At</th>
+                                  <th className="text-left px-3 py-1.5 border-r border-border font-medium">Recipient</th>
+                                  <th className="text-left px-3 py-1.5 border-r border-border font-medium">Role</th>
+                                  <th className="text-left px-3 py-1.5 border-r border-border font-medium">Read At</th>
+                                  <th className="text-left px-3 py-1.5 border-r border-border font-medium">Response</th>
+                                  <th className="text-left px-3 py-1.5 font-medium">Responded At</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-border/50">
+                              <tbody className="divide-y divide-border">
                                 {detail.recipients.map((r) => (
                                   <tr key={r.id} className="hover:bg-muted/20">
-                                    <td className="px-3 py-1.5 font-medium text-foreground">
+                                    <td className="px-3 py-1.5 border-r border-border font-medium text-foreground">
                                       <div>{r.user_name}</div>
-                                      <div className="text-[10px] text-muted-foreground">{r.user_email}</div>
+                                      <div className="text-[11px] text-muted-foreground">{r.user_email}</div>
                                     </td>
-                                    <td className="px-2.5 py-1.5 capitalize text-muted-foreground">
+                                    <td className="px-3 py-1.5 border-r border-border capitalize text-muted-foreground">
                                       {r.user_role.replace("_", " ")}
                                     </td>
-                                    <td className="px-2.5 py-1.5 text-muted-foreground">
+                                    <td className="px-3 py-1.5 border-r border-border text-muted-foreground tabular-nums">
                                       {r.read_at
                                         ? new Date(r.read_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
                                         : "Unread"}
                                     </td>
-                                    <td className="px-2.5 py-1.5">
+                                    <td className="px-3 py-1.5 border-r border-border">
                                       {r.response_action_label ? (
-                                        <StatusDotBadge tone="positive" className="text-[10px] py-0">
+                                        <StatusDotBadge tone="positive" className="text-[11px] py-0">
                                           {r.response_action_label}
                                         </StatusDotBadge>
                                       ) : (
                                         <span className="text-muted-foreground italic">Pending</span>
                                       )}
                                     </td>
-                                    <td className="px-3 py-1.5 text-muted-foreground">
+                                    <td className="px-3 py-1.5 text-muted-foreground tabular-nums">
                                       {r.responded_at
                                         ? new Date(r.responded_at).toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })
                                         : "—"}

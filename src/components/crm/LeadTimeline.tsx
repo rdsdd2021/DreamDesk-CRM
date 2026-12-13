@@ -511,21 +511,21 @@ export function LeadTimeline({
   return (
     <div className="space-y-3">
       {/* Compact Stats + Filter Bar */}
-      <div className="rounded-xl border border-border/80 bg-card p-3 space-y-2.5">
+      <div className="rounded-lg border border-border bg-card shadow-none p-3 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-            <Badge variant="outline" className="gap-1">
+          <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground tabular-nums">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground font-medium">
               <PhoneCall className="w-3 h-3 text-muted-foreground" />
-              <span>{stats.calls} Calls ({stats.connected} connected)</span>
-            </Badge>
-            <Badge variant="outline" className="gap-1">
+              <span>{stats.calls} calls ({stats.connected} connected)</span>
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground font-medium">
               <MessageSquare className="w-3 h-3 text-muted-foreground" />
               <span>{stats.whatsapp} WhatsApp</span>
-            </Badge>
-            <Badge variant="outline" className="gap-1">
+            </span>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-muted/40 text-foreground font-medium">
               <FileText className="w-3 h-3 text-muted-foreground" />
-              <span>{stats.notes} Notes</span>
-            </Badge>
+              <span>{stats.notes} notes</span>
+            </span>
           </div>
           <Button
             type="button"
@@ -533,7 +533,7 @@ export function LeadTimeline({
             size="sm"
             onClick={onRefresh}
             disabled={loading}
-            className="h-7 px-2 text-[11px] gap-1"
+            className="h-7 px-2 text-xs rounded-md gap-1 text-muted-foreground hover:text-foreground"
           >
             <RotateCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -554,10 +554,10 @@ export function LeadTimeline({
               key={t.id}
               type="button"
               onClick={() => setFilter(t.id)}
-              className={`px-2 py-1 rounded-md text-[10px] font-semibold transition-colors cursor-pointer ${
+              className={`h-7 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
                 filter === t.id
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted/70 text-muted-foreground hover:text-foreground"
+                  ? "bg-foreground text-background border-foreground"
+                  : "bg-background text-muted-foreground border-border hover:text-foreground hover:bg-muted/50"
               }`}
             >
               {t.label}
@@ -569,7 +569,7 @@ export function LeadTimeline({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search timeline..."
-              className="h-7 pl-6 text-[11px]"
+              className="h-7 pl-6 text-xs rounded-md border-border shadow-none"
             />
           </div>
         </div>
@@ -580,31 +580,31 @@ export function LeadTimeline({
             value={noteInput}
             onChange={(e) => setNoteInput(e.target.value)}
             placeholder="Add a quick note to timeline..."
-            className="h-7 text-[11px]"
+            className="h-7 text-xs rounded-md border-border shadow-none"
           />
-          <Button type="submit" size="sm" disabled={savingNote || !noteInput.trim()} className="h-7 px-2.5 text-[11px] gap-1">
+          <Button type="submit" size="sm" disabled={savingNote || !noteInput.trim()} className="h-7 px-2.5 text-xs rounded-md gap-1">
             <Send className="w-3 h-3" />
             <span>Save</span>
           </Button>
         </form>
       </div>
 
-      {/* Vertical Rail Feed */}
+      {/* Flat Chronological Feed */}
       {loading && activities.length === 0 ? (
         <div className="py-8 text-center text-xs text-muted-foreground">Loading timeline...</div>
       ) : groupedByDate.length === 0 ? (
-        <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border/70 rounded-xl">
+        <div className="py-8 text-center text-xs text-muted-foreground border border-dashed border-border rounded-lg">
           No matching timeline events.
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {groupedByDate.map(([dateLabel, entries]) => (
-            <div key={dateLabel} className="space-y-2">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground px-1">
+            <div key={dateLabel} className="rounded-lg border border-border bg-card shadow-none overflow-hidden">
+              <div className="px-3 py-1.5 border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
                 {dateLabel}
               </div>
 
-              <div className="relative pl-4 border-l-2 border-border/70 space-y-2">
+              <div className="divide-y divide-border">
                 {entries.map((entry) => {
                   if (entry.kind === "call_session") {
                     const { callAct, dispAct, stageAct, callbackAct } = entry;
@@ -632,41 +632,38 @@ export function LeadTimeline({
                     return (
                       <div
                         key={entry.key}
-                        className="relative rounded-xl border border-border/80 bg-card p-3 shadow-2xs space-y-2 hover:border-border transition-colors"
+                        className="px-3 py-2.5 space-y-1.5 hover:bg-muted/20 transition-colors"
                       >
-                        <span
-                          className={`absolute -left-[23px] top-3.5 w-3 h-3 rounded-full ring-4 ring-background ${railDotClass}`}
-                        />
-
                         {/* Tier 1: Primary Call & Outcome Signal */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${railDotClass}`} />
                             <CallIcon
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 dur > 0 ? "text-foreground" : "text-muted-foreground"
                               }`}
                             />
-                            <span className="text-xs font-bold text-foreground capitalize">
+                            <span className="text-[13px] font-medium text-foreground capitalize">
                               {callType}
                             </span>
-                            <Badge variant="outline" className="text-[10px] h-5 px-1.5 py-0 font-mono">
+                            <Badge variant="outline" className="text-[11px] h-5 px-1.5 py-0 rounded-md border-border tabular-nums font-normal text-muted-foreground">
                               {dur > 0 ? `Talk ${formatDur(dur)}` : "No Answer"}
                               {ring ? ` · Ring ${ring}s` : ""}
                             </Badge>
                             {cMeta.matched_label && (
-                              <Badge variant="secondary" className="text-[10px] h-5 px-1.5 py-0">
+                              <Badge variant="secondary" className="text-[11px] h-5 px-1.5 py-0 rounded-md font-medium">
                                 {cMeta.matched_label}
                               </Badge>
                             )}
                             {dispAct?.new_value && (
-                              <Badge className="text-[10px] h-5 px-2 py-0 bg-primary/15 text-primary border border-primary/30 hover:bg-primary/20 font-semibold">
+                              <Badge variant="outline" className="text-[11px] h-5 px-2 py-0 rounded-md bg-muted/60 text-foreground border-border font-medium">
                                 {dispAct.new_value}
                               </Badge>
                             )}
                             {isCrossCaller && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-border/80 bg-muted/60 text-foreground"
+                                className="text-[11px] h-5 px-1.5 py-0 gap-1 rounded-md border-border bg-muted/40 text-foreground font-normal"
                               >
                                 <UserCheck className="w-2.5 h-2.5 text-muted-foreground" />
                                 <span>
@@ -679,7 +676,7 @@ export function LeadTimeline({
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="text-[10px] font-mono text-muted-foreground">
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
                               {formatClock(entry.timestamp)}
                             </span>
                             {cMeta.attempt_summary && (
@@ -696,21 +693,21 @@ export function LeadTimeline({
                         </div>
 
                         {/* Tier 2: Actors, Stage Transition, Callback & Recording */}
-                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                        <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap pl-3">
                           <span className="font-medium text-foreground/80">
                             {callAct.performed_by_name || "Caller"}
                           </span>
                           {cMeta.contact_number && (
-                            <span className="font-mono text-[10px]">· {cMeta.contact_number}</span>
+                            <span className="tabular-nums text-[11px]">· {cMeta.contact_number}</span>
                           )}
                           {dispAct?.performed_by_name &&
                             dispAct.performed_by_name !== callAct.performed_by_name && (
-                              <span className="text-[10px]">
+                              <span className="text-[11px]">
                                 · Outcome by <span className="font-medium text-foreground/80">{dispAct.performed_by_name}</span>
                               </span>
                             )}
                           {stageAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 gap-0.5 rounded-md border-border bg-muted/40 text-foreground font-normal">
                               <ArrowRight className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
@@ -718,7 +715,7 @@ export function LeadTimeline({
                             </Badge>
                           )}
                           {callbackAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 gap-0.5 rounded-md border-border bg-muted/40 text-foreground font-normal tabular-nums">
                               <CalendarClock className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 Callback:{" "}
@@ -735,7 +732,7 @@ export function LeadTimeline({
                             <button
                               type="button"
                               onClick={() => toggleAudio(entry.key)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border/80 bg-muted/60 text-foreground text-[10px] font-semibold hover:bg-muted cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border bg-background text-foreground text-[11px] font-medium hover:bg-muted cursor-pointer"
                             >
                               <Play className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>{audioOpenKeys.has(entry.key) ? "Hide Recording" : "Play Recording"}</span>
@@ -744,25 +741,27 @@ export function LeadTimeline({
                         </div>
 
                         {cMeta.recording_url && audioOpenKeys.has(entry.key) && (
-                          <audio
-                            controls
-                            autoPlay
-                            preload="none"
-                            src={cMeta.recording_url}
-                            className="w-full h-8"
-                          />
+                          <div className="pl-3">
+                            <audio
+                              controls
+                              autoPlay
+                              preload="none"
+                              src={cMeta.recording_url}
+                              className="w-full h-8"
+                            />
+                          </div>
                         )}
 
-                        {/* Tier 3: Outcome Notes & Remarks (always visible in card) */}
+                        {/* Tier 3: Outcome Notes & Remarks */}
                         {(dispAct?.description || cMeta.note) && (
-                          <div className="rounded-r-lg border-l-2 border-primary/50 bg-muted/35 px-2.5 py-1.5 text-[11px] text-foreground/90 whitespace-pre-wrap space-y-0.5">
+                          <div className="ml-3 border-l-2 border-border pl-2.5 py-0.5 text-xs text-foreground/90 whitespace-pre-wrap space-y-0.5">
                             {dispAct?.description && <div>{dispAct.description}</div>}
                             {cMeta.note && <div className="text-muted-foreground">Phone Note: {cMeta.note}</div>}
                           </div>
                         )}
 
                         {isExpanded && cMeta.attempt_summary && (
-                          <div className="text-[10px] text-muted-foreground font-mono pt-0.5">
+                          <div className="pl-3 text-[11px] text-muted-foreground tabular-nums pt-0.5">
                             {cMeta.attempt_summary}
                           </div>
                         )}
@@ -781,22 +780,22 @@ export function LeadTimeline({
                     return (
                       <div
                         key={entry.key}
-                        className="relative rounded-xl border border-border/80 bg-card p-3 shadow-2xs space-y-2"
+                        className="px-3 py-2.5 space-y-1.5 hover:bg-muted/20 transition-colors"
                       >
-                        <span className={`absolute -left-[22px] top-3.5 w-2.5 h-2.5 rounded-full ${outcomeDotClass} ring-4 ring-background`} />
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                            <Sparkles className="w-3.5 h-3.5 text-primary shrink-0" />
-                            <span className="text-xs font-semibold text-foreground">{dispAct.title}</span>
+                            <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${outcomeDotClass}`} />
+                            <Sparkles className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            <span className="text-[13px] font-medium text-foreground">{dispAct.title}</span>
                             {dispAct.new_value && (
-                              <Badge className="text-[10px] h-5 px-2 py-0 bg-primary/15 text-primary border border-primary/30 font-semibold">
+                              <Badge variant="outline" className="text-[11px] h-5 px-2 py-0 rounded-md bg-muted/60 text-foreground border-border font-medium">
                                 {dispAct.new_value}
                               </Badge>
                             )}
                             {isCrossCaller && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-border/80 bg-muted/60 text-foreground"
+                                className="text-[11px] h-5 px-1.5 py-0 gap-1 rounded-md border-border bg-muted/40 text-foreground font-normal"
                               >
                                 <UserCheck className="w-2.5 h-2.5 text-muted-foreground" />
                                 <span>
@@ -807,16 +806,16 @@ export function LeadTimeline({
                             )}
                             {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
                           </div>
-                          <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                          <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
                             {formatClock(entry.timestamp)}
                           </span>
                         </div>
-                        <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                        <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap pl-3">
                           {dispAct.performed_by_name && (
                             <span className="font-medium text-foreground/80">{dispAct.performed_by_name}</span>
                           )}
                           {stageAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 gap-0.5 rounded-md border-border bg-muted/40 text-foreground font-normal">
                               <ArrowRight className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
@@ -824,7 +823,7 @@ export function LeadTimeline({
                             </Badge>
                           )}
                           {callbackAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 gap-0.5 rounded-md border-border bg-muted/40 text-foreground font-normal tabular-nums">
                               <CalendarClock className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 Callback:{" "}
@@ -839,7 +838,7 @@ export function LeadTimeline({
                           )}
                         </div>
                         {dispAct.description && (
-                          <div className="rounded-r-lg border-l-2 border-primary/50 bg-muted/35 px-2.5 py-1.5 text-[11px] text-foreground/90 whitespace-pre-wrap">
+                          <div className="ml-3 border-l-2 border-border pl-2.5 py-0.5 text-xs text-foreground/90 whitespace-pre-wrap">
                             {dispAct.description}
                           </div>
                         )}
@@ -850,28 +849,28 @@ export function LeadTimeline({
                   if (entry.kind === "system_stack") {
                     const isExpanded = expandedKeys.has(entry.key);
                     return (
-                      <div key={entry.key} className="relative">
-                        <span className="absolute -left-[21px] top-2 w-2 h-2 rounded-full bg-muted-foreground/50 ring-4 ring-background" />
+                      <div key={entry.key} className="px-3 py-1.5 hover:bg-muted/20 transition-colors">
                         <button
                           type="button"
                           onClick={() => toggleExpand(entry.key)}
-                          className="w-full text-left rounded-lg border border-border/50 bg-muted/20 hover:bg-muted/40 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground cursor-pointer"
+                          className="w-full text-left flex items-center justify-between gap-2 text-xs text-muted-foreground cursor-pointer"
                         >
                           <span className="flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/40 shrink-0" />
                             <Layers className="w-3 h-3" />
                             <span>{entry.items.length} system / field updates</span>
                           </span>
-                          <span className="flex items-center gap-1.5 font-mono text-[10px]">
+                          <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
                             {formatClock(entry.timestamp)}
                             {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                           </span>
                         </button>
                         {isExpanded && (
-                          <div className="mt-1 space-y-1 pl-2">
+                          <div className="mt-1.5 pl-4 divide-y divide-border border-t border-border">
                             {entry.items.map((it) => (
-                              <div key={it.id} className="text-[10px] text-muted-foreground flex justify-between gap-2 bg-background border border-border/40 rounded px-2 py-1">
+                              <div key={it.id} className="text-[11px] text-muted-foreground flex justify-between gap-2 py-1">
                                 <span className="truncate">{it.title} {it.new_value ? `→ ${it.new_value}` : ""}</span>
-                                <span className="font-mono shrink-0">{formatClock(it.created_at)}</span>
+                                <span className="tabular-nums shrink-0">{formatClock(it.created_at)}</span>
                               </div>
                             ))}
                           </div>
@@ -901,23 +900,22 @@ export function LeadTimeline({
                     <div
                       key={entry.key}
                       onClick={() => hasDetails && toggleExpand(entry.key)}
-                      className={`relative rounded-lg border border-border/70 bg-card/70 px-2.5 py-1.5 space-y-1 ${
+                      className={`px-3 py-2 space-y-1 transition-colors ${
                         hasDetails ? "cursor-pointer hover:bg-muted/20" : ""
                       }`}
                     >
-                      <span className={`absolute -left-[22px] top-2.5 w-2.5 h-2.5 rounded-full ${dotColor} ring-4 ring-background`} />
-
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
                           {act.activity_type === "whatsapp" && <MessageSquare className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {act.activity_type === "note" && <FileText className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {act.activity_type === "callback_scheduled" && <CalendarClock className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {act.activity_type === "assigned" && <UserCheck className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {String(act.activity_type) === "tag" && <Tag className="w-3 h-3 text-muted-foreground shrink-0" />}
                           {act.activity_type === "disposition" && <Sparkles className="w-3 h-3 text-muted-foreground shrink-0" />}
-                          <span className="text-[11px] font-semibold text-foreground truncate">{act.title}</span>
+                          <span className="text-[13px] font-medium text-foreground truncate">{act.title}</span>
                           {act.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 font-mono">
+                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 rounded-md border-border font-normal tabular-nums">
                               {act.old_value ? `${act.old_value} → ` : ""}
                               {act.new_value}
                             </Badge>
@@ -926,23 +924,23 @@ export function LeadTimeline({
                             <VerificationPill status={meta.call_verified} meta={meta} />
                           )}
                         </div>
-                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                        <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
                           {formatClock(act.created_at)}
                         </span>
                       </div>
 
                       {!isExpanded && act.description && (
-                        <div className="text-[10px] text-muted-foreground truncate">
+                        <div className="pl-3 text-xs text-muted-foreground truncate">
                           {act.performed_by_name ? `${act.performed_by_name} · ` : ""}
                           {act.description}
                         </div>
                       )}
 
                       {isExpanded && act.description && (
-                        <div className="rounded bg-muted/30 border border-border/50 p-2 text-[11px] text-foreground/90 whitespace-pre-wrap">
+                        <div className="ml-3 border-l-2 border-border pl-2.5 py-0.5 text-xs text-foreground/90 whitespace-pre-wrap">
                           {act.description}
                           {act.performed_by_name && (
-                            <div className="text-[10px] text-muted-foreground mt-1">
+                            <div className="text-[11px] text-muted-foreground mt-1">
                               By {act.performed_by_name}
                             </div>
                           )}

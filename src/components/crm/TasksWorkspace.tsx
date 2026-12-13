@@ -356,22 +356,22 @@ export function TasksWorkspace({
       )}
 
       {/* Compact Merged Mode Switcher & Workspace Header */}
-      <div className="print:hidden bg-card border border-border/80 rounded-xl px-3 py-2 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+      <div className="print:hidden bg-card border border-border rounded-lg px-3 py-2 shadow-none flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-3 flex-wrap">
-          <div className="inline-flex items-center p-0.5 rounded-lg border border-border/80 bg-muted/40">
+          <div className="inline-flex items-center p-0.5 rounded-md border border-border bg-muted/40">
             <button
               type="button"
               onClick={() => setTaskMode("calling")}
-              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                 taskMode === "calling"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-background text-foreground border border-border"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
               <PhoneCall className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Calling Tasks</span>
               {tasksData.totalCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-muted text-foreground border border-border/80">
+                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold tabular-nums bg-muted text-foreground border border-border">
                   {tasksData.totalCount}
                 </span>
               )}
@@ -379,10 +379,10 @@ export function TasksWorkspace({
             <button
               type="button"
               onClick={() => setTaskMode("work")}
-              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
+              className={`flex items-center justify-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                 taskMode === "work"
-                  ? "bg-background text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
+                  ? "bg-background text-foreground border border-border"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
               <ListChecks className="w-3.5 h-3.5 text-muted-foreground" />
@@ -405,7 +405,7 @@ export function TasksWorkspace({
             size="sm"
             onClick={loadTasks}
             disabled={loading}
-            className="h-7 text-xs gap-1.5 cursor-pointer"
+            className="h-7 rounded-md border-border text-xs gap-1.5 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -418,82 +418,82 @@ export function TasksWorkspace({
       ) : (
         <>
       {/* Filter Toolbar */}
-      <div className="bg-card border border-border/80 rounded-xl p-2.5 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-2.5">
+      <div className="bg-card border border-border rounded-lg p-2 shadow-none flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
         {/* Tab Pills */}
-        <div className="flex items-center gap-1.5 p-1 bg-muted/40 rounded-xl border w-full md:w-auto overflow-x-auto">
+        <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-md border border-border w-full md:w-auto overflow-x-auto">
           <button
             onClick={() => setActiveTab("today")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
-              activeTab === "today" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+            className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
+              activeTab === "today" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             <span>Due Today</span>
-            <Badge variant="secondary" className="text-[10px] font-mono h-4 px-1">
+            <Badge variant="secondary" className="text-[10px] font-mono tabular-nums h-4 px-1">
               {tasksData.today.length}
             </Badge>
           </button>
 
           <button
             onClick={() => setActiveTab("overdue")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
-              activeTab === "overdue" ? "bg-card text-red-600 dark:text-red-400 shadow-2xs font-bold" : "text-muted-foreground hover:text-foreground"
+            className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
+              activeTab === "overdue" ? "bg-card text-red-600 dark:text-red-400 border border-border font-semibold" : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             <span>Overdue</span>
-            <Badge variant="destructive" className="text-[10px] font-mono h-4 px-1">
+            <Badge variant="destructive" className="text-[10px] font-mono tabular-nums h-4 px-1">
               {tasksData.overdue.length}
             </Badge>
           </button>
 
           <button
             onClick={() => setActiveTab("upcoming")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
-              activeTab === "upcoming" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+            className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
+              activeTab === "upcoming" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             <span>Upcoming</span>
-            <Badge variant="secondary" className="text-[10px] font-mono h-4 px-1">
+            <Badge variant="secondary" className="text-[10px] font-mono tabular-nums h-4 px-1">
               {tasksData.upcoming.length}
             </Badge>
           </button>
 
           <button
             onClick={() => setActiveTab("completed")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
-              activeTab === "completed" ? "bg-card text-foreground shadow-2xs font-bold" : "text-muted-foreground hover:text-foreground"
+            className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
+              activeTab === "completed" ? "bg-card text-foreground border border-border font-semibold" : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             <span>Completed</span>
-            <Badge variant="secondary" className="text-[10px] font-mono h-4 px-1">
+            <Badge variant="secondary" className="text-[10px] font-mono tabular-nums h-4 px-1">
               {tasksData.completed.length}
             </Badge>
           </button>
 
           <button
             onClick={() => setActiveTab("all")}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
-              activeTab === "all" ? "bg-card text-foreground shadow-2xs" : "text-muted-foreground hover:text-foreground"
+            className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
+              activeTab === "all" ? "bg-card text-foreground border border-border" : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             <span>All Tasks</span>
-            <Badge variant="secondary" className="text-[10px] font-mono h-4 px-1">
+            <Badge variant="secondary" className="text-[10px] font-mono tabular-nums h-4 px-1">
               {tasksData.totalCount}
             </Badge>
           </button>
         </div>
 
         {/* Priority Filter Pills & Search */}
-        <div className="flex items-center gap-2.5 w-full md:w-auto flex-wrap">
+        <div className="flex items-center gap-2 w-full md:w-auto flex-wrap">
           {/* Priority filter */}
-          <div className="flex items-center gap-1 bg-muted/40 p-1 rounded-xl border">
+          <div className="flex items-center gap-0.5 bg-muted/40 p-0.5 rounded-md border border-border">
             {["all", "urgent", "high", "normal", "low"].map((p) => (
               <button
                 key={p}
                 onClick={() => setSelectedPriority(p)}
-                className={`px-2 py-1 rounded-lg text-[10px] font-semibold capitalize transition-colors ${
+                className={`h-7 px-2 rounded-md text-[11px] font-medium capitalize transition-colors ${
                   selectedPriority === p
-                    ? "bg-card text-foreground shadow-2xs border border-border"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-card text-foreground border border-border"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
                 }`}
               >
                 {p === "all" ? "All Pri" : p}
@@ -505,7 +505,7 @@ export function TasksWorkspace({
             <select
               value={selectedCounselorId}
               onChange={(e) => setSelectedCounselorId(e.target.value)}
-              className="h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             >
               <option value="all">All Counselors</option>
               {users.map((u) => (
@@ -517,12 +517,12 @@ export function TasksWorkspace({
           )}
 
           <div className="relative flex-1 md:w-56">
-            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search student, task title..."
-              className="h-8 pl-8 text-xs bg-background"
+              className="h-8 pl-8 text-xs rounded-md border-border bg-background"
             />
           </div>
         </div>
@@ -530,16 +530,16 @@ export function TasksWorkspace({
 
       {/* Task Cards List */}
       {loading ? (
-        <div className="py-10 text-center text-xs text-muted-foreground bg-card border rounded-xl">
+        <div className="py-10 text-center text-xs text-muted-foreground bg-card border border-border rounded-lg shadow-none">
           <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-primary opacity-60" />
           <span>Loading priority tasks from database...</span>
         </div>
       ) : currentList.length === 0 ? (
-        <div className="py-10 text-center bg-card border rounded-xl shadow-2xs space-y-2">
-          <div className="w-10 h-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center mx-auto">
+        <div className="py-10 text-center bg-card border border-border rounded-lg shadow-none space-y-2">
+          <div className="w-10 h-10 rounded-lg bg-muted text-muted-foreground border border-border flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-5 h-5" />
           </div>
-          <h3 className="text-sm font-bold text-foreground">
+          <h3 className="text-sm font-semibold text-foreground">
             Zero Pending Tasks in This Category
           </h3>
           <p className="text-xs text-muted-foreground max-w-sm mx-auto">
@@ -557,10 +557,10 @@ export function TasksWorkspace({
             return (
               <div
                 key={task.id}
-                className={`bg-card border rounded-xl p-2.5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between gap-1.5 group ${
+                className={`bg-card border rounded-lg p-3 shadow-none transition-colors flex flex-col justify-between gap-2 group ${
                   isCompleted
-                    ? "opacity-60 bg-muted/20 border-border/50"
-                    : "border-border/80"
+                    ? "opacity-60 bg-muted/20 border-border/60"
+                    : "border-border hover:border-foreground/25"
                 }`}
               >
                 <div>
@@ -597,14 +597,14 @@ export function TasksWorkspace({
                       >
                         {isCompleted ? "Completed" : timeInfo.relative}
                       </Badge>
-                      <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                      <div className="text-[10px] text-muted-foreground font-mono tabular-nums mt-0.5">
                         {timeInfo.formatted}
                       </div>
                     </div>
                   </div>
 
                   {/* Task Title & Instructions */}
-                  <div className="mt-1.5 p-2 rounded-lg bg-muted/30 border border-border/60 text-xs text-foreground/90 space-y-0.5">
+                  <div className="mt-1.5 p-2 rounded-md bg-muted/30 border border-border text-xs text-foreground/90 space-y-0.5">
                     <div className="font-semibold text-foreground flex items-center gap-1.5">
                       {isCompleted ? (
                         <CheckCheck className="w-3.5 h-3.5 text-muted-foreground" />
@@ -631,7 +631,7 @@ export function TasksWorkspace({
                         variant="outline"
                         onClick={() => handleCompleteTask(task)}
                         disabled={completingTaskId === task.id}
-                        className="h-7 text-xs px-2.5 gap-1 font-medium"
+                        className="h-7 rounded-md border-border text-xs px-2.5 gap-1 font-medium"
                         title="Mark task done"
                       >
                         {completingTaskId === task.id ? (
@@ -649,7 +649,7 @@ export function TasksWorkspace({
                         variant="outline"
                         onClick={() => handleTaskCall(task.lead_id, task.id)}
                         disabled={dialingTaskId === task.id}
-                        className="h-7 text-xs px-2.5 gap-1"
+                        className="h-7 rounded-md border-border text-xs px-2.5 gap-1"
                         title="Direct Phone Call via secure dialer"
                       >
                         {dialingTaskId === task.id ? (
@@ -686,7 +686,7 @@ export function TasksWorkspace({
                           };
                           onOpenWhatsApp(syntheticLead);
                         }}
-                        className="h-7 text-xs px-2.5 gap-1"
+                        className="h-7 rounded-md border-border text-xs px-2.5 gap-1"
                         title="Send WhatsApp Message"
                       >
                         <MessageSquare className="w-3 h-3" />
@@ -699,7 +699,7 @@ export function TasksWorkspace({
                     size="sm"
                     variant="ghost"
                     onClick={() => onSelectLeadById(task.lead_id)}
-                    className="h-7 text-xs gap-1 text-primary hover:text-primary hover:bg-primary/10"
+                    className="h-7 rounded-md text-xs gap-1 text-primary hover:text-primary hover:bg-primary/10"
                   >
                     <span>View Lead</span>
                     <ArrowRight className="w-3 h-3" />

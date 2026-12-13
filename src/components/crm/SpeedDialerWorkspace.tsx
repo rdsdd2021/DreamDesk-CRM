@@ -182,11 +182,11 @@ export function SpeedDialerWorkspace({
 
   if (!leads || leads.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center p-6 bg-card rounded-2xl border border-border/80 text-center min-h-[220px]">
-        <div className="w-10 h-10 rounded-xl bg-muted/60 flex items-center justify-center text-muted-foreground mb-2">
+      <div className="flex flex-col items-center justify-center p-6 bg-card rounded-lg border border-border shadow-none text-center min-h-[220px]">
+        <div className="w-10 h-10 rounded-md bg-muted border border-border flex items-center justify-center text-muted-foreground mb-2">
           <PhoneCall className="w-5 h-5" />
         </div>
-        <h3 className="text-sm font-bold text-foreground">No students in this dialer queue</h3>
+        <h3 className="text-[13px] font-medium text-foreground">No students in this dialer queue</h3>
         <p className="text-xs text-muted-foreground max-w-sm mt-1">
           Select another queue or clear your search/filters to populate the dialer with candidates.
         </p>
@@ -205,24 +205,24 @@ export function SpeedDialerWorkspace({
   return (
     <div className="space-y-2.5">
       {/* Mobile-Only Segmented Navigation Control */}
-      <div className="flex lg:hidden items-center p-1 rounded-xl bg-muted/60 border border-border/80 gap-1 text-xs">
+      <div className="flex lg:hidden items-center p-1 rounded-md bg-muted/50 border border-border gap-1 text-xs">
         <button
           onClick={() => setMobileTab("queue")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg font-semibold transition-all cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-1.5 h-8 px-3 rounded-md font-medium transition-colors cursor-pointer ${
             mobileTab === "queue"
-              ? "bg-background text-foreground shadow-2xs font-bold"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-card text-foreground border border-border"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
-          <PhoneCall className="w-3.5 h-3.5 text-primary" />
-          <span>Queue ({leads.length})</span>
+          <PhoneCall className="w-3.5 h-3.5" />
+          <span className="tabular-nums">Queue ({leads.length})</span>
         </button>
         <button
           onClick={() => setMobileTab("desk")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg font-semibold transition-all cursor-pointer truncate ${
+          className={`flex-1 flex items-center justify-center gap-1.5 h-8 px-3 rounded-md font-medium transition-colors cursor-pointer truncate ${
             mobileTab === "desk"
-              ? "bg-background text-primary shadow-2xs font-bold"
-              : "text-muted-foreground hover:text-foreground"
+              ? "bg-card text-foreground border border-border"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <Headphones className="w-3.5 h-3.5 text-muted-foreground" />
@@ -232,24 +232,24 @@ export function SpeedDialerWorkspace({
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-[500px] lg:h-[calc(100vh-210px)] lg:max-h-[850px]">
         {/* LEFT COLUMN (4 Cols / 35%): Interactive Dialing Queue */}
-        <div className={`lg:col-span-5 xl:col-span-4 flex flex-col bg-card rounded-xl border border-border/80 shadow-2xs overflow-hidden ${
+        <div className={`lg:col-span-5 xl:col-span-4 flex flex-col bg-card rounded-lg border border-border shadow-none overflow-hidden ${
           mobileTab === "desk" ? "hidden lg:flex" : "flex"
         }`}>
         {/* Queue Header */}
-        <div className="p-2.5 bg-muted/30 border-b border-border/60 flex items-center justify-between">
+        <div className="px-3 py-2 bg-muted/30 border-b border-border flex items-center justify-between">
           <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-foreground/60" />
-            <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="w-1.5 h-1.5 rounded-full bg-foreground/60" />
+            <span className="text-xs font-medium text-muted-foreground">
               Queue Roster
             </span>
           </div>
-          <Badge variant="outline" className="text-[10px] font-mono font-bold bg-background px-1.5 py-0">
+          <Badge variant="outline" className="text-[11px] font-medium tabular-nums border-border bg-background px-1.5 py-0 rounded-md text-muted-foreground">
             {currentIndex + 1} of {leads.length} leads
           </Badge>
         </div>
 
         {/* Scrollable Queue Lead Cards */}
-        <div className="flex-1 overflow-y-auto p-1.5 space-y-1 divide-y divide-border/20">
+        <div className="flex-1 overflow-y-auto divide-y divide-border">
           {leads.map((l, idx) => {
             const isSelected = l.id === currentLead.id;
             return (
@@ -259,25 +259,25 @@ export function SpeedDialerWorkspace({
                   onSelectLead(l);
                   setMobileTab("desk");
                 }}
-                className={`p-2 rounded-lg transition-all cursor-pointer text-xs relative ${
+                className={`px-3 py-2 transition-colors cursor-pointer text-xs relative ${
                   isSelected
-                    ? "bg-primary/10 border-2 border-primary shadow-2xs"
-                    : "hover:bg-muted/50 border border-transparent"
+                    ? "bg-muted/70 border-l-2 border-l-foreground"
+                    : "hover:bg-muted/30 border-l-2 border-l-transparent"
                 }`}
               >
                 <div className="flex items-start justify-between gap-1.5">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-bold text-foreground text-xs truncate">
+                      <span className="font-medium text-foreground text-[13px] truncate">
                         {l.name || "Unnamed Student"}
                       </span>
-                      <span className="text-[10px] font-mono text-muted-foreground">
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
                         {l.lead_code}
                       </span>
                     </div>
 
-                    <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-muted-foreground">
-                      <span className="font-mono text-foreground font-medium">{l.phone}</span>
+                    <div className="flex items-center gap-1.5 mt-0.5 text-xs text-muted-foreground">
+                      <span className="tabular-nums text-foreground font-medium">{l.phone}</span>
                       {l.raw_attributes?.stream && (
                         <span className="truncate max-w-[120px]">• {String(l.raw_attributes.stream)}</span>
                       )}
@@ -288,21 +288,21 @@ export function SpeedDialerWorkspace({
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <div className="flex items-center gap-1 flex-wrap">
                       <span
-                        className="text-[10px] font-bold px-1.5 py-0.2 rounded"
+                        className="text-[11px] font-medium px-1.5 py-0.5 rounded-md leading-none"
                         style={{
-                          backgroundColor: (l.disposition_color || "#3b82f6") + "20",
+                          backgroundColor: (l.disposition_color || "#3b82f6") + "18",
                           color: l.disposition_color || "#3b82f6",
                         }}
                       >
                         {l.disposition_name || l.status}
                       </span>
                       {l.attempt_count !== undefined && l.attempt_count > 0 && (
-                        <StatusDotBadge tone={l.attempt_count >= 3 ? "danger" : "warning"} className="font-mono text-[10px] py-0 px-1">
+                        <StatusDotBadge tone={l.attempt_count >= 3 ? "danger" : "warning"} className="tabular-nums text-[11px] py-0 px-1.5">
                           Att #{l.attempt_count}/3
                         </StatusDotBadge>
                       )}
                       {l.cooldown_until && new Date(l.cooldown_until) > new Date() && (
-                        <StatusDotBadge tone="info" className="text-[10px] py-0 px-1">
+                        <StatusDotBadge tone="info" className="text-[11px] py-0 px-1.5">
                           Cool
                         </StatusDotBadge>
                       )}
@@ -314,7 +314,7 @@ export function SpeedDialerWorkspace({
                         <button
                           onClick={(e) => handleTriggerDial(l.id, e)}
                           disabled={dialingLeadId === l.id}
-                          className="w-6.5 h-6.5 rounded-md bg-muted/60 hover:bg-muted text-foreground border border-border/60 flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-7 h-7 rounded-md bg-background hover:bg-muted text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer"
                           title="Dial softphone via secure intent (C)"
                         >
                           {dialingLeadId === l.id ? (
@@ -330,7 +330,7 @@ export function SpeedDialerWorkspace({
                             e.stopPropagation();
                             onOpenWhatsApp(l);
                           }}
-                          className="w-6.5 h-6.5 rounded-md bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60 flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-7 h-7 rounded-md bg-background hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors cursor-pointer"
                           title="WhatsApp template (W)"
                         >
                           <MessageSquare className="w-3 h-3" />
@@ -342,7 +342,7 @@ export function SpeedDialerWorkspace({
 
                 {/* Scheduled Callback indicator if present */}
                 {l.callback_at && (
-                  <div className="mt-1 flex items-center gap-1 text-[10px] font-medium text-muted-foreground bg-muted/60 border border-border/60 px-1.5 py-0.2 rounded w-fit">
+                  <div className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground bg-muted/40 border border-border px-1.5 py-0.5 rounded-md w-fit tabular-nums">
                     <Clock className="w-2.5 h-2.5" />
                     <span>Callback: {new Date(l.callback_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
                   </div>
@@ -354,17 +354,17 @@ export function SpeedDialerWorkspace({
       </div>
 
       {/* RIGHT COLUMN (8 Cols / 65%): Active Consultation Desk */}
-      <div className={`lg:col-span-7 xl:col-span-8 flex flex-col bg-card rounded-xl border border-border/80 shadow-2xs overflow-hidden ${
+      <div className={`lg:col-span-7 xl:col-span-8 flex flex-col bg-card rounded-lg border border-border shadow-none overflow-hidden ${
         mobileTab === "queue" ? "hidden lg:flex" : "flex"
       }`}>
         {/* Desk Top Navigation Bar */}
-        <div className="p-2.5 bg-muted/20 border-b border-border/60 flex items-center justify-between gap-2 sm:gap-2.5">
+        <div className="px-3 py-2 bg-card border-b border-border flex items-center justify-between gap-2 sm:gap-2.5">
           {/* Mobile Back Button to Queue */}
           <Button
             variant="ghost"
             size="sm"
             onClick={() => setMobileTab("queue")}
-            className="lg:hidden h-7 px-2 text-xs font-semibold text-muted-foreground hover:text-foreground gap-1 rounded-md shrink-0 cursor-pointer"
+            className="lg:hidden h-8 px-2 text-xs font-medium text-muted-foreground hover:text-foreground gap-1 rounded-md shrink-0 cursor-pointer"
           >
             <ChevronLeft className="w-3.5 h-3.5" />
             <span>Queue</span>
@@ -372,43 +372,43 @@ export function SpeedDialerWorkspace({
 
           {/* Student Identity */}
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold text-xs sm:text-sm shrink-0 border border-primary/20">
+            <div className="w-8 h-8 rounded-md bg-muted text-foreground flex items-center justify-center font-semibold text-xs shrink-0 border border-border">
               {(currentLead.name || "S").charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 flex-wrap">
-                <h3 className="font-bold text-xs sm:text-sm text-foreground truncate">
+                <h3 className="font-semibold text-sm text-foreground truncate">
                   {currentLead.name || "Unnamed Student"}
                 </h3>
-                <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground px-1 py-0">
+                <Badge variant="outline" className="tabular-nums text-[11px] text-muted-foreground px-1.5 py-0 rounded-md border-border font-normal">
                   {currentLead.lead_code}
                 </Badge>
                 {currentLead.attempt_count !== undefined && currentLead.attempt_count > 0 && (
-                  <StatusDotBadge tone={currentLead.attempt_count >= 3 ? "danger" : "warning"} className="font-mono text-[10px] py-0 px-1.5">
+                  <StatusDotBadge tone={currentLead.attempt_count >= 3 ? "danger" : "warning"} className="tabular-nums text-[11px] py-0 px-1.5">
                     Attempt {currentLead.attempt_count}/3
                   </StatusDotBadge>
                 )}
                 {currentLead.cooldown_until && new Date(currentLead.cooldown_until) > new Date() && (
-                  <StatusDotBadge tone="info" className="text-[10px] py-0 px-1.5">
+                  <StatusDotBadge tone="info" className="text-[11px] py-0 px-1.5">
                     Cooldown Active
                   </StatusDotBadge>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="font-mono font-semibold text-foreground">{formatPhoneDisplay(currentLead.phone)}</span>
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="tabular-nums font-medium text-foreground">{formatPhoneDisplay(currentLead.phone)}</span>
                 {currentLead.email && <span className="hidden sm:inline truncate max-w-[150px]">• {currentLead.email}</span>}
               </div>
             </div>
           </div>
 
           {/* Stepper & Dial Controls */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             {/* Direct Dial Primary CTA */}
             {currentLead.phone && (
               <button
                 onClick={(e) => handleTriggerDial(currentLead.id, e)}
                 disabled={dialingLeadId === currentLead.id}
-                className="h-8 px-2.5 sm:px-3 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                className="h-8 px-2.5 sm:px-3 rounded-md bg-foreground hover:bg-foreground/90 text-background font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Dial Phone via secure intent (C)"
               >
                 {dialingLeadId === currentLead.id ? (
@@ -426,7 +426,7 @@ export function SpeedDialerWorkspace({
                 size="sm"
                 variant="outline"
                 onClick={() => onOpenWhatsApp(currentLead)}
-                className="h-8 px-2 sm:px-2.5 text-xs font-semibold gap-1.5 border-border/80 text-foreground bg-muted/40 hover:bg-muted cursor-pointer"
+                className="h-8 px-2 sm:px-2.5 text-xs font-medium gap-1.5 rounded-md border-border text-foreground bg-background hover:bg-muted cursor-pointer shadow-none"
                 title="Open WhatsApp Template Composer (W)"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
@@ -435,7 +435,7 @@ export function SpeedDialerWorkspace({
             )}
 
             {/* Next / Previous Lead Stepper */}
-            <div className="flex items-center border border-border/80 rounded-lg overflow-hidden bg-background">
+            <div className="flex items-center border border-border rounded-md overflow-hidden bg-background">
               <Button
                 variant="ghost"
                 size="icon"
@@ -451,7 +451,7 @@ export function SpeedDialerWorkspace({
                 size="icon"
                 disabled={!hasNextLead}
                 onClick={onNextLead}
-                className="h-8 w-8 rounded-none cursor-pointer"
+                className="h-8 w-8 rounded-none border-l border-border cursor-pointer"
                 title="Next Candidate (])"
                aria-label="Next Candidate (])">
                 <ChevronRight className="w-4 h-4" />
@@ -462,36 +462,36 @@ export function SpeedDialerWorkspace({
 
         {/* Consultation Desk Body */}
         <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
-          {/* 4-Card Mini Briefing Strip (with School folded into Stream/Location) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
-            <div className="p-2 rounded-lg border border-border/60 bg-muted/20 space-y-0.5">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">Stream &amp; School</span>
-              <p className="font-semibold text-foreground truncate text-xs" title={currentLead.raw_attributes?.school ? String(currentLead.raw_attributes.school) : undefined}>
+          {/* 4-Card Mini Briefing Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div className="px-3 py-2 rounded-lg border border-border bg-card shadow-none space-y-0.5">
+              <span className="text-xs text-muted-foreground">Stream &amp; School</span>
+              <p className="font-medium text-foreground truncate text-[13px]" title={currentLead.raw_attributes?.school ? String(currentLead.raw_attributes.school) : undefined}>
                 {String(currentLead.raw_attributes?.stream || "Unspecified")}
               </p>
               {currentLead.raw_attributes?.school && (
-                <p className="text-[10px] text-muted-foreground truncate" title={String(currentLead.raw_attributes.school)}>
+                <p className="text-[11px] text-muted-foreground truncate" title={String(currentLead.raw_attributes.school)}>
                   {String(currentLead.raw_attributes.school)}
                 </p>
               )}
             </div>
-            <div className="p-2 rounded-lg border border-border/60 bg-muted/20 space-y-0.5">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">City / Location</span>
-              <p className="font-semibold text-foreground truncate text-xs">
+            <div className="px-3 py-2 rounded-lg border border-border bg-card shadow-none space-y-0.5">
+              <span className="text-xs text-muted-foreground">City / Location</span>
+              <p className="font-medium text-foreground truncate text-[13px]">
                 {String(currentLead.raw_attributes?.city || "Unknown")}
               </p>
             </div>
-            <div className="p-2 rounded-lg border border-border/60 bg-muted/20 space-y-0.5">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">Lead Score / Marks</span>
-              <p className="font-bold text-primary tabular-nums text-xs">
+            <div className="px-3 py-2 rounded-lg border border-border bg-card shadow-none space-y-0.5">
+              <span className="text-xs text-muted-foreground">Lead Score / Marks</span>
+              <p className="font-medium text-foreground tabular-nums text-[13px]">
                 {currentLead.raw_attributes?.score || "N/A"}%
               </p>
             </div>
-            <div className="p-2 rounded-lg border border-border/60 bg-muted/20 space-y-0.5">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase">Assigned Counselor</span>
-              <p className="font-semibold text-foreground truncate flex items-center gap-1 text-xs">
+            <div className="px-3 py-2 rounded-lg border border-border bg-card shadow-none space-y-0.5">
+              <span className="text-xs text-muted-foreground">Assigned Counselor</span>
+              <p className="font-medium text-foreground truncate flex items-center gap-1.5 text-[13px]">
                 <span
-                  className="w-2 h-2 rounded-full inline-block shrink-0"
+                  className="w-1.5 h-1.5 rounded-full inline-block shrink-0"
                   style={{ backgroundColor: currentLead.assigned_user_color || "#3b82f6" }}
                 />
                 {currentLead.assigned_user_name || "Unassigned"}
@@ -501,44 +501,44 @@ export function SpeedDialerWorkspace({
 
           {/* Pinned Latest Remark Banner */}
           {latestRemark ? (
-            <div className="px-2.5 py-2 rounded-lg bg-muted/50 border border-border/80 text-xs space-y-0.5">
-              <div className="flex items-center justify-between text-muted-foreground font-bold text-[11px]">
-                <span className="flex items-center gap-1.5">
+            <div className="px-3 py-2 rounded-lg bg-muted/30 border border-border text-xs space-y-0.5">
+              <div className="flex items-center justify-between text-muted-foreground text-xs">
+                <span className="flex items-center gap-1.5 font-medium">
                   <Clock className="w-3.5 h-3.5" />
                   Latest Remark ({latestRemark.performed_by_name || "Counselor"})
                 </span>
-                <span className="font-mono text-[10px]">
+                <span className="tabular-nums text-[11px]">
                   {new Date(latestRemark.created_at).toLocaleDateString([], { month: "short", day: "numeric" })}
                 </span>
               </div>
-              <p className="text-foreground leading-snug font-medium text-xs">
+              <p className="text-foreground leading-snug text-[13px]">
                 {latestRemark.description}
               </p>
             </div>
           ) : (
-            <div className="p-1.5 rounded-lg bg-muted/30 border border-border/50 text-[11px] text-muted-foreground text-center">
+            <div className="px-3 py-1.5 rounded-lg bg-muted/20 border border-border text-xs text-muted-foreground text-center">
               No previous notes logged yet.
             </div>
           )}
 
           {/* 2-ZONE CALL OUTCOME & DISPOSITION CONTROLLER */}
-          <div className="space-y-2">
+          <div className="space-y-2.5">
             {/* ZONE 1: UNREACHABLE / MISSED CALL (1-CLICK RETRY LOGGING) */}
-            <div className="p-2.5 rounded-xl bg-muted/30 border border-border/80 space-y-1.5">
+            <div className="p-3 rounded-lg bg-card border border-border shadow-none space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div
-                  className="flex items-center gap-1.5 text-xs font-bold text-foreground uppercase tracking-wider"
+                  className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
                   title="Clicking logs an outreach attempt, applies a 3h cooldown, and keeps the lead in the retry queue"
                 >
                   <PhoneOff className="w-3.5 h-3.5 text-muted-foreground" />
                   <span>Unreachable (1-Click Attempt + 3h Cooldown)</span>
                 </div>
-                <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-medium cursor-pointer select-none">
+                <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={autoAdvance}
                     onChange={(e) => setAutoAdvance(e.target.checked)}
-                    className="rounded text-primary focus:ring-primary w-3.5 h-3.5 cursor-pointer"
+                    className="rounded text-foreground focus:ring-ring w-3.5 h-3.5 cursor-pointer"
                   />
                   <span>Auto-next lead</span>
                 </label>
@@ -563,24 +563,24 @@ export function SpeedDialerWorkspace({
                         setTimeout(() => onNextLead(), 250);
                       }
                     }}
-                    className="p-2 rounded-lg text-xs font-semibold bg-background hover:bg-muted border border-border/80 hover:border-border text-foreground transition-all cursor-pointer flex items-center justify-between shadow-2xs active:scale-95 text-left"
+                    className="h-8 px-2.5 rounded-md text-xs font-medium bg-background hover:bg-muted border border-border text-foreground transition-colors cursor-pointer flex items-center justify-between text-left"
                     title={`Log ${d.name} & advance`}
                   >
                     <span className="truncate">{d.name}</span>
-                    <PhoneOff className="w-3.5 h-3.5 text-muted-foreground shrink-0 ml-1 opacity-70" />
+                    <PhoneOff className="w-3 h-3 text-muted-foreground shrink-0 ml-1" />
                   </button>
                 ))}
               </div>
             </div>
 
             {/* ZONE 2: CALL CONNECTED (CONVERSATION OUTCOMES & DISPOSITIONS) */}
-            <div className="p-2.5 sm:p-3 rounded-xl bg-card border border-border/80 space-y-2 shadow-2xs">
+            <div className="p-3 rounded-lg bg-card border border-border shadow-none space-y-2">
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-foreground uppercase tracking-wider">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                   <PhoneCall className="w-3.5 h-3.5 text-muted-foreground" />
                   <span>Call Connected (Student Conversation)</span>
                 </div>
-                <span className="text-[10px] text-muted-foreground">Sets stage to Contacted / Progressed</span>
+                <span className="text-[11px] text-muted-foreground">Sets stage to Contacted / Progressed</span>
               </div>
 
               {/* Connected Business Outcomes Chips */}
@@ -598,13 +598,13 @@ export function SpeedDialerWorkspace({
                           setSelectedConnectedDispId(selectedConnectedDispId === d.id ? "" : d.id);
                           setSelectedSubDispId("");
                         }}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all border cursor-pointer flex items-center gap-1.5 ${
+                        className={`h-8 px-2.5 rounded-md text-xs font-medium transition-colors border cursor-pointer flex items-center gap-1.5 ${
                           isSelected
-                            ? "border-primary bg-primary text-primary-foreground shadow-2xs font-bold ring-2 ring-primary/20"
-                            : "border-border/80 bg-muted/30 hover:bg-muted/70 text-foreground"
+                            ? "border-foreground bg-foreground text-background"
+                            : "border-border bg-background hover:bg-muted text-foreground"
                         }`}
                       >
-                        <span className="w-2 h-2 rounded-full" style={{ backgroundColor: isSelected ? "#fff" : d.color }} />
+                        <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: isSelected ? "currentColor" : d.color }} />
                         <span>{d.name}</span>
                       </button>
                     );
@@ -616,9 +616,9 @@ export function SpeedDialerWorkspace({
                 const activeObj = dispositions.find((d) => d.id === (selectedConnectedDispId || currentLead.disposition_id));
                 if (!activeObj?.sub_dispositions || activeObj.sub_dispositions.length === 0) return null;
                 return (
-                  <div className="p-2.5 rounded-xl bg-muted/30 border border-border/60 space-y-1.5 animate-in fade-in-50 duration-150">
-                    <span className="text-[11px] font-bold text-muted-foreground uppercase flex items-center gap-1">
-                      <CornerDownRight className="w-3 h-3 text-primary" /> Specific Reason / Sub-Outcome:
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1.5 animate-in fade-in-50 duration-150">
+                    <span className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                      <CornerDownRight className="w-3 h-3" /> Specific Reason / Sub-Outcome
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       {activeObj.sub_dispositions.map((sub) => {
@@ -628,10 +628,10 @@ export function SpeedDialerWorkspace({
                             key={sub.id}
                             type="button"
                             onClick={() => setSelectedSubDispId(isSubSelected ? "" : sub.id)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer transition-all ${
+                            className={`h-7 px-2.5 rounded-md text-xs font-medium border cursor-pointer transition-colors ${
                               isSubSelected
-                                ? "bg-primary/10 border-primary text-primary font-bold shadow-2xs"
-                                : "bg-background border-border/60 text-muted-foreground hover:text-foreground"
+                                ? "bg-foreground text-background border-foreground"
+                                : "bg-background border-border text-muted-foreground hover:text-foreground"
                             }`}
                           >
                             {sub.name}
@@ -648,34 +648,34 @@ export function SpeedDialerWorkspace({
                 const activeObj = dispositions.find((d) => d.id === (selectedConnectedDispId || currentLead.disposition_id));
                 if (!activeObj || activeObj.requires_callback !== 1) return null;
                 return (
-                  <div className="p-2.5 rounded-xl bg-muted/40 border border-border/80 space-y-2 animate-in fade-in-50 duration-150">
-                    <div className="flex items-center justify-between text-xs font-bold text-foreground">
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-muted-foreground" /> Callback Scheduled For:
+                  <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-2 animate-in fade-in-50 duration-150">
+                    <div className="flex items-center justify-between text-xs font-medium text-foreground">
+                      <span className="flex items-center gap-1 text-muted-foreground">
+                        <Clock className="w-3.5 h-3.5" /> Callback Scheduled For
                       </span>
                       {callbackDate && (
-                        <span className="font-mono text-[11px]">{new Date(callbackDate).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+                        <span className="tabular-nums text-[11px] text-foreground">{new Date(callbackDate).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <button
                         type="button"
                         onClick={() => setCallbackInHours(2)}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 border border-border/80 text-foreground font-semibold cursor-pointer"
+                        className="h-7 text-xs px-2.5 rounded-md bg-background hover:bg-muted border border-border text-foreground font-medium cursor-pointer"
                       >
                         +2 Hours
                       </button>
                       <button
                         type="button"
                         onClick={() => setCallbackTomorrow(11)}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 border border-border/80 text-foreground font-semibold cursor-pointer"
+                        className="h-7 text-xs px-2.5 rounded-md bg-background hover:bg-muted border border-border text-foreground font-medium cursor-pointer"
                       >
                         Tomorrow 11 AM
                       </button>
                       <button
                         type="button"
                         onClick={() => setCallbackTomorrow(16)}
-                        className="text-xs px-2.5 py-1 rounded-lg bg-muted hover:bg-muted/80 border border-border/80 text-foreground font-semibold cursor-pointer"
+                        className="h-7 text-xs px-2.5 rounded-md bg-background hover:bg-muted border border-border text-foreground font-medium cursor-pointer"
                       >
                         Tomorrow 4 PM
                       </button>
@@ -683,7 +683,7 @@ export function SpeedDialerWorkspace({
                         type="datetime-local"
                         value={callbackDate}
                         onChange={(e) => setCallbackDate(e.target.value)}
-                        className="h-7 text-xs font-mono rounded-lg border border-border/80 bg-background px-2"
+                        className="h-7 text-xs tabular-nums rounded-md border border-border bg-background px-2"
                       />
                     </div>
                   </div>
@@ -691,12 +691,12 @@ export function SpeedDialerWorkspace({
               })()}
 
               {/* Consultation Notes adjacent to Connected Outcomes */}
-              <div className="pt-2 border-t border-border/60 space-y-1.5">
+              <div className="pt-2 border-t border-border space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-[11px] font-bold text-foreground uppercase tracking-wider">
+                  <label className="text-xs font-medium text-muted-foreground">
                     Consultation Notes
                   </label>
-                  <span className="text-[10px] text-muted-foreground">Included when saving outcome</span>
+                  <span className="text-[11px] text-muted-foreground">Included when saving outcome</span>
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {PRESET_NOTE_CHIPS.map((chip) => (
@@ -704,7 +704,7 @@ export function SpeedDialerWorkspace({
                       key={chip}
                       type="button"
                       onClick={() => handleAddRemark(chip)}
-                      className="text-[11px] px-2 py-0.5 rounded-md bg-muted/60 hover:bg-primary/10 hover:text-primary border border-border/60 transition-colors cursor-pointer text-muted-foreground font-medium"
+                      className="text-[11px] px-2 py-0.5 rounded-md bg-muted/40 hover:bg-muted border border-border transition-colors cursor-pointer text-muted-foreground hover:text-foreground font-medium"
                     >
                       + {chip}
                     </button>
@@ -716,14 +716,14 @@ export function SpeedDialerWorkspace({
                     value={remarkText}
                     onChange={(e) => setRemarkText(e.target.value)}
                     rows={2}
-                    className="text-xs rounded-lg bg-background border-border/80 resize-none pr-16"
+                    className="text-[13px] rounded-md bg-background border-border resize-none pr-16 shadow-none"
                   />
                   <Button
                     type="button"
                     size="sm"
                     disabled={!remarkText.trim() || savingRemark}
                     onClick={() => handleAddRemark()}
-                    className="absolute right-2 bottom-2 h-6 px-2 text-[11px] rounded-md bg-primary text-primary-foreground font-semibold cursor-pointer"
+                    className="absolute right-2 bottom-2 h-7 px-2.5 text-xs rounded-md bg-foreground text-background font-medium cursor-pointer"
                   >
                     <Send className="w-3 h-3 mr-1" /> Note
                   </Button>
@@ -745,25 +745,25 @@ export function SpeedDialerWorkspace({
           />
 
           {/* Compact Activity History Stream */}
-          <div className="space-y-2 pt-1 border-t border-border/60">
-            <span className="text-xs font-bold text-foreground uppercase tracking-wider">
+          <div className="space-y-2 pt-2 border-t border-border">
+            <span className="text-xs font-medium text-muted-foreground tabular-nums">
               Previous Interactions ({activities.length})
             </span>
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            <div className="rounded-lg border border-border bg-card divide-y divide-border max-h-48 overflow-y-auto">
               {activities.length === 0 ? (
-                <p className="text-[11px] text-muted-foreground">No prior history.</p>
+                <p className="text-xs text-muted-foreground p-3">No prior history.</p>
               ) : (
                 activities.map((act) => (
                   <div
                     key={act.id}
-                    className="p-2 rounded-xl bg-muted/20 border border-border/40 text-xs space-y-0.5"
+                    className="px-3 py-2 text-xs space-y-0.5 hover:bg-muted/20"
                   >
-                    <div className="flex items-center justify-between text-[10px] text-muted-foreground">
-                      <span className="font-semibold text-foreground">{act.title}</span>
-                      <span>{new Date(act.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="font-medium text-foreground text-[13px]">{act.title}</span>
+                      <span className="tabular-nums">{new Date(act.created_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
                     </div>
                     {act.description && (
-                      <p className="text-muted-foreground text-[11px]">{act.description}</p>
+                      <p className="text-muted-foreground text-xs">{act.description}</p>
                     )}
                   </div>
                 ))
@@ -774,7 +774,7 @@ export function SpeedDialerWorkspace({
 
         {/* Sticky Bottom Save Call Outcome & Advance Bar */}
         {selectedConnectedDispId && (
-          <div className="p-2.5 bg-card/95 backdrop-blur-sm border-t border-border/80 shrink-0">
+          <div className="p-2.5 bg-card border-t border-border shrink-0">
             <Button
               size="sm"
               disabled={savingOutcome}
@@ -796,22 +796,22 @@ export function SpeedDialerWorkspace({
                   setTimeout(() => onNextLead(), 250);
                 }
               }}
-              className="w-full h-9 rounded-xl font-bold text-xs bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer shadow-xs gap-1.5"
+              className="w-full h-8 rounded-md font-medium text-xs bg-foreground hover:bg-foreground/90 text-background cursor-pointer shadow-none gap-1.5"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Save Call Outcome &amp; Advance</span>
             </Button>
           </div>
         )}
 
         {/* Mobile Fixed Bottom Calling & Stepper Toolbar */}
-        <div className="lg:hidden p-2.5 bg-card border-t border-border/80 flex items-center justify-between gap-2 shrink-0">
+        <div className="lg:hidden p-2.5 bg-card border-t border-border flex items-center justify-between gap-2 shrink-0">
           <Button
             variant="outline"
             size="sm"
             disabled={!hasPrevLead}
             onClick={onPrevLead}
-            className="h-10 px-3 text-xs font-semibold rounded-xl cursor-pointer"
+            className="h-9 px-3 text-xs font-medium rounded-md border-border cursor-pointer shadow-none"
             title="Previous Student ([)"
           >
             <ChevronLeft className="w-4 h-4 mr-1" />
@@ -823,7 +823,7 @@ export function SpeedDialerWorkspace({
               <button
                 onClick={(e) => handleTriggerDial(currentLead.id, e)}
                 disabled={dialingLeadId === currentLead.id}
-                className="h-10 px-4 rounded-xl bg-primary active:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs flex-1 max-w-[140px] cursor-pointer"
+                className="h-9 px-4 rounded-md bg-foreground active:bg-foreground/90 text-background font-medium text-xs flex items-center justify-center gap-1.5 flex-1 max-w-[140px] cursor-pointer"
                 title="Dial Call via secure intent (C)"
               >
                 {dialingLeadId === currentLead.id ? (
@@ -839,7 +839,7 @@ export function SpeedDialerWorkspace({
                 size="sm"
                 variant="outline"
                 onClick={() => onOpenWhatsApp(currentLead)}
-                className="h-10 px-3 text-xs font-bold gap-1.5 border-border/80 text-foreground bg-muted/50 hover:bg-muted rounded-xl cursor-pointer"
+                className="h-9 px-3 text-xs font-medium gap-1.5 border-border text-foreground bg-background hover:bg-muted rounded-md cursor-pointer shadow-none"
                 title="WhatsApp (W)"
               >
                 <MessageSquare className="w-4 h-4" />
@@ -853,7 +853,7 @@ export function SpeedDialerWorkspace({
             size="sm"
             disabled={!hasNextLead}
             onClick={onNextLead}
-            className="h-10 px-3 text-xs font-semibold rounded-xl cursor-pointer"
+            className="h-9 px-3 text-xs font-medium rounded-md border-border cursor-pointer shadow-none"
             title="Next Student (])"
           >
             <span>Next</span>

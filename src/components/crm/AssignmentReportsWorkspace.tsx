@@ -137,7 +137,7 @@ export function AssignmentReportsWorkspace() {
   return (
     <div className="space-y-3">
       {/* Header Toolbar */}
-      <div className="bg-card border border-border/80 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs print:hidden">
+      <div className="bg-card border border-border rounded-lg p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-none print:hidden">
         <div>
           <h2 className="text-base font-bold text-foreground flex items-center gap-2">
             <Layers className="w-4 h-4 text-primary" />
@@ -149,16 +149,16 @@ export function AssignmentReportsWorkspace() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5">
+          <div className="inline-flex items-center rounded-md border border-border bg-muted/40 p-0.5">
             {(["all", "auto", "single", "quota"] as const).map((m) => (
               <button
                 key={m}
                 type="button"
                 onClick={() => setModeFilter(m)}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
+                className={`h-7 px-2.5 rounded-md text-[11px] font-semibold capitalize transition-colors cursor-pointer ${
                   modeFilter === m
-                    ? "bg-card text-foreground shadow-2xs"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "bg-card text-foreground shadow-none border border-border"
+                    : "border border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {m}
@@ -171,7 +171,7 @@ export function AssignmentReportsWorkspace() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search batch, filter, caller..."
-              className="h-8 pl-8 text-xs rounded-lg"
+              className="h-8 pl-8 text-xs rounded-md border-border"
             />
           </div>
           <Button
@@ -188,7 +188,7 @@ export function AssignmentReportsWorkspace() {
               }
             }}
             disabled={filtered.length === 0}
-            className="h-8 text-xs gap-1 rounded-lg cursor-pointer"
+            className="h-8 text-xs gap-1 rounded-md border-border cursor-pointer"
           >
             {filtered.length > 0 && filtered.every((b) => expandedIds[b.id]) ? (
               <>
@@ -207,7 +207,7 @@ export function AssignmentReportsWorkspace() {
             variant="outline"
             onClick={loadReports}
             disabled={loading}
-            className="h-8 text-xs gap-1.5 rounded-lg cursor-pointer"
+            className="h-8 text-xs gap-1.5 rounded-md border-border cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
             <span>Refresh</span>
@@ -217,7 +217,7 @@ export function AssignmentReportsWorkspace() {
             variant="outline"
             onClick={handleExportCsv}
             disabled={filtered.length === 0}
-            className="h-8 text-xs gap-1.5 rounded-lg cursor-pointer"
+            className="h-8 text-xs gap-1.5 rounded-md border-border cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
             <span>CSV</span>
@@ -226,7 +226,7 @@ export function AssignmentReportsWorkspace() {
             size="sm"
             onClick={() => window.print()}
             disabled={filtered.length === 0}
-            className="h-8 text-xs gap-1.5 rounded-lg cursor-pointer"
+            className="h-8 text-xs gap-1.5 rounded-md cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             <span>Print / PDF</span>
@@ -236,7 +236,7 @@ export function AssignmentReportsWorkspace() {
 
       {/* Summary KPI Strip */}
       {!loading && filtered.length > 0 && (
-        <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden print:hidden">
+        <div className="bg-card border border-border rounded-lg shadow-none grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden print:hidden">
           <div className="py-2 px-3">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Active Batches</div>
             <div className="flex items-baseline gap-2 mt-0.5">
@@ -285,19 +285,19 @@ export function AssignmentReportsWorkspace() {
       )}
 
       {loading ? (
-        <div className="bg-card border border-border/80 rounded-xl p-6 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+        <div className="bg-card border border-border rounded-lg p-6 flex items-center justify-center gap-2 text-xs text-muted-foreground shadow-none">
           <Loader2 className="w-4 h-4 animate-spin" />
           <span>Loading assignment batch reports...</span>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="bg-card border border-dashed border-border/80 rounded-xl p-6 text-center space-y-1">
+        <div className="bg-card border border-dashed border-border rounded-lg p-6 text-center space-y-1 shadow-none">
           <p className="text-sm font-semibold text-foreground">No named assignment batches found yet</p>
           <p className="text-xs text-muted-foreground">
             Use Bulk Lead Allocation on the Leads page and give your assignment a name to track caller progress here.
           </p>
         </div>
       ) : (
-        <div className="bg-card border border-border/80 rounded-2xl overflow-hidden shadow-2xs divide-y divide-border/60">
+        <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none divide-y divide-border">
           {filtered.map((batch) => {
             const isExpanded = Boolean(expandedIds[batch.id]);
             const batchDialled = batch.callers.reduce((s, c) => s + (c.dialled_count || 0), 0);
@@ -385,27 +385,27 @@ export function AssignmentReportsWorkspace() {
               </button>
 
               {/* Caller-Wise Table (Collapsible, always visible when printing) */}
-              <div className={isExpanded ? "border-t border-border/60 bg-muted/10 overflow-x-auto" : "hidden print:block border-t border-border/60 overflow-x-auto"}>
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/35 border-b border-border/60 text-muted-foreground">
+              <div className={isExpanded ? "border-t border-border bg-muted/10 overflow-x-auto" : "hidden print:block border-t border-border overflow-x-auto"}>
+                <table className="w-full text-[13px] border-collapse">
+                  <thead className="bg-muted/40 border-b border-border text-xs font-medium text-muted-foreground">
                     <tr>
-                      <th className="text-left font-semibold px-4 py-2.5">Caller</th>
-                      <th className="text-right font-semibold px-3 py-2.5">Assigned</th>
-                      <th className="text-right font-semibold px-3 py-2.5">Claimed</th>
-                      <th className="text-right font-semibold px-3 py-2.5">Dialled</th>
-                      <th className="text-right font-semibold px-3 py-2.5">Pending (New)</th>
-                      <th className="text-right font-semibold px-3 py-2.5">Follow-ups</th>
-                      <th className="text-right font-semibold px-3 py-2.5">Positive</th>
-                      <th className="text-right font-semibold px-4 py-2.5">Conv %</th>
+                      <th className="text-left font-medium px-3 py-1.5 border-r border-border">Caller</th>
+                      <th className="text-right font-medium px-3 py-1.5 border-r border-border">Assigned</th>
+                      <th className="text-right font-medium px-3 py-1.5 border-r border-border">Claimed</th>
+                      <th className="text-right font-medium px-3 py-1.5 border-r border-border">Dialled</th>
+                      <th className="text-right font-medium px-3 py-1.5 border-r border-border">Pending (New)</th>
+                      <th className="text-right font-medium px-3 py-1.5 border-r border-border">Follow-ups</th>
+                      <th className="text-right font-medium px-3 py-1.5 border-r border-border">Positive</th>
+                      <th className="text-right font-medium px-3 py-1.5">Conv %</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/50">
+                  <tbody className="divide-y divide-border">
                     {batch.callers.map((c) => {
                       const dialPct =
                         c.assigned_count > 0 ? Math.min(100, Math.round((c.dialled_count / c.assigned_count) * 100)) : 0;
                       return (
                       <tr key={c.user_id} className="hover:bg-muted/20">
-                        <td className="px-4 py-2.5 font-semibold text-foreground">
+                        <td className="px-3 py-1.5 border-r border-border font-medium text-foreground">
                           <div className="flex items-center gap-2">
                             <span className="w-6 h-6 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0">
                               {(c.user_name || "U").charAt(0).toUpperCase()}
@@ -413,11 +413,11 @@ export function AssignmentReportsWorkspace() {
                             <span>{c.user_name}</span>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-bold">{c.assigned_count}</td>
-                        <td className="px-3 py-2.5 text-right font-mono text-emerald-600 dark:text-emerald-400">
+                        <td className="px-3 py-1.5 border-r border-border text-right font-mono font-medium tabular-nums">{c.assigned_count}</td>
+                        <td className="px-3 py-1.5 border-r border-border text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                           {c.claimed_count}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono">
+                        <td className="px-3 py-1.5 border-r border-border text-right font-mono tabular-nums">
                           <div className="inline-flex items-center gap-2 justify-end">
                             <div className="hidden sm:block w-14 h-1.5 bg-muted rounded-full overflow-hidden">
                               <div className="h-full bg-primary rounded-full" style={{ width: `${dialPct}%` }} />
@@ -425,7 +425,7 @@ export function AssignmentReportsWorkspace() {
                             <span>{c.dialled_count}</span>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono">
+                        <td className="px-3 py-1.5 border-r border-border text-right font-mono tabular-nums">
                           {c.pending_new_count > 0 ? (
                             <span className="text-blue-600 dark:text-blue-400 font-semibold">
                               {c.pending_new_count}
@@ -436,7 +436,7 @@ export function AssignmentReportsWorkspace() {
                             </span>
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono">
+                        <td className="px-3 py-1.5 border-r border-border text-right font-mono tabular-nums">
                           {c.followup_count > 0 ? (
                             <span className="text-amber-600 dark:text-amber-400 font-semibold inline-flex items-center gap-0.5">
                               <Clock className="w-3 h-3" /> {c.followup_count}
@@ -445,10 +445,10 @@ export function AssignmentReportsWorkspace() {
                             "0"
                           )}
                         </td>
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                        <td className="px-3 py-1.5 border-r border-border text-right font-mono font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
                           {c.positive_count}
                         </td>
-                        <td className="px-4 py-2.5 text-right font-mono font-bold">
+                        <td className="px-3 py-1.5 text-right font-mono font-medium tabular-nums">
                           <Badge
                             variant="outline"
                             className={`text-[10px] font-mono ${

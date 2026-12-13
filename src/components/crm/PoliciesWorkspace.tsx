@@ -165,15 +165,15 @@ export function PoliciesWorkspace() {
   return (
     <div className="space-y-3 pb-6 animate-in fade-in duration-300">
       {/* Compact Header */}
-      <div className="bg-card border border-border/80 rounded-xl px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-card border border-border rounded-lg px-4 py-2.5 shadow-none flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
+          <div className="w-7 h-7 rounded-md bg-muted text-muted-foreground flex items-center justify-center border border-border shrink-0">
             <ShieldCheck className="w-4 h-4" />
           </div>
-          <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+          <h1 className="text-[15px] font-semibold tracking-tight text-foreground truncate">
             Governance &amp; Policy System
           </h1>
-          <Badge variant="outline" className="text-[10px] bg-muted/60 text-foreground border-border/80 hidden sm:inline-flex">
+          <Badge variant="outline" className="text-[10px] bg-muted/60 text-foreground border-border hidden sm:inline-flex">
             Institutional Guardrails
           </Badge>
         </div>
@@ -183,7 +183,7 @@ export function PoliciesWorkspace() {
           size="sm"
           onClick={loadPolicies}
           disabled={loading}
-          className="h-7 text-xs rounded-lg px-2.5"
+          className="h-7 text-xs rounded-md border-border px-2.5"
         >
           <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? "animate-spin" : ""}`} />
           Refresh
@@ -193,9 +193,9 @@ export function PoliciesWorkspace() {
       {/* Toast / Notification */}
       {notification && (
         <div
-          className={`px-3 py-2 rounded-xl text-xs flex items-center gap-2 border animate-in slide-in-from-top-2 ${
+          className={`px-3 py-2 rounded-lg text-xs flex items-center gap-2 border animate-in slide-in-from-top-2 ${
             notification.type === "success"
-              ? "bg-muted/60 text-foreground border-border/80"
+              ? "bg-muted/60 text-foreground border-border"
               : "bg-destructive/10 text-destructive border-destructive/30"
           }`}
         >
@@ -209,7 +209,7 @@ export function PoliciesWorkspace() {
       )}
 
       {/* Unified 4-Stat Strip */}
-      <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden">
+      <div className="bg-card border border-border rounded-lg shadow-none grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
         <div className="py-2 px-3 flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
             <Lock className="w-4 h-4" />
@@ -271,8 +271,8 @@ export function PoliciesWorkspace() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
         {/* Left Column (2 spans): Primary Policy Configuration */}
         <div className="lg:col-span-2 space-y-3">
-          <Card className="border-border/80 shadow-2xs py-0 gap-0">
-            <CardHeader className="px-4 py-3 border-b border-border/60">
+          <Card className="rounded-lg border border-border bg-card shadow-none py-0 gap-0">
+            <CardHeader className="px-4 py-3 border-b border-border">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
@@ -347,7 +347,7 @@ export function PoliciesWorkspace() {
                       max={60}
                       value={lockDays}
                       onChange={(e) => setLockDays(Math.max(1, Number(e.target.value)))}
-                      className="w-20 h-8 text-xs font-mono font-bold text-center rounded-lg"
+                      className="w-20 h-8 text-xs font-mono tabular-nums font-bold text-center rounded-md border-border"
                     />
                   </div>
                   <p className="text-[11px] text-muted-foreground">
@@ -381,7 +381,7 @@ export function PoliciesWorkspace() {
                   onClick={handleSavePolicy}
                   disabled={saving}
                   size="sm"
-                  className="rounded-lg h-8 text-xs font-semibold shadow-xs"
+                  className="rounded-md h-8 text-xs font-semibold shadow-none"
                 >
                   <Save className={`w-3.5 h-3.5 mr-1.5 ${saving ? "animate-spin" : ""}`} />
                   {saving ? "Saving Policy..." : "Save Policy Configuration"}
@@ -393,8 +393,8 @@ export function PoliciesWorkspace() {
 
         {/* Right Column (1 span): Live Diagnostic & Lead Policy Inspector Sandbox */}
         <div className="space-y-3">
-          <Card className="border-border/80 shadow-2xs py-0 gap-0">
-            <CardHeader className="px-4 py-3 border-b border-border/60">
+          <Card className="rounded-lg border border-border bg-card shadow-none py-0 gap-0">
+            <CardHeader className="px-4 py-3 border-b border-border">
               <CardTitle className="text-sm font-bold text-foreground flex items-center gap-2">
                 <Search className="w-4 h-4 text-primary" />
                 Policy Lock Inspector Sandbox
@@ -414,13 +414,13 @@ export function PoliciesWorkspace() {
                     placeholder="Enter Lead ID..."
                     value={inspectorLeadId}
                     onChange={(e) => setInspectorLeadId(e.target.value)}
-                    className="h-8 text-xs rounded-lg"
+                    className="h-8 text-xs rounded-md border-border"
                   />
                   <Button
                     type="submit"
                     disabled={inspecting || !inspectorLeadId.trim()}
                     size="sm"
-                    className="h-8 px-3 rounded-lg shrink-0 text-xs"
+                    className="h-8 px-3 rounded-md shrink-0 text-xs"
                   >
                     {inspecting ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : "Inspect"}
                   </Button>
@@ -428,14 +428,14 @@ export function PoliciesWorkspace() {
               </form>
 
               {inspectionError && (
-                <div className="p-2.5 rounded-lg bg-destructive/10 text-destructive text-xs border border-destructive/20 flex items-center gap-2">
+                <div className="p-2.5 rounded-md bg-destructive/10 text-destructive text-xs border border-destructive/20 flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{inspectionError}</span>
                 </div>
               )}
 
               {inspectionResult && (
-                <div className="p-3 rounded-xl bg-muted/40 border border-border/60 space-y-2.5 animate-in fade-in">
+                <div className="p-3 rounded-lg bg-muted/40 border border-border space-y-2.5 animate-in fade-in">
                   <div className="flex items-center justify-between">
                     <span className="font-mono font-bold text-xs text-foreground">
                       {inspectionResult.leadCode}
@@ -500,7 +500,7 @@ export function PoliciesWorkspace() {
       </div>
 
       {/* Collapsible Governance Reference Drawer */}
-      <details className="bg-card border border-border/80 rounded-xl shadow-2xs group">
+      <details className="bg-card border border-border rounded-lg shadow-none group">
         <summary className="px-4 py-2.5 text-xs font-semibold text-foreground cursor-pointer flex items-center justify-between list-none">
           <span className="flex items-center gap-2">
             <HelpCircle className="w-3.5 h-3.5 text-primary" />

@@ -1087,21 +1087,21 @@ export function EnhancedLeadDrawer({
   return (
     <>
     <Sheet open={isOpen} onOpenChange={(open) => !open && handleAttemptClose()}>
-      <SheetContent className="w-full sm:max-w-xl md:max-w-2xl h-full max-h-screen overflow-hidden p-0 flex flex-col bg-background shadow-2xl">
+      <SheetContent className="w-full sm:max-w-xl md:max-w-2xl h-full max-h-screen overflow-hidden p-0 flex flex-col bg-background border-l border-border shadow-none">
         {/* Tier 1: Pinned Header */}
-        <div className="shrink-0 p-3.5 sm:p-6 pb-3 sm:pb-4 bg-muted/40 border-b border-border/80 z-20">
+        <div className="shrink-0 p-3.5 sm:px-5 sm:py-4 pb-3 bg-card border-b border-border z-20">
           {/* Top metadata & Lead Stepper Navigation Row (pr-10 sm:pr-12 gives clear breathing room from Sheet close button) */}
           <div className="flex items-center justify-between gap-2 mb-2.5 sm:mb-3 pr-10 sm:pr-12">
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
-              <span className="font-mono text-xs font-bold text-foreground bg-background border border-border/80 px-2.5 py-1 rounded-md shadow-2xs shrink-0 select-all">
+              <span className="font-mono text-xs font-medium text-foreground bg-muted/40 border border-border px-2 py-0.5 rounded-md shrink-0 select-all tabular-nums">
                 {lead.lead_code}
               </span>
 
               {onPrevLead && onNextLead && (
                 <div className="flex items-center gap-1.5">
                   <div className={cn(
-                    "flex items-center gap-0.5 rounded-lg border bg-background/90 px-1 py-0.5 shadow-2xs shrink-0 whitespace-nowrap transition-colors",
-                    isNavigationLocked ? "border-foreground/40 ring-1 ring-foreground/15" : "border-border/80"
+                    "flex items-center gap-0.5 rounded-md border bg-background px-0.5 py-0.5 shrink-0 whitespace-nowrap transition-colors",
+                    isNavigationLocked ? "border-foreground/40 ring-1 ring-foreground/15" : "border-border"
                   )}>
                     <Button
                       variant="ghost"
@@ -1120,7 +1120,7 @@ export function EnhancedLeadDrawer({
                      aria-label="Action">
                       <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </Button>
-                    <span className="text-xs font-mono text-muted-foreground px-1.5 tabular-nums font-semibold select-none whitespace-nowrap">
+                    <span className="text-xs text-muted-foreground px-1.5 tabular-nums font-medium select-none whitespace-nowrap">
                       {displayIndex} / {displayTotal}
                     </span>
                     <Button
@@ -1145,7 +1145,7 @@ export function EnhancedLeadDrawer({
                   {isNavigationLocked && (
                     <StatusDotBadge
                       tone="warning"
-                      className="text-[10px] font-semibold px-2 py-0.5 shrink-0"
+                      className="text-[11px] font-medium px-2 py-0.5 shrink-0"
                     >
                       <Lock className="w-2.5 h-2.5" />
                       <span>Outcome Required</span>
@@ -1160,13 +1160,13 @@ export function EnhancedLeadDrawer({
               {(lead.attempt_count || 0) > 0 && (
                 <StatusDotBadge
                   tone={(lead.attempt_count || 0) >= 3 ? "danger" : "warning"}
-                  className="text-[10px] font-mono font-bold px-1.5 py-0.5 shrink-0"
+                  className="text-[11px] tabular-nums font-medium px-1.5 py-0.5 shrink-0"
                   title={`${lead.attempt_count} dial attempt(s)`}
                 >
                   <span>Att {(lead.attempt_count || 0)}/3</span>
                 </StatusDotBadge>
               )}
-              <Badge variant="outline" className="text-xs font-semibold px-2.5 py-0.5 border-border/80 bg-background shrink-0 capitalize">
+              <Badge variant="outline" className="text-xs font-medium px-2 py-0.5 rounded-md border-border bg-background shrink-0 capitalize">
                 {lead.status}
               </Badge>
             </div>
@@ -1174,20 +1174,20 @@ export function EnhancedLeadDrawer({
 
           {/* Real-time Confirmation Toast Banner */}
           {successToast && (
-            <div className="mb-3 p-2.5 rounded-xl bg-muted/60 border border-border/80 text-foreground text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="mb-3 p-2.5 rounded-lg bg-muted/40 border border-border text-foreground text-xs font-medium flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
               <CheckCircle2 className="w-4 h-4 text-foreground shrink-0" />
               <span>{toastMessage}</span>
             </div>
           )}
 
           {/* Student Profile Identity Card */}
-          <div className="flex items-center sm:items-start gap-3 sm:gap-3.5 pt-0.5 sm:pt-1">
-            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-primary/10 text-primary font-bold text-sm sm:text-base flex items-center justify-center border border-primary/20 shrink-0 shadow-2xs">
+          <div className="flex items-center sm:items-start gap-3 pt-0.5">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg bg-muted text-foreground font-semibold text-sm flex items-center justify-center border border-border shrink-0">
               {initials}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <SheetTitle className="text-lg sm:text-2xl font-bold tracking-tight text-foreground truncate">
+                <SheetTitle className="text-lg sm:text-xl font-semibold tracking-tight text-foreground truncate">
                   {lead.name || "Student Profile"}
                 </SheetTitle>
 
@@ -1201,14 +1201,14 @@ export function EnhancedLeadDrawer({
                       disabled={isDialing}
                       aria-label="Call student"
                       title="Call Student"
-                      className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs gap-1.5 cursor-pointer"
+                      className="h-10 w-10 sm:h-8 sm:w-auto sm:px-3 p-0 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1.5 cursor-pointer"
                     >
                       {isDialing ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <PhoneCall className="w-4 h-4" />
+                        <PhoneCall className="w-3.5 h-3.5" />
                       )}
-                      <span className="hidden sm:inline text-xs font-semibold">
+                      <span className="hidden sm:inline text-xs font-medium">
                         Call
                       </span>
                     </Button>
@@ -1219,10 +1219,10 @@ export function EnhancedLeadDrawer({
                       onClick={() => setIsWhatsAppModalOpen(true)}
                       aria-label="WhatsApp student"
                       title="WhatsApp Student"
-                      className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl border-border/80 text-foreground bg-muted/40 hover:bg-muted shadow-xs gap-1.5 cursor-pointer"
+                      className="h-10 w-10 sm:h-8 sm:w-auto sm:px-3 p-0 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 cursor-pointer"
                     >
-                      <MessageSquare className="w-4 h-4" />
-                      <span className="hidden sm:inline text-xs font-semibold">WhatsApp</span>
+                      <MessageSquare className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline text-xs font-medium">WhatsApp</span>
                     </Button>
                   </div>
                 )}
@@ -1233,17 +1233,17 @@ export function EnhancedLeadDrawer({
                 <div className="flex items-center gap-1.5 mt-1 sm:mt-1.5 flex-wrap">
                   {lead.disposition_name && (
                     <span
-                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold text-white shadow-2xs max-w-[240px] sm:max-w-[260px] truncate shrink-0"
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium text-white max-w-[240px] sm:max-w-[260px] truncate shrink-0"
                       style={{ backgroundColor: lead.disposition_color || "#3b82f6" }}
                       title={`Disposition: ${lead.disposition_name}`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-card animate-pulse shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-white/80 shrink-0" />
                       <span className="truncate">{lead.disposition_name}</span>
                     </span>
                   )}
                   {lead.sub_disposition_name && (
                     <span
-                      className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-background border border-border/80 text-foreground shadow-2xs max-w-[260px] truncate shrink-0"
+                      className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-background border border-border text-foreground max-w-[260px] truncate shrink-0"
                       title={`Sub-disposition: ${lead.sub_disposition_name}`}
                     >
                       <span className="truncate">{lead.sub_disposition_name}</span>
@@ -1252,14 +1252,14 @@ export function EnhancedLeadDrawer({
                 </div>
               )}
 
-              <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
-                <span className="flex items-center gap-1 font-medium">
-                  <Calendar className="w-3.5 h-3.5 text-muted-foreground/70" />
+              <div className="hidden sm:flex items-center gap-3 text-xs text-muted-foreground mt-1.5 flex-wrap">
+                <span className="flex items-center gap-1 tabular-nums">
+                  <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
                   <span>Enrolled {new Date(lead.created_at).toLocaleDateString()}</span>
                 </span>
                 {lead.campaign_name && (
-                  <span className="flex items-center gap-1 font-semibold text-primary">
-                    <Target className="w-3.5 h-3.5 text-primary" />
+                  <span className="flex items-center gap-1 font-medium text-foreground">
+                    <Target className="w-3.5 h-3.5 text-muted-foreground" />
                     <span>{lead.campaign_name}</span>
                   </span>
                 )}
@@ -1268,7 +1268,7 @@ export function EnhancedLeadDrawer({
                     {leadTags.map((t) => (
                       <span
                         key={t}
-                        className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20"
+                        className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-muted text-foreground border border-border"
                       >
                         #{t}
                       </span>
@@ -1281,14 +1281,14 @@ export function EnhancedLeadDrawer({
 
           {/* Previous Caller Reassignment Handoff Banner */}
           {lead.is_reassigned && (
-            <div className="mt-3 p-3 rounded-xl bg-muted/50 border border-border/80 text-foreground text-xs space-y-1 shadow-2xs">
+            <div className="mt-3 p-2.5 rounded-lg bg-muted/40 border border-border text-foreground text-xs space-y-1">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="font-bold flex items-center gap-1.5">
+                <span className="font-medium flex items-center gap-1.5">
                   <RotateCw className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                   <span>Reassigned to You (Uncalled)</span>
                 </span>
                 {lead.previous_disposition_name && (
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-background border border-border/80 text-foreground">
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-background border border-border text-foreground">
                     Prev: {lead.previous_disposition_name}
                     {lead.previous_counselor_name ? ` · ${lead.previous_counselor_name}` : ""}
                   </span>
@@ -1304,12 +1304,12 @@ export function EnhancedLeadDrawer({
 
           {/* Callback Scheduled Alert Banner */}
           {lead.callback_at && (
-            <div className="mt-3.5 p-3 rounded-xl bg-muted/50 border border-border/80 text-foreground text-xs flex items-center justify-between shadow-2xs">
-              <div className="flex items-center gap-2 font-medium">
-                <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
+            <div className="mt-3 p-2.5 rounded-lg bg-muted/40 border border-border text-foreground text-xs flex items-center justify-between">
+              <div className="flex items-center gap-2 font-medium tabular-nums">
+                <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                 <span>
                   Callback Scheduled:{" "}
-                  <span className="font-bold underline decoration-border">
+                  <span className="font-semibold">
                     {new Date(lead.callback_at).toLocaleString([], {
                       dateStyle: "medium",
                       timeStyle: "short",
@@ -1321,7 +1321,7 @@ export function EnhancedLeadDrawer({
                 variant="ghost"
                 size="sm"
                 onClick={() => setActiveTab("overview")}
-                className="h-6 px-2 text-[11px] font-semibold text-foreground hover:bg-muted"
+                className="h-6 px-2 text-xs font-medium text-foreground hover:bg-muted rounded-md"
               >
                 View
               </Button>
@@ -1330,10 +1330,10 @@ export function EnhancedLeadDrawer({
 
           {/* Quick Email Action (Desktop only) */}
           {lead.email && (
-            <div className="hidden sm:flex items-center gap-2 mt-2.5">
+            <div className="hidden sm:flex items-center gap-2 mt-2">
               <a
                 href={`mailto:${lead.email}`}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-border/80 bg-background hover:bg-accent transition-colors h-8 shadow-2xs"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-border bg-background hover:bg-muted transition-colors h-7"
               >
                 <Mail className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>Email</span>
@@ -1362,17 +1362,26 @@ export function EnhancedLeadDrawer({
         >
           <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)}>
             {!isTelecaller && (
-              <TabsList className="grid grid-cols-3 h-10 p-1 bg-muted/60 rounded-xl">
-                <TabsTrigger value="overview" className="text-xs font-semibold rounded-lg">
+              <TabsList variant="line" className="w-full justify-start gap-5 h-9 p-0 bg-transparent border-b border-border rounded-none">
+                <TabsTrigger
+                  value="overview"
+                  className="flex-none h-9 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground after:hidden"
+                >
                   Overview
                 </TabsTrigger>
-                <TabsTrigger value="fields" className="text-xs font-semibold rounded-lg">
+                <TabsTrigger
+                  value="fields"
+                  className="flex-none h-9 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground after:hidden tabular-nums"
+                >
                   Fields ({dynamicAttributes.length})
                 </TabsTrigger>
-                <TabsTrigger value="timeline" className="text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5">
+                <TabsTrigger
+                  value="timeline"
+                  className="flex-none h-9 px-0.5 text-xs font-medium rounded-none border-b-2 border-transparent text-muted-foreground data-active:text-foreground data-active:border-foreground after:hidden flex items-center justify-center gap-1.5"
+                >
                   <span>Timeline</span>
                   {activities.length > 0 && (
-                    <span className="text-[10px] bg-primary/15 text-primary font-bold px-1.5 py-0.2 rounded-full">
+                    <span className="text-[11px] bg-muted text-foreground font-medium px-1.5 py-0 rounded-md tabular-nums">
                       {activities.length}
                     </span>
                   )}
@@ -1383,7 +1392,7 @@ export function EnhancedLeadDrawer({
             {/* TAB 1: OVERVIEW */}
             <TabsContent value="overview" className="space-y-4 pt-3 m-0">
               {lead.pending_call_disposition && (
-                <div className="rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-foreground">
+                <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 flex items-center gap-2.5 text-xs text-foreground">
                   <AlertCircle className="w-4 h-4 shrink-0 text-muted-foreground" />
                   <span>
                     <strong>Pending Disposition:</strong> A {lead.pending_call_disposition.call_type} call (
@@ -1394,41 +1403,41 @@ export function EnhancedLeadDrawer({
               )}
               {/* Quick Academic Snapshot (shown right before Rapid Logger) */}
               {(lead.raw_attributes?.stream || lead.raw_attributes?.course || lead.raw_attributes?.school || lead.raw_attributes?.city || lead.raw_attributes?.score) && (
-                <div className="bg-card border border-border/80 rounded-xl p-3.5 sm:p-4 space-y-2.5 shadow-2xs">
-                  <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                <div className="bg-card border border-border rounded-lg p-3.5 space-y-2.5 shadow-none">
+                  <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
-                      <BookOpen className="w-3.5 h-3.5 text-primary" />
+                      <BookOpen className="w-3.5 h-3.5 text-muted-foreground" />
                       <span>Academic Highlights</span>
                     </span>
                     {lead.raw_attributes?.score && (
-                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary">
+                      <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-muted border border-border text-foreground tabular-nums">
                         Score: {String(lead.raw_attributes.score)}
                       </span>
                     )}
                   </div>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="grid grid-cols-2 gap-2">
                     {lead.raw_attributes?.school && (
-                      <div className="col-span-2 p-2.5 rounded-xl border border-border/60 bg-muted/20">
-                        <div className="text-[10px] text-muted-foreground uppercase font-semibold">School / College</div>
-                        <div className="font-semibold text-foreground mt-0.5 break-words">{String(lead.raw_attributes.school)}</div>
+                      <div className="col-span-2 px-3 py-2 rounded-md border border-border bg-muted/20">
+                        <div className="text-xs text-muted-foreground">School / College</div>
+                        <div className="text-[13px] font-medium text-foreground mt-0.5 break-words">{String(lead.raw_attributes.school)}</div>
                       </div>
                     )}
                     {lead.raw_attributes?.stream && (
-                      <div className="p-2.5 rounded-xl border border-border/60 bg-muted/20">
-                        <div className="text-[10px] text-muted-foreground uppercase font-semibold">Stream</div>
-                        <div className="font-semibold text-foreground mt-0.5">{String(lead.raw_attributes.stream)}</div>
+                      <div className="px-3 py-2 rounded-md border border-border bg-muted/20">
+                        <div className="text-xs text-muted-foreground">Stream</div>
+                        <div className="text-[13px] font-medium text-foreground mt-0.5">{String(lead.raw_attributes.stream)}</div>
                       </div>
                     )}
                     {lead.raw_attributes?.course && (
-                      <div className="p-2.5 rounded-xl border border-border/60 bg-muted/20">
-                        <div className="text-[10px] text-muted-foreground uppercase font-semibold">Preferred Course</div>
-                        <div className="font-semibold text-foreground mt-0.5">{String(lead.raw_attributes.course)}</div>
+                      <div className="px-3 py-2 rounded-md border border-border bg-muted/20">
+                        <div className="text-xs text-muted-foreground">Preferred Course</div>
+                        <div className="text-[13px] font-medium text-foreground mt-0.5">{String(lead.raw_attributes.course)}</div>
                       </div>
                     )}
                     {lead.raw_attributes?.city && (
-                      <div className="p-2.5 rounded-xl border border-border/60 bg-muted/20">
-                        <div className="text-[10px] text-muted-foreground uppercase font-semibold">City / Location</div>
-                        <div className="font-semibold text-foreground mt-0.5">{String(lead.raw_attributes.city)}</div>
+                      <div className="px-3 py-2 rounded-md border border-border bg-muted/20">
+                        <div className="text-xs text-muted-foreground">City / Location</div>
+                        <div className="text-[13px] font-medium text-foreground mt-0.5">{String(lead.raw_attributes.city)}</div>
                       </div>
                     )}
                   </div>
@@ -1438,10 +1447,10 @@ export function EnhancedLeadDrawer({
               {/* STREAMLINED 2-STEP CALL OUTCOME & RAPID LOGGER */}
               <div
                 className={cn(
-                  "bg-card border rounded-xl p-4 sm:p-5 space-y-4 shadow-sm transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out",
+                  "bg-card border rounded-lg p-3.5 sm:p-4 space-y-3.5 shadow-none transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out",
                   isNavigationLocked
                     ? "border-foreground/40 ring-1 ring-foreground/15"
-                    : "border-border/80"
+                    : "border-border"
                 )}
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1921,10 +1930,10 @@ export function EnhancedLeadDrawer({
 
               {/* Counselor, Stage & Campaign Assignment Card (Desktop Supervisors / Admins Only) */}
               {isExemptRole && (
-                <div className="hidden sm:block bg-card border border-border/80 rounded-xl p-4 sm:p-5 space-y-4 shadow-2xs">
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+                <div className="hidden sm:block bg-card border border-border rounded-lg p-4 space-y-3.5 shadow-none">
+                <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-primary" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-muted-foreground" />
                     <span>Assigned Ownership & Lifecycle Stage</span>
                   </span>
                 </div>
@@ -2096,24 +2105,23 @@ export function EnhancedLeadDrawer({
               )}
 
               {/* Direct Contacts Card */}
-              <div className="bg-card border border-border/80 rounded-xl p-4 sm:p-5 space-y-3 shadow-2xs">
-                <div className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+              <div className="bg-card border border-border rounded-lg p-4 space-y-3 shadow-none">
+                <div className="text-xs font-medium text-muted-foreground">
                   Contact Information
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {/* Phone */}
-                  <div className="p-3 rounded-xl border border-border/70 bg-muted/20 text-xs flex items-center justify-between">
+                  <div className="px-3 py-2.5 rounded-md border border-border bg-muted/20 text-xs flex items-center justify-between">
                     <div className="space-y-0.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                      <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
                         <Phone className="w-3 h-3 text-muted-foreground" />
                         <span>{lead.phone_label || "Primary"}</span>
-                        <span className="text-[10px] font-medium text-foreground bg-muted/60 px-1 py-0.2 rounded flex items-center gap-0.5 border border-border/80">
-                          <ShieldCheck className="w-2.5 h-2.5 text-muted-foreground" />
-                          <span>Primary</span>
+                        <span className="text-[11px] font-medium text-foreground bg-muted px-1.5 py-0 rounded border border-border">
+                          Primary
                         </span>
                       </div>
-                      <div className="font-mono font-bold text-foreground text-sm tracking-wide">
+                      <div className="font-medium text-foreground text-[13px] tabular-nums">
                         {unmaskedPhone || lead.phone || "Not Provided"}
                       </div>
                     </div>
@@ -2153,13 +2161,13 @@ export function EnhancedLeadDrawer({
                   </div>
 
                   {/* Email */}
-                  <div className="p-3 rounded-xl border border-border/70 bg-muted/20 text-xs flex items-center justify-between">
+                  <div className="px-3 py-2.5 rounded-md border border-border bg-muted/20 text-xs flex items-center justify-between">
                     <div className="space-y-0.5">
-                      <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                      <div className="text-xs text-muted-foreground flex items-center gap-1">
                         <Mail className="w-3 h-3 text-muted-foreground" />
                         <span>Email Address</span>
                       </div>
-                      <div className="font-medium text-foreground truncate max-w-[170px]">
+                      <div className="text-[13px] font-medium text-foreground truncate max-w-[170px]">
                         {lead.email || "Not Provided"}
                       </div>
                     </div>
@@ -2307,7 +2315,7 @@ export function EnhancedLeadDrawer({
                         />
                       </div>
 
-                      <div className="border border-border/80 rounded-xl divide-y divide-border/60 bg-card text-xs overflow-hidden shadow-2xs">
+                      <div className="border border-border rounded-lg divide-y divide-border bg-card overflow-hidden shadow-none">
                         {filteredDynamicAttributes.length === 0 ? (
                           <div className="p-6 text-center text-xs text-muted-foreground">
                             No matching student attributes found.
@@ -2318,12 +2326,12 @@ export function EnhancedLeadDrawer({
                             const label = meta ? meta.display_label : key.replace(/_/g, " ").toUpperCase();
 
                             return (
-                              <div key={key} className="p-3 sm:p-3.5 flex items-center justify-between hover:bg-muted/30 transition-colors">
-                                <span className="text-muted-foreground font-semibold text-xs">
+                              <div key={key} className="px-3 py-2 flex items-center justify-between hover:bg-muted/30 transition-colors">
+                                <span className="text-muted-foreground text-xs">
                                   {label}
                                 </span>
                                 <div className="flex items-center gap-2 max-w-[60%] justify-end">
-                                  <span className="font-semibold text-foreground text-right truncate">
+                                  <span className="font-medium text-foreground text-[13px] text-right truncate tabular-nums">
                                     {String(val)}
                                   </span>
                                   <button
@@ -2394,8 +2402,8 @@ export function EnhancedLeadDrawer({
           }}
         >
           {selectedDispObj && (
-            <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md max-h-[85vh] flex flex-col rounded-2xl">
-              <DialogHeader className="px-4 sm:px-5 py-3.5 border-b border-border/60 shrink-0 text-left bg-muted/30">
+            <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md max-h-[85vh] flex flex-col rounded-lg border border-border shadow-lg">
+              <DialogHeader className="px-4 sm:px-5 py-3 border-b border-border shrink-0 text-left bg-card">
                 <DialogTitle className="text-base font-bold text-foreground pr-8">
                   {selectedDispObj.name}
                 </DialogTitle>
@@ -2709,8 +2717,8 @@ export function EnhancedLeadDrawer({
 
         {/* Centered Popup for Adding New Contact Number (Zero-Diary Handoff) */}
         <Dialog open={isAddContactOpen} onOpenChange={setIsAddContactOpen}>
-          <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md flex flex-col rounded-2xl">
-            <DialogHeader className="px-4 sm:px-5 py-3.5 border-b border-border/60 bg-primary/10 text-left">
+          <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md flex flex-col rounded-lg border border-border shadow-lg">
+            <DialogHeader className="px-4 sm:px-5 py-3 border-b border-border bg-card text-left">
               <DialogTitle className="text-base font-bold text-foreground flex items-center gap-2 pr-8">
                 <Phone className="w-4 h-4 text-primary shrink-0" />
                 <span>Save New Contact Number</span>

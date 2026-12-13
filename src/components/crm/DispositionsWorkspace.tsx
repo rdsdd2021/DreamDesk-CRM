@@ -177,7 +177,7 @@ export function DispositionsWorkspace({
               setEditingDisposition(null);
               setIsModalOpen(true);
             }}
-            className="h-8 text-xs font-semibold gap-1.5 shadow-2xs bg-primary hover:bg-primary/90 text-primary-foreground"
+            className="h-8 text-xs font-semibold gap-1.5 rounded-md shadow-none bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>Manage Dispositions</span>
@@ -186,7 +186,7 @@ export function DispositionsWorkspace({
       </div>
 
       {/* Unified 4-Stat Strip */}
-      <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-border/70 overflow-hidden">
+      <div className="bg-card border border-border rounded-lg shadow-none grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-border overflow-hidden">
         <div className="py-2 px-3 flex items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Total Dispositions</div>
@@ -223,7 +223,7 @@ export function DispositionsWorkspace({
       </div>
 
       {/* Collapsible Lead Ranking & Composite Scoring Engine */}
-      <div className="bg-card border border-border/80 rounded-xl shadow-2xs overflow-hidden">
+      <div className="bg-card border border-border rounded-lg shadow-none overflow-hidden">
         <div
           role="button"
           tabIndex={0}
@@ -271,14 +271,14 @@ export function DispositionsWorkspace({
       </div>
 
       {/* Filter & Search Bar */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card p-2.5 rounded-xl border border-border/80 shadow-2xs">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 bg-card p-2.5 rounded-lg border border-border shadow-none">
         <div className="relative flex-1 max-w-sm">
           <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search disposition name, code, or category..."
-            className="h-8 pl-8 text-xs bg-muted/30"
+            className="h-8 pl-8 text-xs rounded-md border-border bg-muted/30"
           />
         </div>
 
@@ -286,10 +286,10 @@ export function DispositionsWorkspace({
           <span className="text-[11px] font-semibold text-muted-foreground uppercase mr-1">Category:</span>
           <button
             onClick={() => setCategoryFilter("all")}
-            className={`px-2.5 py-1 text-xs rounded-md font-medium transition-all ${
+            className={`h-7 px-2.5 text-xs rounded-md font-medium transition-colors border ${
               categoryFilter === "all"
-                ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
-                : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
+                ? "bg-primary text-primary-foreground border-primary font-semibold shadow-none"
+                : "bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted"
             }`}
           >
             All ({dispositions.length})
@@ -298,10 +298,10 @@ export function DispositionsWorkspace({
             <button
               key={cat}
               onClick={() => setCategoryFilter(cat)}
-              className={`px-2.5 py-1 text-xs rounded-md font-medium capitalize transition-all ${
+              className={`h-7 px-2.5 text-xs rounded-md font-medium capitalize transition-colors border ${
                 categoryFilter === cat
-                  ? "bg-primary text-primary-foreground font-semibold shadow-2xs"
-                  : "bg-muted/40 text-muted-foreground hover:text-foreground hover:bg-muted"
+                  ? "bg-primary text-primary-foreground border-primary font-semibold shadow-none"
+                  : "bg-muted/40 border-border text-muted-foreground hover:text-foreground hover:bg-muted"
               }`}
             >
               {cat}
@@ -311,32 +311,32 @@ export function DispositionsWorkspace({
       </div>
 
       {/* Dispositions Table */}
-      <div className="bg-card border border-border/80 rounded-xl overflow-hidden shadow-xs">
+      <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
         <div className="overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-muted/40 border-b border-border/80 text-muted-foreground font-semibold">
+          <table className="w-full text-[13px] border-collapse">
+            <thead className="bg-muted/40 border-b border-border text-xs font-medium text-muted-foreground">
               <tr>
-                <th className="py-2.5 px-4 text-left">Outcome Tag</th>
-                <th className="py-2.5 px-3 text-left">Category</th>
-                <th className="py-2.5 px-3 text-center">Score Weight</th>
-                <th className="py-2.5 px-3 text-center">Callback Scheduled</th>
-                <th className="py-2.5 px-3 text-left">Associated Campaigns</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Outcome Tag</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Category</th>
+                <th className="py-1.5 px-3 border-r border-border text-center">Score Weight</th>
+                <th className="py-1.5 px-3 border-r border-border text-center">Callback Scheduled</th>
+                <th className="py-1.5 px-3 border-r border-border text-left">Associated Campaigns</th>
+                <th className="py-1.5 px-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/60">
+            <tbody className="divide-y divide-border">
               {filteredDispositions.map((d) => {
                 const linkedCount = (d.linked_campaign_ids || []).length;
                 return (
-                  <tr key={d.id} className="hover:bg-muted/30 transition-colors h-12">
-                    <td className="py-2 px-4">
+                  <tr key={d.id} className="hover:bg-muted/30 transition-colors">
+                    <td className="py-1.5 px-3 border-r border-border">
                       <div className="flex items-center gap-2.5">
                         <span
-                          className="w-3 h-3 rounded-full shrink-0 shadow-2xs"
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
                           style={{ backgroundColor: d.color || "#3b82f6" }}
                         />
                         <div>
-                          <div className="font-semibold text-foreground flex items-center gap-1.5">
+                          <div className="font-medium text-foreground flex items-center gap-1.5">
                             <span>{d.name}</span>
                             {d.is_active === 0 && (
                               <Badge variant="outline" className="text-[10px] py-0 px-1 text-muted-foreground">
@@ -344,20 +344,20 @@ export function DispositionsWorkspace({
                               </Badge>
                             )}
                           </div>
-                          <div className="text-[10px] font-mono text-muted-foreground">
+                          <div className="text-[11px] font-mono text-muted-foreground">
                             {d.code}
                           </div>
                         </div>
                       </div>
                     </td>
 
-                    <td className="py-2 px-3">
-                      <Badge variant="outline" className="text-[10px] capitalize font-medium">
+                    <td className="py-1.5 px-3 border-r border-border">
+                      <Badge variant="outline" className="text-[11px] capitalize font-medium border-border">
                         {d.category}
                       </Badge>
                     </td>
 
-                    <td className="py-2 px-3 text-center font-mono font-bold">
+                    <td className="py-1.5 px-3 border-r border-border text-center font-mono font-medium tabular-nums">
                       <span
                         className={
                           d.score > 30
@@ -373,9 +373,9 @@ export function DispositionsWorkspace({
                       </span>
                     </td>
 
-                    <td className="py-2 px-3 text-center">
+                    <td className="py-1.5 px-3 border-r border-border text-center">
                       {d.requires_callback ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded-md border border-amber-500/20">
                           <Clock className="w-2.5 h-2.5" />
                           <span>Yes</span>
                         </span>
@@ -384,15 +384,15 @@ export function DispositionsWorkspace({
                       )}
                     </td>
 
-                    <td className="py-2 px-3">
-                      <span className="text-[11px] text-muted-foreground font-medium">
+                    <td className="py-1.5 px-3 border-r border-border tabular-nums">
+                      <span className="text-[12px] text-muted-foreground font-medium">
                         {linkedCount === 0 || linkedCount >= campaigns.length
                           ? `All ${campaigns.length} Campaigns`
                           : `${linkedCount} of ${campaigns.length} Campaigns`}
                       </span>
                     </td>
 
-                    <td className="py-2 px-4 text-right">
+                    <td className="py-1.5 px-3 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         {onFilterByDisposition && (
                           <Button
