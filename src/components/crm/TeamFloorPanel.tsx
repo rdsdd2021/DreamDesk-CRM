@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { DailyTarget, PresenceStatus, TeamFloorMember, User } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge, StatusDotTone } from "@/components/ui/StatusDotBadge";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -35,36 +36,36 @@ interface TeamFloorPanelProps {
 
 const PRESENCE_META: Record<
   PresenceStatus,
-  { label: string; dotClass: string; badgeClass: string; icon: React.ReactNode }
+  { label: string; dotClass: string; tone: StatusDotTone; icon: React.ReactNode }
 > = {
   available: {
     label: "Available",
     dotClass: "bg-emerald-500",
-    badgeClass: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    tone: "positive",
     icon: <CheckCircle2 className="h-3 w-3" />,
   },
   busy: {
     label: "Busy",
     dotClass: "bg-rose-500",
-    badgeClass: "bg-rose-50 text-rose-700 border-rose-200",
+    tone: "danger",
     icon: <AlertTriangle className="h-3 w-3" />,
   },
   break: {
     label: "Break",
     dotClass: "bg-amber-500",
-    badgeClass: "bg-amber-50 text-amber-700 border-amber-200",
+    tone: "warning",
     icon: <Coffee className="h-3 w-3" />,
   },
   wrap_up: {
     label: "Wrap Up / EOD",
-    dotClass: "bg-purple-500",
-    badgeClass: "bg-purple-50 text-purple-700 border-purple-200",
+    dotClass: "bg-blue-500",
+    tone: "info",
     icon: <ClipboardCheck className="h-3 w-3" />,
   },
   offline: {
     label: "Not Checked In",
-    dotClass: "bg-slate-300",
-    badgeClass: "bg-muted/40 text-slate-600 border-border",
+    dotClass: "bg-slate-400 dark:bg-slate-500",
+    tone: "neutral",
     icon: <Clock className="h-3 w-3" />,
   },
 };
@@ -184,11 +185,11 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-indigo-600" />
+            <Activity className="h-4 w-4 text-muted-foreground" />
             <h3 className="text-sm font-bold text-foreground">
               Live Team Floor & Daily Standup
             </h3>
-            <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 border-indigo-200">
+            <Badge variant="outline" className="text-[10px] bg-muted/60 text-foreground border-border/80">
               {currentUser?.role === "team_lead" ? "My Team Pod" : "All Teams"}
             </Badge>
           </div>
@@ -243,7 +244,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
             onClick={handleOpenTargets}
             className="h-8 text-xs gap-1.5"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-indigo-600" />
+            <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground" />
             Daily Targets
           </Button>
           <Button
@@ -261,28 +262,30 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-        <div className="rounded-lg border border-slate-100 bg-muted/40/70 px-3 py-2">
-          <div className="text-[11px] font-medium text-slate-500">Checked In</div>
+        <div className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2">
+          <div className="text-[11px] font-medium text-muted-foreground">Checked In</div>
           <div className="text-lg font-bold text-foreground">
-            {checkedInCount} <span className="text-xs font-normal text-slate-400">/ {members.length}</span>
+            {checkedInCount} <span className="text-xs font-normal text-muted-foreground">/ {members.length}</span>
           </div>
         </div>
-        <div className="rounded-lg border border-emerald-100 bg-emerald-50/50 px-3 py-2">
-          <div className="text-[11px] font-medium text-emerald-600">Available Now</div>
-          <div className="text-lg font-bold text-emerald-700">{availableCount}</div>
+        <div className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2">
+          <div className="text-[11px] font-medium text-muted-foreground">Available Now</div>
+          <div className="text-lg font-bold text-foreground">{availableCount}</div>
         </div>
-        <div className="rounded-lg border border-rose-100 bg-rose-50/50 px-3 py-2">
-          <div className="text-[11px] font-medium text-rose-600">Overdue Tasks</div>
-          <div className="text-lg font-bold text-rose-700">{overdueTotal}</div>
+        <div className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2">
+          <div className="text-[11px] font-medium text-muted-foreground">Overdue Tasks</div>
+          <div className={`text-lg font-bold ${overdueTotal > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"}`}>
+            {overdueTotal}
+          </div>
         </div>
-        <div className="rounded-lg border border-amber-100 bg-amber-50/50 px-3 py-2">
-          <div className="text-[11px] font-medium text-amber-700">Pending Sign-off</div>
-          <div className="text-lg font-bold text-amber-800">{pendingReviewTotal}</div>
+        <div className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2">
+          <div className="text-[11px] font-medium text-muted-foreground">Pending Sign-off</div>
+          <div className="text-lg font-bold text-foreground">{pendingReviewTotal}</div>
         </div>
-        <div className="rounded-lg border border-purple-100 bg-purple-50/50 px-3 py-2">
-          <div className="text-[11px] font-medium text-purple-600">EOD Submitted</div>
-          <div className="text-lg font-bold text-purple-700">
-            {eodCount} <span className="text-xs font-normal text-purple-400">/ {members.length}</span>
+        <div className="rounded-lg border border-border/80 bg-muted/40 px-3 py-2">
+          <div className="text-[11px] font-medium text-muted-foreground">EOD Submitted</div>
+          <div className="text-lg font-bold text-foreground">
+            {eodCount} <span className="text-xs font-normal text-muted-foreground">/ {members.length}</span>
           </div>
         </div>
       </div>
@@ -347,20 +350,19 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
                       {checkinTimeStr ? (
-                        <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200 font-mono">
+                        <StatusDotBadge tone="positive" className="text-[10px] font-mono">
                           {checkinTimeStr}
-                        </Badge>
+                        </StatusDotBadge>
                       ) : (
-                        <Badge variant="outline" className="text-[10px] bg-muted/40 text-slate-500 border-border">
+                        <Badge variant="outline" className="text-[10px] bg-muted/40 text-muted-foreground border-border/80">
                           Not Checked In
                         </Badge>
                       )}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap">
-                      <Badge variant="outline" className={`text-[10px] gap-1 ${meta.badgeClass}`}>
-                        {meta.icon}
+                      <StatusDotBadge tone={meta.tone} className="text-[10px]">
                         {meta.label}
-                      </Badge>
+                      </StatusDotBadge>
                     </td>
                     <td className="py-2.5 px-3 max-w-[260px]">
                       {m.checkin?.morning_focus ? (
@@ -381,7 +383,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                           onClick={() => setEodPreviewMember(m)}
                           className="h-7 text-[11px] gap-1"
                         >
-                          <FileText className="h-3 w-3 text-purple-600" />
+                          <FileText className="h-3 w-3 text-muted-foreground" />
                           {eodTimeStr}
                         </Button>
                       ) : (
@@ -407,7 +409,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
             return (
               <div
                 key={m.user.id}
-                className="rounded-xl border border-border bg-muted/40/40 p-3.5 space-y-2.5 hover:border-indigo-200 transition-colors"
+                className="rounded-xl border border-border/80 bg-muted/40 p-3.5 space-y-2.5 hover:border-foreground/30 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -427,15 +429,14 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                       </div>
                     </div>
                   </div>
-                  <Badge variant="outline" className={`text-[10px] gap-1 shrink-0 ${meta.badgeClass}`}>
-                    {meta.icon}
+                  <StatusDotBadge tone={meta.tone} className="text-[10px] shrink-0">
                     {meta.label}
-                  </Badge>
+                  </StatusDotBadge>
                 </div>
 
                 {m.checkin?.morning_focus ? (
-                  <div className="rounded-md bg-card border border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-700">
-                    <span className="font-semibold text-indigo-600">Focus: </span>
+                  <div className="rounded-md bg-card border border-border/80 px-2.5 py-1.5 text-[11px] text-foreground">
+                    <span className="font-semibold text-foreground">Focus: </span>
                     {m.checkin.morning_focus}
                   </div>
                 ) : (
@@ -449,18 +450,18 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                       {m.autoStats.callsMade} / {m.target.calls_target} ({callsPct}%)
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                    <div className="h-full bg-indigo-600 rounded-full" style={{ width: `${callsPct}%` }} />
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div className="h-full bg-foreground/80 rounded-full" style={{ width: `${callsPct}%` }} />
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] pt-0.5">
-                    <span className="text-slate-600 font-medium">Tasks Done</span>
+                    <span className="text-muted-foreground font-medium">Tasks Done</span>
                     <span className="font-semibold text-foreground/90">
                       {m.autoStats.tasksCompleted} / {m.target.tasks_target} ({tasksPct}%)
                     </span>
                   </div>
-                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
-                    <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${tasksPct}%` }} />
+                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                    <div className="h-full bg-foreground/80 rounded-full" style={{ width: `${tasksPct}%` }} />
                   </div>
                 </div>
 
@@ -472,14 +473,13 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                     {m.autoStats.conversions} Converted
                   </Badge>
                   {m.bottlenecks.map((b, i) => (
-                    <Badge
+                    <StatusDotBadge
                       key={i}
-                      variant="outline"
-                      className="text-[10px] bg-rose-50 text-rose-700 border-rose-200 gap-1"
+                      tone="danger"
+                      className="text-[10px]"
                     >
-                      <AlertTriangle className="h-2.5 w-2.5" />
                       {b}
-                    </Badge>
+                    </StatusDotBadge>
                   ))}
                 </div>
 
@@ -490,7 +490,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                     onClick={() => setEodPreviewMember(m)}
                     className="w-full h-7 text-[11px] gap-1.5 bg-card"
                   >
-                    <FileText className="h-3 w-3 text-purple-600" />
+                    <FileText className="h-3 w-3 text-muted-foreground" />
                     View EOD Summary
                   </Button>
                 )}
@@ -505,7 +505,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
         <DialogContent className="sm:max-w-lg p-0">
           <DialogHeader className="px-6 py-4 border-b border-border/70 bg-muted/25">
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <Sparkles className="h-4 w-4 text-purple-600" />
+              <Sparkles className="h-4 w-4 text-muted-foreground" />
               EOD Summary — {eodPreviewMember?.user.name}
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
@@ -527,16 +527,16 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                     {eodPreviewMember.checkin?.eod_auto_stats?.callsMade ?? eodPreviewMember.autoStats.callsMade}
                   </div>
                 </div>
-                <div className="rounded-xl bg-emerald-500/10 p-3 text-center border border-emerald-500/20">
-                  <div className="text-[11px] text-emerald-700 dark:text-emerald-400">Connected</div>
-                  <div className="text-lg font-bold text-emerald-700 dark:text-emerald-400 mt-0.5">
+                <div className="rounded-xl bg-muted/40 p-3 text-center border border-border/80">
+                  <div className="text-[11px] text-muted-foreground">Connected</div>
+                  <div className="text-lg font-bold text-foreground mt-0.5">
                     {eodPreviewMember.checkin?.eod_auto_stats?.connectedCalls ??
                       eodPreviewMember.autoStats.connectedCalls}
                   </div>
                 </div>
-                <div className="rounded-xl bg-indigo-500/10 p-3 text-center border border-indigo-500/20">
-                  <div className="text-[11px] text-indigo-700 dark:text-indigo-400">Tasks Done</div>
-                  <div className="text-lg font-bold text-indigo-700 dark:text-indigo-400 mt-0.5">
+                <div className="rounded-xl bg-muted/40 p-3 text-center border border-border/80">
+                  <div className="text-[11px] text-muted-foreground">Tasks Done</div>
+                  <div className="text-lg font-bold text-foreground mt-0.5">
                     {eodPreviewMember.checkin?.eod_auto_stats?.tasksCompleted ??
                       eodPreviewMember.autoStats.tasksCompleted}
                   </div>
@@ -548,9 +548,9 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                   {eodPreviewMember.checkin?.eod_notes || "No notes provided."}
                 </p>
               </div>
-              <div className="rounded-xl border border-amber-500/30 p-3 bg-amber-500/10">
-                <div className="font-semibold text-amber-800 dark:text-amber-300 mb-1">Blockers / Help Needed</div>
-                <p className="text-amber-900 dark:text-amber-200 whitespace-pre-wrap leading-relaxed">
+              <div className="rounded-xl border border-border/80 p-3 bg-muted/40">
+                <div className="font-semibold text-foreground mb-1">Blockers / Help Needed</div>
+                <p className="text-muted-foreground whitespace-pre-wrap leading-relaxed">
                   {eodPreviewMember.checkin?.eod_blockers || "None reported."}
                 </p>
               </div>
@@ -564,7 +564,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
         <DialogContent className="sm:max-w-md p-0">
           <DialogHeader className="px-6 py-4 border-b border-border/70 bg-muted/25">
             <DialogTitle className="flex items-center gap-2 text-base font-bold">
-              <Target className="h-4 w-4 text-indigo-600" />
+              <Target className="h-4 w-4 text-muted-foreground" />
               Configure Daily Quotas & Targets
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">

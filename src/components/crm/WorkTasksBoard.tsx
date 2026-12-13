@@ -5,6 +5,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { User, WorkTask, WorkTaskType, WorkTaskRecurrence, TaskPriority } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Input } from "@/components/ui/input";
 import {
   CheckCircle2,
@@ -304,7 +305,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                 size="sm"
                 variant="outline"
                 onClick={() => setIsPlaybookOpen(true)}
-                className="h-8 gap-1.5 text-xs font-semibold border-indigo-200 text-indigo-700 hover:bg-indigo-50"
+                className="h-8 gap-1.5 text-xs font-semibold"
               >
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>SOP Playbooks</span>
@@ -365,13 +366,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
             return (
               <div
                 key={task.id}
-                className={`border rounded-2xl p-3.5 sm:p-4 bg-card transition-all space-y-3 ${
-                  isDone
-                    ? "border-emerald-500/30 bg-emerald-500/[0.03]"
-                    : task.is_blocked
-                    ? "border-amber-500/40 bg-amber-500/[0.02]"
-                    : "border-border/80"
-                }`}
+                className="border border-border/80 rounded-2xl p-3.5 sm:p-4 bg-card transition-all space-y-3"
               >
                 <div className="flex items-start gap-3">
                   {/* 1-Tap Progress / Done Checkbox Button */}
@@ -385,7 +380,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                     {busyTaskId === task.id ? (
                       <Loader2 className="w-6 h-6 animate-spin text-primary" />
                     ) : isDone ? (
-                      <CheckCircle2 className="w-6 h-6 text-emerald-500" />
+                      <CheckCircle2 className="w-6 h-6 text-foreground" />
                     ) : (
                       <Circle className="w-6 h-6 text-muted-foreground hover:text-primary" />
                     )}
@@ -437,7 +432,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                       {task.task_type === "recurring" && (
                         <Badge
                           variant="outline"
-                          className="gap-1 bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30 capitalize"
+                          className="gap-1 bg-muted/60 text-foreground border-border/80 capitalize"
                         >
                           <Repeat className="w-3 h-3" />
                           <span>{task.recurrence_rule || "daily"}</span>
@@ -448,7 +443,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                       {task.task_type === "timed" && timerLabel && (
                         <Badge
                           variant="outline"
-                          className="gap-1 bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/30"
+                          className="gap-1 bg-muted/60 text-foreground border-border/80"
                         >
                           <Timer className="w-3 h-3" />
                           <span>{timerLabel}</span>
@@ -489,40 +484,36 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                       )}
 
                       {task.approval_status === "pending_review" && (
-                        <Badge variant="outline" className="text-[10px] gap-1 bg-amber-50 text-amber-700 border-amber-200">
-                          <ShieldCheck className="w-3 h-3" />
+                        <StatusDotBadge tone="warning" className="text-[10px]">
                           Pending Sign-off
-                        </Badge>
+                        </StatusDotBadge>
                       )}
                       {task.approval_status === "approved" && (
-                        <Badge variant="outline" className="text-[10px] gap-1 bg-emerald-50 text-emerald-700 border-emerald-200">
-                          <ShieldCheck className="w-3 h-3" />
+                        <StatusDotBadge tone="positive" className="text-[10px]">
                           Approved{task.reviewed_by_name ? ` by ${task.reviewed_by_name}` : ""}
-                        </Badge>
+                        </StatusDotBadge>
                       )}
                       {task.approval_status === "revision_requested" && (
-                        <Badge variant="outline" className="text-[10px] gap-1 bg-rose-50 text-rose-700 border-rose-200">
-                          <RotateCcw className="w-3 h-3" />
+                        <StatusDotBadge tone="danger" className="text-[10px]">
                           Revision Requested
-                        </Badge>
+                        </StatusDotBadge>
                       )}
                       {(task.nudge_count || 0) > 0 && !isDone && (
-                        <Badge variant="outline" className="text-[10px] gap-1 bg-rose-600 text-white border-rose-600">
-                          <BellRing className="w-3 h-3" />
+                        <StatusDotBadge tone="danger" className="text-[10px]">
                           Nudged ({task.nudge_count}x)
-                        </Badge>
+                        </StatusDotBadge>
                       )}
                     </div>
 
                     {task.proof_notes && (
-                      <div className="rounded-lg bg-muted/40 border border-border/80 px-2.5 py-1.5 text-[11px] text-slate-700">
+                      <div className="rounded-lg bg-muted/40 border border-border/80 px-2.5 py-1.5 text-[11px] text-foreground">
                         <span className="font-semibold text-foreground">Proof: </span>
                         {task.proof_notes}
                       </div>
                     )}
 
                     {task.review_feedback && task.approval_status === "revision_requested" && (
-                      <div className="rounded-lg bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] text-rose-800">
+                      <div className="rounded-lg bg-muted/40 border border-border/80 px-2.5 py-1.5 text-[11px] text-foreground">
                         <span className="font-semibold">Lead Feedback: </span>
                         {task.review_feedback}
                       </div>
@@ -531,11 +522,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                     {/* Soft Dependency Warning + 1-Tap Remind */}
                     {task.depends_on && (
                       <div
-                        className={`flex items-center justify-between gap-2 flex-wrap p-2 rounded-xl border text-xs ${
-                          task.is_blocked
-                            ? "bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-300"
-                            : "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
-                        }`}
+                        className="flex items-center justify-between gap-2 flex-wrap p-2 rounded-xl border border-border/80 bg-muted/40 text-xs text-foreground"
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           {task.is_blocked ? (
@@ -559,7 +546,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                             size="sm"
                             onClick={() => handleRemind(task.id)}
                             disabled={remindedTaskIds[task.id]}
-                            className="h-7 px-2.5 text-[11px] gap-1 bg-background/80 border-amber-500/40"
+                            className="h-7 px-2.5 text-[11px] gap-1 bg-background/80"
                           >
                             <BellRing className="w-3 h-3" />
                             <span>{remindedTaskIds[task.id] ? "Reminded!" : "Remind"}</span>
@@ -581,7 +568,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                             className="w-full flex items-center gap-2 text-left text-xs py-1 px-2 rounded-lg hover:bg-muted/40 cursor-pointer"
                           >
                             {item.is_done ? (
-                              <CheckSquare className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                              <CheckSquare className="w-3.5 h-3.5 text-foreground shrink-0" />
                             ) : (
                               <Square className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                             )}
@@ -604,9 +591,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                       <div className="flex items-center gap-2 flex-1 min-w-[140px]">
                         <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden">
                           <div
-                            className={`h-full transition-all ${
-                              isDone ? "bg-emerald-500" : "bg-primary"
-                            }`}
+                            className="h-full transition-all bg-foreground/80"
                             style={{ width: `${task.progress_pct}%` }}
                           />
                         </div>
@@ -622,7 +607,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                             variant="outline"
                             size="sm"
                             onClick={() => handlePatchTask(task.id, { start_timer: true })}
-                            className="h-7 px-2 text-[11px] gap-1 text-violet-600 border-violet-500/30"
+                            className="h-7 px-2 text-[11px] gap-1"
                           >
                             <Play className="w-3 h-3" />
                             <span>Start</span>
@@ -635,7 +620,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                             size="sm"
                             disabled={busyTaskId === task.id}
                             onClick={() => handleNudge(task.id)}
-                            className="h-7 px-2 text-[11px] gap-1 text-rose-600 border-rose-200 hover:bg-rose-50"
+                            className="h-7 px-2 text-[11px] gap-1 text-rose-600 dark:text-rose-400 border-rose-500/30 hover:bg-rose-500/10"
                           >
                             <Send className="w-3 h-3" />
                             <span>Nudge</span>
@@ -648,7 +633,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                               size="sm"
                               disabled={busyTaskId === task.id}
                               onClick={() => handleReviewDecision(task.id, "approved")}
-                              className="h-7 px-2 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-700"
+                              className="h-7 px-2 text-[11px] gap-1"
                             >
                               <ShieldCheck className="w-3 h-3" />
                               <span>Approve</span>
@@ -662,7 +647,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                                 setReviewTask(task);
                                 setReviewFeedback("");
                               }}
-                              className="h-7 px-2 text-[11px] gap-1 text-amber-700 border-amber-200 hover:bg-amber-50"
+                              className="h-7 px-2 text-[11px] gap-1"
                             >
                               <RotateCcw className="w-3 h-3" />
                               <span>Revise</span>
@@ -966,7 +951,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           >
             <div className="px-6 py-4 border-b border-border/70 bg-muted/25 flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
-                <FileCheck2 className="w-4 h-4 text-indigo-600" />
+                <FileCheck2 className="w-4 h-4 text-muted-foreground" />
                 Completion Proof Required
               </h3>
               <button
@@ -987,14 +972,14 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                 value={proofText}
                 onChange={(e) => setProofText(e.target.value)}
                 placeholder="e.g. Updated 18 stale leads and scheduled callbacks for tomorrow 11 AM..."
-                className="w-full p-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30 resize-y"
+                className="w-full p-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring resize-y"
               />
             </div>
             <div className="px-6 py-3.5 border-t border-border/70 bg-muted/20 flex justify-end gap-2.5">
               <Button type="button" variant="outline" size="sm" className="h-9 px-4 rounded-xl" onClick={() => setProofTask(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="h-9 px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700">
+              <Button type="submit" size="sm" className="h-9 px-5 rounded-xl">
                 Submit Proof & Complete
               </Button>
             </div>
@@ -1018,7 +1003,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
           >
             <div className="px-6 py-4 border-b border-border/70 bg-muted/25 flex items-center justify-between">
               <h3 className="text-sm font-bold flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-amber-600" />
+                <RotateCcw className="w-4 h-4 text-muted-foreground" />
                 Request Task Revision
               </h3>
               <button
@@ -1039,14 +1024,14 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                 value={reviewFeedback}
                 onChange={(e) => setReviewFeedback(e.target.value)}
                 placeholder="e.g. Please include the list of lead IDs you followed up on..."
-                className="w-full p-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-amber-500/30 resize-y"
+                className="w-full p-3 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring resize-y"
               />
             </div>
             <div className="px-6 py-3.5 border-t border-border/70 bg-muted/20 flex justify-end gap-2.5">
               <Button type="button" variant="outline" size="sm" className="h-9 px-4 rounded-xl" onClick={() => setReviewTask(null)}>
                 Cancel
               </Button>
-              <Button type="submit" size="sm" className="h-9 px-5 rounded-xl bg-amber-600 hover:bg-amber-700">
+              <Button type="submit" size="sm" className="h-9 px-5 rounded-xl">
                 Send Back for Revision
               </Button>
             </div>

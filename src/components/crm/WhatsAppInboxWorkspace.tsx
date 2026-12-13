@@ -17,6 +17,7 @@ import { MetaWabaSetupWizard } from "@/components/crm/MetaWabaSetupWizard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { WhatsAppTemplateBubblePreview } from "@/components/crm/WhatsAppTemplateBubblePreview";
 import { prepareMediaForWhatsapp } from "@/lib/utils/imageCompress";
 import {
@@ -656,7 +657,7 @@ export function WhatsAppInboxWorkspace({
         }
       >
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-lg bg-emerald-600/15 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground border border-border/80 flex items-center justify-center shrink-0">
             <MessageSquare className="w-4 h-4" />
           </div>
           <div className="flex items-center gap-2 flex-wrap">
@@ -665,20 +666,16 @@ export function WhatsAppInboxWorkspace({
                 ? "WhatsApp Inbox (Evolution API)"
                 : "WhatsApp Business API"}
             </h2>
-            <Badge
-              variant="outline"
-              className={`text-[10px] font-semibold ${
-                settings.is_connected
-                  ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30"
-                  : "bg-amber-500/10 text-amber-600 border-amber-500/30"
-              }`}
+            <StatusDotBadge
+              tone={settings.is_connected ? "positive" : "warning"}
+              className="text-[10px] font-semibold"
             >
               {settings.is_connected
                 ? settings.provider === "evolution"
-                  ? "● Evolution Connected"
-                  : "● Meta WABA Connected"
+                  ? "Evolution Connected"
+                  : "Meta WABA Connected"
                 : "Setup Required"}
-            </Badge>
+            </StatusDotBadge>
           </div>
         </div>
 
@@ -757,7 +754,7 @@ export function WhatsAppInboxWorkspace({
               onClick={() => setMobilePane("chat")}
               className={`flex-1 py-1.5 px-3 rounded-lg font-semibold transition-colors truncate cursor-pointer ${
                 mobilePane === "chat"
-                  ? "bg-card text-emerald-600 shadow-2xs"
+                  ? "bg-card text-foreground shadow-2xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -790,7 +787,7 @@ export function WhatsAppInboxWorkspace({
                     onClick={() => setConvFilter(f)}
                     className={`px-2.5 py-1 rounded-md text-[11px] font-semibold capitalize cursor-pointer ${
                       convFilter === f
-                        ? "bg-emerald-600 text-white"
+                        ? "bg-primary text-primary-foreground"
                         : "bg-muted/50 text-muted-foreground hover:text-foreground"
                     }`}
                   >
@@ -836,12 +833,12 @@ export function WhatsAppInboxWorkspace({
                       }}
                       className={`w-full text-left px-3.5 py-3 transition-colors cursor-pointer flex items-start gap-2.5 border-l-2 ${
                         selected
-                          ? "bg-emerald-500/10 border-l-emerald-600"
+                          ? "bg-muted/70 border-l-foreground"
                           : "border-l-transparent hover:bg-muted/40"
                       }`}
                     >
                       <div className="relative shrink-0">
-                        <div className="w-9 h-9 rounded-full bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 font-bold text-xs flex items-center justify-center">
+                        <div className="w-9 h-9 rounded-full bg-muted text-foreground border border-border/80 font-bold text-xs flex items-center justify-center">
                           {(c.contact_name || c.lead_name || "W").charAt(0).toUpperCase()}
                         </div>
                         <span
@@ -873,20 +870,18 @@ export function WhatsAppInboxWorkspace({
                               {c.lead_code}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 bg-amber-500/10 text-amber-700 border-amber-500/30">
+                            <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5">
                               Unlinked
-                            </Badge>
+                            </StatusDotBadge>
                           )}
-                          <Badge
-                            variant="outline"
-                            className={`text-[10px] h-4 px-1.5 capitalize ${
-                              c.status === "resolved" ? "text-muted-foreground" : "text-emerald-600 border-emerald-500/30"
-                            }`}
+                          <StatusDotBadge
+                            tone={c.status === "resolved" ? "neutral" : "positive"}
+                            className="text-[10px] h-4 px-1.5 capitalize"
                           >
                             {c.status}
-                          </Badge>
+                          </StatusDotBadge>
                           {c.unread_count > 0 && (
-                            <Badge className="text-[10px] h-4 px-1.5 bg-emerald-600 text-white ml-auto">
+                            <Badge className="text-[10px] h-4 px-1.5 bg-primary text-primary-foreground ml-auto">
                               {c.unread_count}
                             </Badge>
                           )}
@@ -935,9 +930,9 @@ export function WhatsAppInboxWorkspace({
                       </button>
                     ) : (
                       <div className="flex items-center gap-2 mt-0.5">
-                        <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30">
+                        <StatusDotBadge tone="warning" className="text-[10px]">
                           Not in CRM
-                        </Badge>
+                        </StatusDotBadge>
                         <button
                           type="button"
                           onClick={async () => {
@@ -955,7 +950,7 @@ export function WhatsAppInboxWorkspace({
                               onShowToast?.(data.error || "Failed to save lead", "error");
                             }
                           }}
-                          className="text-[11px] font-semibold text-emerald-600 hover:underline cursor-pointer"
+                          className="text-[11px] font-semibold text-foreground hover:underline cursor-pointer"
                         >
                           + Save as Lead
                         </button>
@@ -967,13 +962,10 @@ export function WhatsAppInboxWorkspace({
                     {(() => {
                       if (settings.provider === "evolution") {
                         return (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] font-semibold gap-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                          >
-                            <Clock className="w-3 h-3" />
+                          <StatusDotBadge tone="positive" className="text-[10px] font-semibold">
+                            <Clock className="w-3 h-3 text-muted-foreground" />
                             <span>Evolution · Unlimited</span>
-                          </Badge>
+                          </StatusDotBadge>
                         );
                       }
                       const lastIn =
@@ -984,17 +976,13 @@ export function WhatsAppInboxWorkspace({
                       const hrsLeft = is24hOpen ? Math.max(0, Math.floor((24 * 3600000 - diffMs) / 3600000)) : 0;
                       const minsLeft = is24hOpen ? Math.max(0, Math.floor(((24 * 3600000 - diffMs) % 3600000) / 60000)) : 0;
                       return (
-                        <Badge
-                          variant="outline"
-                          className={`text-[10px] font-semibold gap-1 ${
-                            is24hOpen
-                              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
-                              : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
-                          }`}
+                        <StatusDotBadge
+                          tone={is24hOpen ? "positive" : "warning"}
+                          className="text-[10px] font-semibold"
                         >
-                          {is24hOpen ? <Clock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
+                          {is24hOpen ? <Clock className="w-3 h-3 text-muted-foreground" /> : <Lock className="w-3 h-3 text-muted-foreground" />}
                           <span>{is24hOpen ? `24h Open · ${hrsLeft}h ${minsLeft}m` : "Template Only"}</span>
-                        </Badge>
+                        </StatusDotBadge>
                       );
                     })()}
                     {canManageTemplates && (
@@ -1018,7 +1006,7 @@ export function WhatsAppInboxWorkspace({
                       onClick={handleToggleConvStatus}
                       className="h-8 text-xs gap-1 cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground" />
                       <span>{activeConv.status === "resolved" ? "Reopen" : "Resolve"}</span>
                     </Button>
                   </div>
@@ -1072,7 +1060,7 @@ export function WhatsAppInboxWorkspace({
                                   isOutbound
                                     ? m.status === "failed"
                                       ? "bg-rose-600 text-white rounded-br-xs"
-                                      : "bg-emerald-600 text-white rounded-br-xs"
+                                      : "bg-primary text-primary-foreground rounded-br-xs"
                                     : "bg-card border border-border/80 text-foreground rounded-bl-xs"
                                 }`}
                               >
@@ -1147,7 +1135,7 @@ export function WhatsAppInboxWorkspace({
                                 )}
                                 <div
                                   className={`flex items-center justify-end gap-1.5 text-[10px] ${
-                                    isOutbound ? "text-emerald-100" : "text-muted-foreground"
+                                    isOutbound ? "text-primary-foreground/75" : "text-muted-foreground"
                                   }`}
                                 >
                                   {m.sent_by_name && isOutbound && <span>{m.sent_by_name} ·</span>}
@@ -1160,7 +1148,7 @@ export function WhatsAppInboxWorkspace({
                                   {isOutbound && (
                                     <>
                                       {(m.status as any) === "sending" && <Loader2 className="w-3 h-3 animate-spin" />}
-                                      {m.status === "read" && <CheckCheck className="w-3 h-3 text-sky-200" />}
+                                      {m.status === "read" && <CheckCheck className="w-3 h-3 text-primary-foreground" />}
                                       {m.status === "delivered" && <CheckCheck className="w-3 h-3" />}
                                       {m.status === "sent" && <Check className="w-3 h-3" />}
                                       {m.status === "failed" && <XCircle className="w-3 h-3 text-rose-200" />}
@@ -1195,7 +1183,7 @@ export function WhatsAppInboxWorkspace({
                           onClick={() => handleSelectTemplate(t)}
                           className={`text-[11px] px-2 py-0.5 rounded-md border shrink-0 cursor-pointer ${
                             selectedTemplate?.id === t.id
-                              ? "bg-emerald-600 text-white border-emerald-600 font-semibold"
+                              ? "bg-primary text-primary-foreground border-primary font-semibold"
                               : "border-border bg-muted/40 hover:bg-muted text-foreground"
                           }`}
                         >
@@ -1207,9 +1195,9 @@ export function WhatsAppInboxWorkspace({
 
                   {/* Selected Template Variable Auto-fill Card */}
                   {selectedTemplate && (
-                    <div className="p-2.5 rounded-xl bg-emerald-500/5 border border-emerald-500/20 space-y-2 text-xs max-h-[240px] overflow-y-auto">
+                    <div className="p-2.5 rounded-xl bg-muted/40 border border-border/80 space-y-2 text-xs max-h-[240px] overflow-y-auto">
                       <div className="flex items-center justify-between">
-                        <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+                        <span className="font-semibold text-foreground">
                           Sending Template: <code className="font-mono">{selectedTemplate.name}</code>
                         </span>
                         <button
@@ -1232,7 +1220,7 @@ export function WhatsAppInboxWorkspace({
                               ].filter((s) => s.val);
                               return (
                                 <div key={v.name} className="flex items-center gap-1.5">
-                                  <span className="w-11 shrink-0 text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300 truncate">
+                                  <span className="w-11 shrink-0 text-[10px] font-mono font-semibold text-muted-foreground truncate">
                                     {`{{${v.name}}}`}
                                   </span>
                                   <Input
@@ -1287,9 +1275,9 @@ export function WhatsAppInboxWorkspace({
                   {attachedMedia && (
                     <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-muted border border-border text-xs">
                       {attachedMedia.type === "image" ? (
-                        <ImageIcon className="w-3.5 h-3.5 text-emerald-600" />
+                        <ImageIcon className="w-3.5 h-3.5 text-muted-foreground" />
                       ) : (
-                        <FileText className="w-3.5 h-3.5 text-indigo-600" />
+                        <FileText className="w-3.5 h-3.5 text-muted-foreground" />
                       )}
                       <span className="truncate max-w-[200px]">{attachedMedia.name}</span>
                       <button
@@ -1335,7 +1323,7 @@ export function WhatsAppInboxWorkspace({
                       disabled={aiLoading}
                       onClick={handleAskAi}
                       title="Gemini AI Copilot (Reply drafts, summary & 1-click lead updates)"
-                      className="h-9 px-2.5 text-xs gap-1 border-indigo-500/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/10 cursor-pointer shrink-0"
+                      className="h-9 px-2.5 text-xs gap-1 border-border/80 text-foreground hover:bg-muted cursor-pointer shrink-0"
                     >
                       {aiLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1349,7 +1337,7 @@ export function WhatsAppInboxWorkspace({
                       title="Attach Image / Video / PDF"
                     >
                       {uploadingMedia ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                        <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
                       ) : (
                         <Paperclip className="w-4 h-4 text-muted-foreground" />
                       )}
@@ -1382,7 +1370,7 @@ export function WhatsAppInboxWorkspace({
                           className="h-9 text-xs flex-1"
                         />
                       ) : (
-                        <div className="h-9 px-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px] flex items-center gap-2 flex-1 truncate">
+                        <div className="h-9 px-3 rounded-lg border border-border/80 bg-muted/50 text-muted-foreground text-[11px] flex items-center gap-2 flex-1 truncate">
                           <Lock className="w-3.5 h-3.5 shrink-0" />
                           <span className="truncate">
                             24h window closed — select an Approved Template above to message this lead.
@@ -1393,7 +1381,7 @@ export function WhatsAppInboxWorkspace({
                     <Button
                       type="submit"
                       disabled={sending || (!selectedTemplate && !attachedMedia && !replyText.trim())}
-                      className="h-9 px-4 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 cursor-pointer ml-auto"
+                      className="h-9 px-4 text-xs font-semibold gap-1.5 cursor-pointer ml-auto"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>
@@ -1430,7 +1418,7 @@ export function WhatsAppInboxWorkspace({
         >
           <div className="flex items-center justify-between gap-2 flex-wrap border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-emerald-600" />
+              <KeyRound className="w-4 h-4 text-muted-foreground" />
               <span className="text-sm font-bold text-foreground">WhatsApp Connection (Zero Middleman)</span>
             </div>
             <div className="flex items-center gap-1.5">
@@ -1461,7 +1449,7 @@ export function WhatsAppInboxWorkspace({
                 onClick={handleTestConnection}
                 className="h-8 text-xs gap-1.5 cursor-pointer"
               >
-                {testingConn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5 text-emerald-600" />}
+                {testingConn ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UserCheck className="w-3.5 h-3.5 text-muted-foreground" />}
                 <span>Test Connection</span>
               </Button>
             </div>
@@ -1489,7 +1477,7 @@ export function WhatsAppInboxWorkspace({
                   onClick={() => setSettings({ ...settings, provider: p.id as any })}
                   className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
                     selected
-                      ? "border-emerald-600 bg-emerald-500/10 ring-1 ring-emerald-500/30"
+                      ? "border-foreground bg-muted/60 ring-1 ring-foreground/20"
                       : "border-border bg-background hover:bg-muted/40"
                   }`}
                 >
@@ -1511,7 +1499,7 @@ export function WhatsAppInboxWorkspace({
             />
           ) : (
             <div className="space-y-3 text-xs">
-              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-1">
+              <div className="rounded-xl border border-border/80 bg-muted/40 p-3 space-y-1">
                 <div className="font-semibold text-foreground">
                   How to connect Evolution API (Self-Hosted QR — No 24h / Template Limits)
                 </div>
@@ -1560,7 +1548,7 @@ export function WhatsAppInboxWorkspace({
                   size="sm"
                   disabled={loadingQr}
                   onClick={handleConnectEvolutionQr}
-                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                  className="h-8 text-xs cursor-pointer"
                 >
                   {loadingQr ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : null}
                   <span>Connect &amp; Show QR</span>
@@ -1620,7 +1608,7 @@ export function WhatsAppInboxWorkspace({
               </div>
 
               {evoQrBase64 && (
-                <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col items-center gap-2">
+                <div className="p-4 rounded-xl border border-border/80 bg-muted/40 flex flex-col items-center gap-2">
                   <div className="text-xs font-semibold text-foreground">
                     Scan with WhatsApp → Settings → Linked Devices
                   </div>
@@ -1656,7 +1644,7 @@ export function WhatsAppInboxWorkspace({
                 }}
                 className="h-8 text-xs gap-1 cursor-pointer"
               >
-                {copiedWebhook ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedWebhook ? <Check className="w-3.5 h-3.5 text-foreground" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedWebhook ? "Copied" : "Copy"}</span>
               </Button>
             </div>
@@ -1665,7 +1653,7 @@ export function WhatsAppInboxWorkspace({
           <Button
             type="submit"
             disabled={savingSettings}
-            className="h-9 px-5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+            className="h-9 px-5 text-xs font-semibold cursor-pointer"
           >
             {savingSettings ? "Saving..." : "Save WhatsApp Configuration"}
           </Button>
@@ -1678,7 +1666,7 @@ export function WhatsAppInboxWorkspace({
         >
           <div className="flex items-center justify-between border-b border-border/60 pb-3">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-600" />
+              <Sparkles className="w-4 h-4 text-muted-foreground" />
               <span className="text-sm font-bold text-foreground">Gemini AI Copilot & Knowledge Base</span>
             </div>
             <Button
@@ -1692,7 +1680,7 @@ export function WhatsAppInboxWorkspace({
               {testingAiConn ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                <Sparkles className="w-3.5 h-3.5 text-muted-foreground" />
               )}
               <span>Test Gemini</span>
             </Button>
@@ -1738,7 +1726,7 @@ export function WhatsAppInboxWorkspace({
                 value={aiSettings.knowledge_base}
                 onChange={(e) => setAiSettings({ ...aiSettings, knowledge_base: e.target.value })}
                 placeholder="Example: BBA (3 Years) - ₹1.2L/yr, 50% in 12th. MBA (2 Years) - ₹2.4L/yr. Campus: Salt Lake Sector V, Kolkata. Hostel available..."
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
 
@@ -1749,7 +1737,7 @@ export function WhatsAppInboxWorkspace({
                 value={aiSettings.guardrails}
                 onChange={(e) => setAiSettings({ ...aiSettings, guardrails: e.target.value })}
                 placeholder="Never invent fee figures or deadlines not listed above."
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500/30"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring/30"
               />
             </div>
           </div>
@@ -1767,7 +1755,7 @@ export function WhatsAppInboxWorkspace({
             <Button
               type="submit"
               disabled={savingAiSettings}
-              className="h-9 px-5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer"
+              className="h-9 px-5 text-xs font-semibold cursor-pointer"
             >
               {savingAiSettings ? "Saving..." : "Save AI Settings"}
             </Button>

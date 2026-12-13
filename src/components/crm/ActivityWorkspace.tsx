@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { ActivityLog } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Input } from "@/components/ui/input";
 import {
   Dialog,
@@ -52,24 +53,24 @@ export function ActivityWorkspace() {
   const getActionBadge = (actionType: string) => {
     switch (actionType.toLowerCase()) {
       case "bulk_assign":
-        return <Badge variant="outline" className="text-blue-500 border-blue-500/30 bg-blue-500/10">Bulk Assign</Badge>;
+        return <StatusDotBadge tone="info">Bulk Assign</StatusDotBadge>;
       case "status_update":
-        return <Badge variant="outline" className="text-amber-500 border-amber-500/30 bg-amber-500/10">Status Update</Badge>;
+        return <StatusDotBadge tone="warning">Status Update</StatusDotBadge>;
       case "import":
-        return <Badge variant="outline" className="text-emerald-500 border-emerald-500/30 bg-emerald-500/10">CSV Import</Badge>;
+        return <StatusDotBadge tone="positive">CSV Import</StatusDotBadge>;
       case "bulk_delete":
-        return <Badge variant="destructive">Bulk Delete</Badge>;
+        return <StatusDotBadge tone="danger">Bulk Delete</StatusDotBadge>;
       case "lead_merge":
-        return <Badge variant="outline" className="text-indigo-500 border-indigo-500/30 bg-indigo-500/10">Duplicate Merge</Badge>;
+        return <StatusDotBadge tone="neutral">Duplicate Merge</StatusDotBadge>;
       case "auto_distribute":
-        return <Badge variant="outline" className="text-purple-500 border-purple-500/30 bg-purple-500/10">Auto-Routing</Badge>;
+        return <StatusDotBadge tone="info">Auto-Routing</StatusDotBadge>;
       case "disposition_logged":
       case "call_logged":
-        return <Badge variant="outline" className="text-cyan-500 border-cyan-500/30 bg-cyan-500/10">Call Logged</Badge>;
+        return <StatusDotBadge tone="info">Call Logged</StatusDotBadge>;
       case "whatsapp_sent":
-        return <Badge variant="outline" className="text-emerald-600 border-emerald-600/30 bg-emerald-600/10">WhatsApp</Badge>;
+        return <StatusDotBadge tone="positive">WhatsApp</StatusDotBadge>;
       default:
-        return <Badge variant="secondary">{actionType}</Badge>;
+        return <StatusDotBadge tone="neutral">{actionType}</StatusDotBadge>;
     }
   };
 
@@ -94,7 +95,7 @@ export function ActivityWorkspace() {
       <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shrink-0">
+            <div className="w-7 h-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
               <History className="w-4 h-4" />
             </div>
             <h1 className="text-base font-bold tracking-tight text-foreground">

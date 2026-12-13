@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/table";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { formatPhoneDisplay } from "@/lib/utils/phoneNormalizer";
@@ -87,13 +88,9 @@ function InlineScoreCell({
 
   const scoreNum = initialScore || 0;
   const colorClass =
-    scoreNum >= 75
-      ? "text-emerald-600 bg-emerald-500/10 border-emerald-500/20"
-      : scoreNum >= 50
-      ? "text-blue-600 bg-blue-500/10 border-blue-500/20"
-      : scoreNum >= 25
-      ? "text-amber-600 bg-amber-500/10 border-amber-500/20"
-      : "text-muted-foreground bg-muted/60 border-border/80";
+    scoreNum >= 25
+      ? "text-foreground bg-muted/60 border-border/80"
+      : "text-muted-foreground bg-muted/40 border-border/60";
 
   return (
     <button
@@ -203,63 +200,23 @@ export function LeadsTable({
   const getStatusBadge = (status: string) => {
     switch (status.toLowerCase()) {
       case "new":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-blue-50 text-blue-700 border-blue-200/70 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-            <span>New</span>
-          </span>
-        );
+        return <StatusDotBadge tone="info">New</StatusDotBadge>;
       case "contacted":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-amber-50 text-amber-700 border-amber-200/70 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-            <span>Contacted</span>
-          </span>
-        );
+        return <StatusDotBadge tone="warning">Contacted</StatusDotBadge>;
       case "interested":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-emerald-50 text-emerald-700 border-emerald-200/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-            <span>Interested</span>
-          </span>
-        );
+        return <StatusDotBadge tone="positive">Interested</StatusDotBadge>;
       case "admitted":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-indigo-50 text-indigo-700 border-indigo-200/70 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-            <span>Admitted</span>
-          </span>
-        );
+        return <StatusDotBadge tone="positive">Admitted</StatusDotBadge>;
       case "follow-up":
       case "follow_up":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-violet-50 text-violet-700 border-violet-200/70 dark:bg-violet-950/40 dark:text-violet-300 dark:border-violet-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-violet-500" />
-            <span>Follow-up</span>
-          </span>
-        );
+        return <StatusDotBadge tone="info">Follow-up</StatusDotBadge>;
       case "not interested":
       case "not_interested":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-rose-50 text-rose-700 border-rose-200/70 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
-            <span>Not Interested</span>
-          </span>
-        );
+        return <StatusDotBadge tone="danger">Not Interested</StatusDotBadge>;
       case "unreachable":
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-orange-50 text-orange-700 border-orange-200/70 dark:bg-orange-950/40 dark:text-orange-300 dark:border-orange-800/40">
-            <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
-            <span>Unreachable</span>
-          </span>
-        );
+        return <StatusDotBadge tone="warning">Unreachable</StatusDotBadge>;
       default:
-        return (
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border bg-muted text-muted-foreground border-border/80">
-            <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60" />
-            <span>{status}</span>
-          </span>
-        );
+        return <StatusDotBadge tone="neutral">{status}</StatusDotBadge>;
     }
   };
 
@@ -272,25 +229,22 @@ export function LeadsTable({
     return (
       <div className="flex items-center gap-1 flex-wrap">
         {attempts > 0 && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold border",
-              attempts >= 3
-                ? "bg-rose-500/10 text-rose-600 border-rose-500/30 dark:text-rose-400"
-                : "bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400"
-            )}
+          <StatusDotBadge
+            tone={attempts >= 3 ? "danger" : "warning"}
+            className="font-mono text-[10px] px-1.5"
             title={`${attempts} call attempt(s) made (Max: 3)`}
           >
             <span>Att #{attempts}/3</span>
-          </span>
+          </StatusDotBadge>
         )}
         {isCoolingDown && (
-          <span
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-blue-500/10 text-blue-700 border border-blue-500/30 dark:text-blue-400 animate-pulse"
+          <StatusDotBadge
+            tone="info"
+            className="text-[10px] px-1.5"
             title={`Retry cooldown active until ${new Date(lead.cooldown_until!).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`}
           >
-            <span>⏳ Cooldown</span>
-          </span>
+            <span>Cooldown</span>
+          </StatusDotBadge>
         )}
       </div>
     );
@@ -456,7 +410,7 @@ export function LeadsTable({
                         </span>
                       ) : null}
                       {rawAttrs.jee_percentile && (
-                        <span className="px-1.5 py-0.2 text-[10px] font-mono rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-500/20">
+                        <span className="px-1.5 py-0.2 text-[10px] font-mono rounded bg-muted/60 text-foreground font-bold border border-border/80">
                           JEE {rawAttrs.jee_percentile}%
                         </span>
                       )}
@@ -480,9 +434,9 @@ export function LeadsTable({
 
                 {/* Scheduled Callback Alert */}
                 {lead.callback_at && (
-                  <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400">
+                  <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-muted/60 border border-border/80 text-foreground">
                     <div className="flex items-center gap-1.5 font-medium text-[11px]">
-                      <Clock className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
+                      <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       <span>Callback: {new Date(lead.callback_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
                     </div>
                   </div>
@@ -570,7 +524,7 @@ export function LeadsTable({
                   <button
                     onClick={(e) => handleTriggerCall(lead.id, e)}
                     disabled={dialingLeadId === lead.id}
-                    className="col-span-1 h-8 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer"
+                    className="col-span-1 h-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer"
                     title="Direct Phone Call"
                   >
                     {dialingLeadId === lead.id ? (
@@ -589,7 +543,7 @@ export function LeadsTable({
                 {lead.phone && lead.whatsapp_status !== "invalid" ? (
                   <button
                     onClick={(e) => handleTriggerWhatsApp(lead.id, e)}
-                    className="col-span-1 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer hover:bg-emerald-500/20"
+                    className="col-span-1 h-8 rounded-lg bg-muted/60 border border-border/80 text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer hover:bg-muted"
                     title="Message on WhatsApp"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
@@ -885,20 +839,22 @@ export function LeadsTable({
                                 {lead.lead_code}
                               </span>
                               {lead.is_reassigned && (
-                                <span
-                                  className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                                <StatusDotBadge
+                                  tone="warning"
+                                  className="text-[10px] py-0 px-1.5 shrink-0"
                                   title={`Reassigned · Prev: ${lead.previous_disposition_name || "Contacted"}${lead.previous_counselor_name ? ` by ${lead.previous_counselor_name}` : ""}`}
                                 >
                                   Reassigned
-                                </span>
+                                </StatusDotBadge>
                               )}
                               {lead.pending_call_disposition && (
-                                <span
-                                  className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                                <StatusDotBadge
+                                  tone="warning"
+                                  className="text-[10px] py-0 px-1.5 shrink-0"
                                   title={`Synced ${lead.pending_call_disposition.call_type} call (${lead.pending_call_disposition.duration_sec}s) has no disposition saved after it`}
                                 >
                                   Pending Disp
-                                </span>
+                                </StatusDotBadge>
                               )}
                             </div>
                             {/* Mobile Academic Sub-line: Stream & School */}
@@ -960,7 +916,7 @@ export function LeadsTable({
                               {lead.whatsapp_status !== "invalid" && (
                                 <button
                                   onClick={(e) => handleTriggerWhatsApp(lead.id, e)}
-                                  className="p-1 hover:bg-emerald-500/15 text-emerald-600 rounded-md transition-colors inline-flex items-center cursor-pointer"
+                                  className="p-1 hover:bg-muted text-muted-foreground hover:text-foreground rounded-md transition-colors inline-flex items-center cursor-pointer"
                                   title="Open WhatsApp"
                                 >
                                   <MessageSquare className="w-3.5 h-3.5" />
@@ -1194,13 +1150,9 @@ export function LeadsTable({
                         if (isTelecaller) {
                           const scoreNum = Number(val || 0);
                           const colorClass =
-                            scoreNum >= 75
-                              ? "text-emerald-600 bg-emerald-500/10 border-emerald-500/20"
-                              : scoreNum >= 50
-                              ? "text-blue-600 bg-blue-500/10 border-blue-500/20"
-                              : scoreNum >= 25
-                              ? "text-amber-600 bg-amber-500/10 border-amber-500/20"
-                              : "text-muted-foreground bg-muted/60 border-border/80";
+                            scoreNum >= 25
+                              ? "text-foreground bg-muted/60 border-border/80"
+                              : "text-muted-foreground bg-muted/40 border-border/60";
                           return (
                             <TableCell key={col.key_name} className="hidden md:table-cell">
                               <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border ${colorClass}`}>

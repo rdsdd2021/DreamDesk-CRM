@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from "react";
 import { CrmPolicy } from "@/types/crm";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -166,13 +167,13 @@ export function PoliciesWorkspace() {
       {/* Compact Header */}
       <div className="bg-card border border-border/80 rounded-xl px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-blue-600/10 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-500/20 shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
             <ShieldCheck className="w-4 h-4" />
           </div>
           <h1 className="text-base font-bold tracking-tight text-foreground truncate">
             Governance &amp; Policy System
           </h1>
-          <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-600 border-blue-500/30 hidden sm:inline-flex">
+          <Badge variant="outline" className="text-[10px] bg-muted/60 text-foreground border-border/80 hidden sm:inline-flex">
             Institutional Guardrails
           </Badge>
         </div>
@@ -194,12 +195,12 @@ export function PoliciesWorkspace() {
         <div
           className={`px-3 py-2 rounded-xl text-xs flex items-center gap-2 border animate-in slide-in-from-top-2 ${
             notification.type === "success"
-              ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
+              ? "bg-muted/60 text-foreground border-border/80"
               : "bg-destructive/10 text-destructive border-destructive/30"
           }`}
         >
           {notification.type === "success" ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-muted-foreground" />
           ) : (
             <AlertCircle className="w-4 h-4 shrink-0 text-destructive" />
           )}
@@ -210,7 +211,7 @@ export function PoliciesWorkspace() {
       {/* Unified 4-Stat Strip */}
       <div className="bg-card border border-border/80 rounded-xl shadow-2xs grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border/70 overflow-hidden">
         <div className="py-2 px-3 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center border border-amber-500/20 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
             <Lock className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -224,7 +225,7 @@ export function PoliciesWorkspace() {
         </div>
 
         <div className="py-2 px-3 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center border border-blue-500/20 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
             <Users className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -238,7 +239,7 @@ export function PoliciesWorkspace() {
         </div>
 
         <div className="py-2 px-3 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center border border-purple-500/20 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
             <Clock className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -252,7 +253,7 @@ export function PoliciesWorkspace() {
         </div>
 
         <div className="py-2 px-3 flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20 shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
             <History className="w-4 h-4" />
           </div>
           <div className="min-w-0">
@@ -274,20 +275,20 @@ export function PoliciesWorkspace() {
             <CardHeader className="px-4 py-3 border-b border-border/60">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20 shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center border border-border/80 shrink-0">
                     <ShieldAlert className="w-4 h-4" />
                   </div>
                   <div>
                     <CardTitle className="text-sm font-bold text-foreground flex items-center gap-2">
                       Counselor Ownership Lock Policy
                       {isCounselorLockEnabled ? (
-                        <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-[10px] font-semibold">
+                        <StatusDotBadge tone="positive" className="text-[10px]">
                           Active &amp; Enforced
-                        </Badge>
+                        </StatusDotBadge>
                       ) : (
-                        <Badge variant="outline" className="text-muted-foreground text-[10px]">
+                        <StatusDotBadge tone="neutral" className="text-[10px]">
                           Suspended
-                        </Badge>
+                        </StatusDotBadge>
                       )}
                     </CardTitle>
                     <CardDescription className="text-[11px] text-muted-foreground">
@@ -357,14 +358,14 @@ export function PoliciesWorkspace() {
                 {/* Exempt Roles Display */}
                 <div className="space-y-1.5 pt-2.5 border-t border-border/60">
                   <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                    <ShieldCheck className="w-3.5 h-3.5 text-muted-foreground" />
                     <span>Authorized Override Roles (Emergency Reassignment)</span>
                   </label>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="secondary" className="text-[11px] font-medium px-2 py-0.5 bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                    <Badge variant="secondary" className="text-[11px] font-medium px-2 py-0.5 bg-muted/60 text-foreground border border-border/80">
                       System Administrator (admin)
                     </Badge>
-                    <Badge variant="secondary" className="text-[11px] font-medium px-2 py-0.5 bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20">
+                    <Badge variant="secondary" className="text-[11px] font-medium px-2 py-0.5 bg-muted/60 text-foreground border border-border/80">
                       Admissions Team Leader (team_lead)
                     </Badge>
                     <span className="text-[11px] text-muted-foreground">
@@ -440,13 +441,13 @@ export function PoliciesWorkspace() {
                       {inspectionResult.leadCode}
                     </span>
                     {inspectionResult.isLocked ? (
-                      <Badge className="bg-amber-500/10 text-amber-600 border-amber-500/30 text-[10px] flex items-center gap-1 font-semibold">
+                      <StatusDotBadge tone="warning" className="text-[10px]">
                         <Lock className="w-3 h-3" /> Call Locked
-                      </Badge>
+                      </StatusDotBadge>
                     ) : (
-                      <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-[10px] flex items-center gap-1 font-semibold">
+                      <StatusDotBadge tone="positive" className="text-[10px]">
                         <Unlock className="w-3 h-3" /> Reassignment Open
-                      </Badge>
+                      </StatusDotBadge>
                     )}
                   </div>
 
@@ -471,7 +472,7 @@ export function PoliciesWorkspace() {
                     {inspectionResult.isLocked && (
                       <div className="flex justify-between py-0.5 border-b border-border/40">
                         <span className="text-muted-foreground">Lock Remaining:</span>
-                        <span className="font-bold text-amber-600 dark:text-amber-400">
+                        <span className="font-bold text-foreground">
                           {inspectionResult.daysRemaining} Day(s) Left
                         </span>
                       </div>
@@ -479,11 +480,7 @@ export function PoliciesWorkspace() {
                   </div>
 
                   <div
-                    className={`p-2 rounded-lg text-[11px] leading-relaxed ${
-                      inspectionResult.isLocked
-                        ? "bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/20"
-                        : "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20"
-                    }`}
+                    className="p-2 rounded-lg text-[11px] leading-relaxed bg-muted/60 text-foreground border border-border/80"
                   >
                     {inspectionResult.isLocked ? (
                       <>
@@ -526,10 +523,10 @@ export function PoliciesWorkspace() {
           <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 space-y-1">
             <div className="font-semibold text-foreground flex items-center justify-between">
               <span className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                <ShieldCheck className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>Counselor Scope Isolation</span>
               </span>
-              <Badge className="bg-emerald-500/10 text-emerald-600 border-emerald-500/30 text-[10px]">Active</Badge>
+              <StatusDotBadge tone="positive" className="text-[10px]">Active</StatusDotBadge>
             </div>
             <p>
               Counselors can only view and manage leads assigned to their user ID, preventing cross-pipeline leakage.
@@ -538,10 +535,10 @@ export function PoliciesWorkspace() {
           <div className="p-2.5 rounded-lg bg-muted/40 border border-border/50 space-y-1">
             <div className="font-semibold text-foreground flex items-center justify-between">
               <span className="flex items-center gap-1.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>Anti-Duplicate Ingestion Guard</span>
               </span>
-              <Badge className="bg-blue-500/10 text-blue-600 border-blue-500/30 text-[10px]">Active</Badge>
+              <StatusDotBadge tone="positive" className="text-[10px]">Active</StatusDotBadge>
             </div>
             <p>
               Prevents duplicate student leads across CSV imports and manual intake via normalized phone and email matching.

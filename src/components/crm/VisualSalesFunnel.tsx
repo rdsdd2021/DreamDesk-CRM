@@ -31,6 +31,7 @@ interface VisualSalesFunnelProps {
   totalLeads?: number;
   unloggedLeads?: number;
   editable?: boolean;
+  embedded?: boolean;
   onCategoriesChanged?: () => void;
   onEditRecipe?: (disp: Disposition) => void;
   onCreateRecipeForCategory?: (categoryId: string) => void;
@@ -49,6 +50,7 @@ export function VisualSalesFunnel({
   totalLeads = 0,
   unloggedLeads = 0,
   editable = false,
+  embedded = false,
   onCategoriesChanged,
   onEditRecipe,
   onCreateRecipeForCategory,
@@ -298,40 +300,46 @@ export function VisualSalesFunnel({
   );
 
   return (
-    <div className="bg-card border border-border/80 rounded-xl p-4 shadow-2xs space-y-4">
+    <div
+      className={
+        embedded
+          ? "space-y-4"
+          : "bg-card border border-border/80 rounded-xl p-4 shadow-2xs space-y-4"
+      }
+    >
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-            <Filter className="w-3.5 h-3.5" />
+      {!embedded && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Filter className="w-4 h-4 text-muted-foreground shrink-0" />
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <span>Visual Sales Funnel</span>
+                <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
+                  {totalLeads.toLocaleString()} Total Leads
+                </Badge>
+                {unloggedLeads > 0 && (
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    ({unloggedLeads.toLocaleString()} unlogged / new)
+                  </span>
+                )}
+              </h2>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <span>Visual Sales Funnel</span>
-              <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
-                {totalLeads.toLocaleString()} Total Leads
-              </Badge>
-              {unloggedLeads > 0 && (
-                <span className="text-[11px] font-normal text-muted-foreground">
-                  ({unloggedLeads.toLocaleString()} unlogged / new)
-                </span>
-              )}
-            </h2>
-          </div>
-        </div>
 
-        {editable && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={startAdd}
-            className="h-7 px-2.5 text-xs font-semibold gap-1 border-primary/30 text-primary hover:bg-primary/5 cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Add Funnel Stage</span>
-          </Button>
-        )}
-      </div>
+          {editable && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={startAdd}
+              className="h-7 px-2.5 text-xs font-semibold gap-1 border-border/80 text-foreground hover:bg-accent cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Funnel Stage</span>
+            </Button>
+          )}
+        </div>
+      )}
 
       {showAddForm && renderStageForm(handleSaveNew, () => setShowAddForm(false), "Create Stage")}
 
@@ -354,7 +362,7 @@ export function VisualSalesFunnel({
               {editingId === stage.id ? (
                 renderStageForm(handleSaveEdit, () => setEditingId(null), "Save Stage")
               ) : (
-                <div className="flex flex-col md:flex-row md:items-center gap-2.5 p-2.5 rounded-lg border border-border/70 bg-muted/15 hover:bg-muted/30 transition-colors">
+                <div className="flex flex-col md:flex-row md:items-center gap-2.5 p-2.5 rounded-lg border border-border/70 bg-card hover:bg-muted/20 transition-colors">
                   {/* Left: Stage Identity */}
                   <div className="md:w-64 shrink-0 flex items-center gap-2.5">
                     <span className="text-[11px] font-mono font-bold text-muted-foreground w-4 text-center">

@@ -64,8 +64,8 @@
   --popover: #ffffff;
   --popover-foreground: #0f172a;
 
-  /* Executive Sapphire Indigo primary accent */
-  --primary: #1d4ed8;
+  /* Restrained Monochrome Ink primary accent */
+  --primary: #0f172a;
   --primary-foreground: #ffffff;
 
   --secondary: #f1f5f9;
@@ -82,18 +82,18 @@
   /* Crisp micro-borders */
   --border: #e2e8f0;
   --input: #e2e8f0;
-  --ring: #3b82f6;
+  --ring: #94a3b8;
 
   --radius: 0.5rem;
 
   --sidebar: #ffffff;
   --sidebar-foreground: #0f172a;
-  --sidebar-primary: #1d4ed8;
+  --sidebar-primary: #0f172a;
   --sidebar-primary-foreground: #ffffff;
   --sidebar-accent: #f1f5f9;
   --sidebar-accent-foreground: #0f172a;
   --sidebar-border: #e2e8f0;
-  --sidebar-ring: #3b82f6;
+  --sidebar-ring: #94a3b8;
 
   --chart-1: #1d4ed8;
   --chart-2: #059669;
@@ -117,8 +117,8 @@
   --card-foreground: #f8fafc;
   --popover: #111113;
   --popover-foreground: #f8fafc;
-  --primary: #3b82f6;
-  --primary-foreground: #ffffff;
+  --primary: #f8fafc;
+  --primary-foreground: #0f172a;
   --secondary: #1e1e24;
   --secondary-foreground: #f8fafc;
   --muted: #18181b;
@@ -128,15 +128,15 @@
   --destructive: #f87171;
   --border: #27272a;
   --input: #27272a;
-  --ring: #60a5fa;
+  --ring: #52525b;
   --sidebar: #0e0e11;
   --sidebar-foreground: #f8fafc;
-  --sidebar-primary: #3b82f6;
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary: #f8fafc;
+  --sidebar-primary-foreground: #0f172a;
   --sidebar-accent: #18181b;
   --sidebar-accent-foreground: #f8fafc;
   --sidebar-border: #27272a;
-  --sidebar-ring: #60a5fa;
+  --sidebar-ring: #52525b;
 
   --success: #10b981;
   --success-foreground: #052e16;

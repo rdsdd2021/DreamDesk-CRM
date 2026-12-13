@@ -4,6 +4,7 @@ import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useMemo } from "react";
 import { SchemaMeta } from "@/types/crm";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -289,13 +290,13 @@ export function SchemaStudioWorkspace({
   const getDataTypeIcon = (type: string) => {
     switch (type) {
       case "number":
-        return <Hash className="w-3.5 h-3.5 text-blue-500" />;
+        return <Hash className="w-3.5 h-3.5 text-muted-foreground" />;
       case "date":
-        return <Calendar className="w-3.5 h-3.5 text-purple-500" />;
+        return <Calendar className="w-3.5 h-3.5 text-muted-foreground" />;
       case "boolean":
-        return <ToggleLeft className="w-3.5 h-3.5 text-emerald-500" />;
+        return <ToggleLeft className="w-3.5 h-3.5 text-muted-foreground" />;
       default:
-        return <span className="font-mono text-xs font-bold text-amber-500">Tt</span>;
+        return <span className="font-mono text-xs font-bold text-muted-foreground">Tt</span>;
     }
   };
 
@@ -304,7 +305,7 @@ export function SchemaStudioWorkspace({
       {/* Compact Workspace Header with Inline Count Pills */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-card border border-border/80 rounded-xl px-4 py-2.5 shadow-2xs">
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted border border-border/80 text-muted-foreground flex items-center justify-center shrink-0">
             <SlidersHorizontal className="w-4 h-4" />
           </div>
           <div>
@@ -314,19 +315,19 @@ export function SchemaStudioWorkspace({
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             <Badge variant="secondary" className="text-[11px] font-mono gap-1 px-2 py-0.5">
-              <Database className="w-3 h-3 text-primary" />
+              <Database className="w-3 h-3 text-muted-foreground" />
               <span>{schemaMeta.length} Fields</span>
             </Badge>
-            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-emerald-500/30 text-emerald-600 bg-emerald-500/5">
+            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-border/80 bg-muted/50 text-muted-foreground">
               <Filter className="w-3 h-3" />
               <span>{filterableCount} Filterable</span>
             </Badge>
-            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-blue-500/30 text-blue-600 bg-blue-500/5">
+            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-border/80 bg-muted/50 text-muted-foreground">
               <Eye className="w-3 h-3" />
               <span>{visibleCount} Visible</span>
             </Badge>
-            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5">
-              <Sparkles className="w-3 h-3 text-purple-500" />
+            <Badge variant="outline" className="text-[11px] font-mono gap-1 px-2 py-0.5 border-border/80 bg-muted/50 text-muted-foreground">
+              <Sparkles className="w-3 h-3" />
               <span>{totalLeadsCount.toLocaleString()} Leads</span>
             </Badge>
           </div>
@@ -473,20 +474,17 @@ export function SchemaStudioWorkspace({
 
                     <td className="py-1.5 px-2.5 text-center">
                       <button
+                        type="button"
                         onClick={() => handleToggleFieldFilterable(field)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold border transition-all cursor-pointer ${
-                          field.is_filterable
-                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/30 hover:bg-emerald-500/20"
-                            : "bg-muted text-muted-foreground border-border/80 hover:bg-muted/80"
-                        }`}
+                        className="cursor-pointer"
                         title="Click to toggle filterable state in sidebar"
                       >
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            field.is_filterable ? "bg-emerald-500" : "bg-muted-foreground"
-                          }`}
-                        />
-                        <span>{field.is_filterable ? "Filterable" : "Off"}</span>
+                        <StatusDotBadge
+                          tone={field.is_filterable ? "positive" : "neutral"}
+                          className="hover:bg-muted transition-colors text-[10px]"
+                        >
+                          {field.is_filterable ? "Filterable" : "Off"}
+                        </StatusDotBadge>
                       </button>
                     </td>
 
@@ -527,7 +525,7 @@ export function SchemaStudioWorkspace({
                             variant="ghost"
                             disabled={inlineSaving}
                             onClick={() => handleSaveInlineEdit(field.key_name)}
-                            className="h-7 w-7 text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+                            className="h-7 w-7 text-foreground hover:bg-muted cursor-pointer"
                             title="Save changes"
                             aria-label="Save changes"
                           >
@@ -731,12 +729,12 @@ export function SchemaStudioWorkspace({
           </DialogHeader>
 
           <div className="space-y-4 py-2">
-            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-300 text-xs space-y-1">
+            <div className="p-3 rounded-lg bg-muted/50 border border-border/80 text-foreground text-xs space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
-                <AlertCircle className="w-4 h-4 text-amber-500" />
+                <AlertCircle className="w-4 h-4 text-muted-foreground" />
                 <span>Impact on Existing Leads</span>
               </div>
-              <p>
+              <p className="text-muted-foreground">
                 {fieldToDelete?.lead_count || 0} leads currently have data saved under this attribute key.
               </p>
             </div>

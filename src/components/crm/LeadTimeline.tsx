@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import { Lead, LeadActivity, User } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge, StatusDotTone } from "@/components/ui/StatusDotBadge";
 import { Input } from "@/components/ui/input";
 import {
   PhoneCall,
@@ -311,7 +312,13 @@ function pairIntoSessions(items: LeadActivity[]): SessionEntry[] {
   return entries;
 }
 
-function getVerificationState(status: any, meta?: Record<string, any> | null) {
+function getVerificationState(status: any, meta?: Record<string, any> | null): {
+  key: string;
+  label: string;
+  tone: StatusDotTone;
+  dotClass: string;
+  Icon: typeof AlertTriangle;
+} | null {
   const flag = meta?.verification_flag;
   const legacyMismatch = meta?.call_mismatch;
   const isAutoRnr = meta?.auto_rnr === true || meta?.auto_logged === true;
@@ -321,9 +328,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "mismatch_unanswered",
       label: "Mismatch: Call Not Answered",
+      tone: "danger",
       dotClass: "bg-rose-500",
-      iconClass: "text-rose-600",
-      badgeClass: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
       Icon: AlertTriangle,
     };
   }
@@ -331,9 +337,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "mismatch_short_call",
       label: "Mismatch: Short Call",
+      tone: "warning",
       dotClass: "bg-amber-500",
-      iconClass: "text-amber-500",
-      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
       Icon: AlertTriangle,
     };
   }
@@ -341,9 +346,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "mismatch_connected_rnr",
       label: "Mismatch: Call Connected",
+      tone: "warning",
       dotClass: "bg-amber-500",
-      iconClass: "text-amber-500",
-      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
       Icon: AlertTriangle,
     };
   }
@@ -351,9 +355,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "auto_rnr",
       label: "Auto-Synced RNR",
-      dotClass: "bg-orange-500",
-      iconClass: "text-orange-500",
-      badgeClass: "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300",
+      tone: "warning",
+      dotClass: "bg-amber-500",
       Icon: PhoneMissed,
     };
   }
@@ -361,9 +364,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "other_phone",
       label: "Other Phone",
-      dotClass: "bg-teal-500",
-      iconClass: "text-teal-600",
-      badgeClass: "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300",
+      tone: "neutral",
+      dotClass: "bg-slate-400 dark:bg-slate-500",
       Icon: Smartphone,
     };
   }
@@ -371,9 +373,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "verified",
       label: "Verified",
+      tone: "positive",
       dotClass: "bg-emerald-500",
-      iconClass: "text-emerald-600",
-      badgeClass: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
       Icon: CheckCircle2,
     };
   }
@@ -381,9 +382,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "pending",
       label: "Verifying (5m)",
+      tone: "info",
       dotClass: "bg-blue-500",
-      iconClass: "text-blue-500",
-      badgeClass: "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300",
       Icon: Clock,
     };
   }
@@ -391,9 +391,8 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
     return {
       key: "unverified",
       label: "Unverified — No Call Log",
+      tone: "danger",
       dotClass: "bg-rose-500",
-      iconClass: "text-rose-500",
-      badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
       Icon: AlertTriangle,
     };
   }
@@ -403,15 +402,10 @@ function getVerificationState(status: any, meta?: Record<string, any> | null) {
 function VerificationPill({ status, meta }: { status: any; meta?: Record<string, any> | null }) {
   const state = getVerificationState(status, meta);
   if (!state) return null;
-  const Icon = state.Icon;
   return (
-    <Badge
-      variant="outline"
-      className={`text-[10px] h-4 px-1.5 py-0 gap-0.5 ${state.badgeClass}`}
-    >
-      <Icon className="w-2.5 h-2.5" />
+    <StatusDotBadge tone={state.tone} className="text-[10px] h-4 px-1.5 py-0">
       <span>{state.label}</span>
-    </Badge>
+    </StatusDotBadge>
   );
 }
 
@@ -521,15 +515,15 @@ export function LeadTimeline({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
             <Badge variant="outline" className="gap-1">
-              <PhoneCall className="w-3 h-3 text-emerald-600" />
+              <PhoneCall className="w-3 h-3 text-muted-foreground" />
               <span>{stats.calls} Calls ({stats.connected} connected)</span>
             </Badge>
             <Badge variant="outline" className="gap-1">
-              <MessageSquare className="w-3 h-3 text-emerald-500" />
+              <MessageSquare className="w-3 h-3 text-muted-foreground" />
               <span>{stats.whatsapp} WhatsApp</span>
             </Badge>
             <Badge variant="outline" className="gap-1">
-              <FileText className="w-3 h-3 text-amber-500" />
+              <FileText className="w-3 h-3 text-muted-foreground" />
               <span>{stats.notes} Notes</span>
             </Badge>
           </div>
@@ -630,16 +624,10 @@ export function LeadTimeline({
                     const verState = dMeta ? getVerificationState(dMeta.call_verified, dMeta) : null;
                     const isCrossCaller = Boolean(cMeta.cross_caller || dMeta?.cross_caller);
                     const railDotClass = verState
-                      ? verState.key === "verified" && isCrossCaller
-                        ? "bg-indigo-500"
-                        : verState.dotClass
-                      : isCrossCaller
-                      ? "bg-indigo-500"
+                      ? verState.dotClass
                       : dur >= 5
-                      ? "bg-emerald-500"
-                      : dur > 0
-                      ? "bg-orange-500"
-                      : "bg-amber-500";
+                      ? "bg-foreground/60"
+                      : "bg-muted-foreground/40";
 
                     return (
                       <div
@@ -655,7 +643,7 @@ export function LeadTimeline({
                           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                             <CallIcon
                               className={`w-3.5 h-3.5 shrink-0 ${
-                                dur > 0 ? "text-emerald-600" : "text-amber-500"
+                                dur > 0 ? "text-foreground" : "text-muted-foreground"
                               }`}
                             />
                             <span className="text-xs font-bold text-foreground capitalize">
@@ -678,9 +666,9 @@ export function LeadTimeline({
                             {isCrossCaller && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-border/80 bg-muted/60 text-foreground"
                               >
-                                <UserCheck className="w-2.5 h-2.5" />
+                                <UserCheck className="w-2.5 h-2.5 text-muted-foreground" />
                                 <span>
                                   Called by {callAct.performed_by_name || cMeta.caller_name || dMeta?.caller_name || "Colleague"}
                                   {(cMeta.assigned_to_name || dMeta?.assigned_to_name) ? ` · Assigned to ${cMeta.assigned_to_name || dMeta?.assigned_to_name}` : ""}
@@ -722,16 +710,16 @@ export function LeadTimeline({
                               </span>
                             )}
                           {stageAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
-                              <ArrowRight className="w-2.5 h-2.5" />
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                              <ArrowRight className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
                               </span>
                             </Badge>
                           )}
                           {callbackAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
-                              <CalendarClock className="w-2.5 h-2.5" />
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                              <CalendarClock className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 Callback:{" "}
                                 {new Date(callbackAct.new_value).toLocaleString("en-IN", {
@@ -747,9 +735,9 @@ export function LeadTimeline({
                             <button
                               type="button"
                               onClick={() => toggleAudio(entry.key)}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold hover:bg-emerald-500/20 cursor-pointer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-border/80 bg-muted/60 text-foreground text-[10px] font-semibold hover:bg-muted cursor-pointer"
                             >
-                              <Play className="w-2.5 h-2.5" />
+                              <Play className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>{audioOpenKeys.has(entry.key) ? "Hide Recording" : "Play Recording"}</span>
                             </button>
                           )}
@@ -788,12 +776,8 @@ export function LeadTimeline({
                     const verState = dMeta ? getVerificationState(dMeta.call_verified, dMeta) : null;
                     const isCrossCaller = Boolean(dMeta?.cross_caller);
                     const outcomeDotClass = verState
-                      ? verState.key === "verified" && isCrossCaller
-                        ? "bg-indigo-500"
-                        : verState.dotClass
-                      : isCrossCaller
-                      ? "bg-indigo-500"
-                      : "bg-primary";
+                      ? verState.dotClass
+                      : "bg-muted-foreground/50";
                     return (
                       <div
                         key={entry.key}
@@ -812,9 +796,9 @@ export function LeadTimeline({
                             {isCrossCaller && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300"
+                                className="text-[10px] h-5 px-1.5 py-0 gap-1 border-border/80 bg-muted/60 text-foreground"
                               >
-                                <UserCheck className="w-2.5 h-2.5" />
+                                <UserCheck className="w-2.5 h-2.5 text-muted-foreground" />
                                 <span>
                                   Called by {dMeta?.caller_name || dispAct.performed_by_name || "Colleague"}
                                   {dMeta?.assigned_to_name ? ` · Assigned to ${dMeta.assigned_to_name}` : ""}
@@ -832,16 +816,16 @@ export function LeadTimeline({
                             <span className="font-medium text-foreground/80">{dispAct.performed_by_name}</span>
                           )}
                           {stageAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-slate-400/40 bg-slate-500/10 text-foreground">
-                              <ArrowRight className="w-2.5 h-2.5" />
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                              <ArrowRight className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 {stageAct.old_value ? `${stageAct.old_value} → ${stageAct.new_value}` : stageAct.new_value}
                               </span>
                             </Badge>
                           )}
                           {callbackAct?.new_value && (
-                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300">
-                              <CalendarClock className="w-2.5 h-2.5" />
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 gap-0.5 border-border/80 bg-muted/60 text-foreground">
+                              <CalendarClock className="w-2.5 h-2.5 text-muted-foreground" />
                               <span>
                                 Callback:{" "}
                                 {new Date(callbackAct.new_value).toLocaleString("en-IN", {
@@ -910,14 +894,8 @@ export function LeadTimeline({
                     singleVerState
                       ? singleVerState.dotClass
                       : act.activity_type === "disposition"
-                      ? "bg-primary"
-                      : act.activity_type === "whatsapp"
-                      ? "bg-emerald-500"
-                      : act.activity_type === "note"
-                      ? "bg-amber-500"
-                      : act.activity_type === "callback_scheduled"
-                      ? "bg-violet-500"
-                      : "bg-slate-400";
+                      ? "bg-foreground/60"
+                      : "bg-muted-foreground/40";
 
                   return (
                     <div
@@ -931,12 +909,12 @@ export function LeadTimeline({
 
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                          {act.activity_type === "whatsapp" && <MessageSquare className="w-3 h-3 text-emerald-500 shrink-0" />}
-                          {act.activity_type === "note" && <FileText className="w-3 h-3 text-amber-500 shrink-0" />}
-                          {act.activity_type === "callback_scheduled" && <CalendarClock className="w-3 h-3 text-violet-500 shrink-0" />}
-                          {act.activity_type === "assigned" && <UserCheck className="w-3 h-3 text-indigo-500 shrink-0" />}
-                          {String(act.activity_type) === "tag" && <Tag className="w-3 h-3 text-blue-500 shrink-0" />}
-                          {act.activity_type === "disposition" && <Sparkles className="w-3 h-3 text-primary shrink-0" />}
+                          {act.activity_type === "whatsapp" && <MessageSquare className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {act.activity_type === "note" && <FileText className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {act.activity_type === "callback_scheduled" && <CalendarClock className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {act.activity_type === "assigned" && <UserCheck className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {String(act.activity_type) === "tag" && <Tag className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {act.activity_type === "disposition" && <Sparkles className="w-3 h-3 text-muted-foreground shrink-0" />}
                           <span className="text-[11px] font-semibold text-foreground truncate">{act.title}</span>
                           {act.new_value && (
                             <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 font-mono">

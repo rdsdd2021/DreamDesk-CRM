@@ -5,6 +5,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Campaign, Disposition } from "@/types/crm";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -178,13 +179,13 @@ export function CampaignsWorkspace({
       {/* Compact Workspace Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-muted border border-border/80 text-muted-foreground flex items-center justify-center shrink-0">
             <Target className="w-4 h-4" />
           </div>
           <div>
             <h2 className="text-base font-bold text-foreground tracking-tight flex items-center gap-2">
               <span>Campaigns &amp; Sources Management</span>
-              <Badge variant="outline" className="text-[10px] font-mono border-amber-500/30 text-amber-600 bg-amber-500/5">
+              <Badge variant="outline" className="text-[10px] font-mono bg-muted/60 text-foreground border-border/80">
                 {campaigns.length} Sources
               </Badge>
             </h2>
@@ -248,11 +249,11 @@ export function CampaignsWorkspace({
         <div className="py-2 px-3 flex items-center justify-between gap-2">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Converted</div>
-            <div className="text-lg font-bold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
+            <div className="text-lg font-bold tracking-tight text-foreground tabular-nums">
               {totalConvertedLeads.toLocaleString()}
             </div>
           </div>
-          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-muted-foreground shrink-0" />
         </div>
 
         <div className="py-2 px-3 flex items-center justify-between gap-2">
@@ -262,7 +263,7 @@ export function CampaignsWorkspace({
               {overallConversionRate}%
             </div>
           </div>
-          <TrendingUp className="w-4 h-4 text-amber-500 shrink-0" />
+          <TrendingUp className="w-4 h-4 text-muted-foreground shrink-0" />
         </div>
       </div>
 
@@ -395,39 +396,35 @@ export function CampaignsWorkspace({
                           onClick={() => handleToggleStatus(camp)}
                           disabled={togglingId === camp.id || camp.status === "completed"}
                           title={camp.status === "completed" ? "Completed" : "Click to toggle Active / Paused"}
-                          className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize transition-opacity ${
+                          className={`inline-flex items-center transition-opacity ${
                             camp.status !== "completed" ? "cursor-pointer hover:opacity-80" : "cursor-default"
-                          } ${
-                            camp.status === "active"
-                              ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20"
-                              : camp.status === "paused"
-                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                              : "bg-muted text-muted-foreground"
                           }`}
                         >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
+                          <StatusDotBadge
+                            tone={
                               camp.status === "active"
-                                ? "bg-emerald-500"
+                                ? "positive"
                                 : camp.status === "paused"
-                                ? "bg-amber-500"
-                                : "bg-muted-foreground"
-                            }`}
-                          />
-                          <span>{togglingId === camp.id ? "..." : camp.status}</span>
+                                ? "warning"
+                                : "neutral"
+                            }
+                            className="text-[10px] capitalize"
+                          >
+                            {togglingId === camp.id ? "..." : camp.status}
+                          </StatusDotBadge>
                         </button>
                       </td>
                       <td className="py-3 px-3 text-right font-mono font-semibold tabular-nums">
                         {total.toLocaleString()}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                      <td className="py-3 px-3 text-right font-mono font-semibold text-foreground tabular-nums">
                         {converted.toLocaleString()}
                       </td>
                       <td className="py-3 px-3">
                         <div className="flex items-center gap-2">
                           <div className="flex-1 h-1.5 rounded-full bg-muted overflow-hidden">
                             <div
-                              className="h-full bg-emerald-500 rounded-full"
+                              className="h-full bg-foreground/80 rounded-full"
                               style={{ width: `${Math.min(100, convNum)}%` }}
                             />
                           </div>
@@ -495,25 +492,30 @@ export function CampaignsWorkspace({
                       {camp.channel}
                     </Badge>
                     <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-semibold text-emerald-600 flex items-center gap-1 font-mono">
-                        <TrendingUp className="w-3 h-3" /> {convRate}% Conversion
+                      <span className="text-[11px] font-semibold text-foreground flex items-center gap-1 font-mono">
+                        <TrendingUp className="w-3 h-3 text-muted-foreground" /> {convRate}% Conversion
                       </span>
                       <button
                         type="button"
                         onClick={() => handleToggleStatus(camp)}
                         disabled={togglingId === camp.id || camp.status === "completed"}
                         title={camp.status === "completed" ? "Completed" : "Click to toggle Active / Paused"}
-                        className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize transition-opacity ${
+                        className={`inline-flex items-center transition-opacity ${
                           camp.status !== "completed" ? "cursor-pointer hover:opacity-80" : "cursor-default"
-                        } ${
-                          camp.status === "active"
-                            ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/20"
-                            : camp.status === "paused"
-                            ? "bg-amber-500/10 text-amber-600 border border-amber-500/20"
-                            : "bg-muted text-muted-foreground"
                         }`}
                       >
-                        {togglingId === camp.id ? "..." : camp.status}
+                        <StatusDotBadge
+                          tone={
+                            camp.status === "active"
+                              ? "positive"
+                              : camp.status === "paused"
+                              ? "warning"
+                              : "neutral"
+                          }
+                          className="text-[10px] capitalize"
+                        >
+                          {togglingId === camp.id ? "..." : camp.status}
+                        </StatusDotBadge>
                       </button>
                     </div>
                   </div>
@@ -550,7 +552,7 @@ export function CampaignsWorkspace({
                       <div className="text-[10px] uppercase font-semibold text-muted-foreground">
                         Interested / Admitted
                       </div>
-                      <div className="text-xl font-bold text-emerald-600 font-mono tabular-nums mt-0.5">
+                      <div className="text-xl font-bold text-foreground font-mono tabular-nums mt-0.5">
                         {converted.toLocaleString()}
                       </div>
                     </div>
@@ -581,14 +583,9 @@ export function CampaignsWorkspace({
                           {linkedDisps.slice(0, 4).map((d) => (
                             <span
                               key={d.id}
-                              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md border font-medium"
-                              style={{
-                                borderColor: `${d.color}40`,
-                                backgroundColor: `${d.color}15`,
-                                color: d.color,
-                              }}
+                              className="inline-flex items-center gap-1.5 text-[10px] px-2 py-0.5 rounded-md border border-border/80 bg-muted/60 text-foreground font-medium"
                             >
-                              <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: d.color }} />
+                              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
                               <span>{d.name}</span>
                             </span>
                           ))}

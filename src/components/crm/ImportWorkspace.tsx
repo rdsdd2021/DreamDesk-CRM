@@ -7,6 +7,7 @@ import { Campaign, SchemaMeta } from "@/types/crm";
 import { appToast } from "@/components/ui/FeedbackProvider";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Input } from "@/components/ui/input";
 import {
   Upload,
@@ -363,14 +364,15 @@ export function ImportWorkspace({
 
       {/* Inline Ingestion Status Banner (replaces Step 3 summary screen) */}
       {importResult && (
-        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-in fade-in duration-150">
+        <div className="p-3 rounded-xl bg-card border border-border/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs animate-in fade-in duration-150">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground border border-border/80 flex items-center justify-center shrink-0">
               <CheckCircle2 className="w-4 h-4" />
             </div>
             <div>
-              <div className="font-bold text-foreground">
-                Ingestion Queued — {importResult.importedCount.toLocaleString()} rows streaming to CRM
+              <div className="font-bold text-foreground flex items-center gap-2 flex-wrap">
+                <span>Ingestion Queued — {importResult.importedCount.toLocaleString()} rows streaming to CRM</span>
+                <StatusDotBadge tone="positive">Queued</StatusDotBadge>
               </div>
               <div className="text-[11px] text-muted-foreground">
                 Leads are being processed in the background and will appear in Leads Workspace shortly.
@@ -390,7 +392,7 @@ export function ImportWorkspace({
             <Button
               size="sm"
               onClick={onNavigateToLeads}
-              className="h-7 px-3 text-xs font-semibold gap-1 bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+              className="h-7 px-3 text-xs font-semibold gap-1 cursor-pointer"
             >
               <span>Go to Leads</span>
               <ArrowRight className="w-3 h-3" />
@@ -459,7 +461,7 @@ export function ImportWorkspace({
       ) : (
         <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-card border border-border/80 shadow-2xs gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-muted text-muted-foreground border border-border/80 flex items-center justify-center shrink-0">
               <FileSpreadsheet className="w-4 h-4" />
             </div>
             <div className="min-w-0">
@@ -547,7 +549,7 @@ export function ImportWorkspace({
           {/* Deduplication Mode */}
           <div className="space-y-1">
             <label className="text-[11px] font-semibold text-foreground flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-emerald-500" />
+              <ShieldCheck className="w-3 h-3 text-muted-foreground" />
               <span>Duplicate Handling</span>
             </label>
             <select
@@ -568,11 +570,10 @@ export function ImportWorkspace({
         <div className="space-y-3">
           {/* Validation Warnings */}
           {(!isPhoneMapped || !isNameMapped) && (
-            <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 flex items-center gap-2 text-xs">
-              <AlertCircle className="w-4 h-4 shrink-0" />
+            <div className="p-2.5 rounded-xl bg-muted/50 border border-border/80 text-foreground flex items-center gap-2 text-xs">
+              <StatusDotBadge tone="warning">Attention</StatusDotBadge>
               <span>
-                <strong>Attention:</strong>
-                {!isPhoneMapped && " You have not mapped a Phone Number column. Phone is recommended for deduplication."}
+                {!isPhoneMapped && "You have not mapped a Phone Number column. Phone is recommended for deduplication."}
                 {!isNameMapped && " You have not mapped a Student Name column."}
               </span>
             </div>
@@ -672,7 +673,7 @@ export function ImportWorkspace({
                       </select>
 
                       {currentMapped && currentMapped !== "__skip__" && (
-                        <Check className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                        <Check className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       )}
                     </div>
                   </div>
@@ -724,9 +725,9 @@ export function ImportWorkspace({
                         <td className="px-3.5 py-2 font-mono text-muted-foreground">{r.phone}</td>
                         <td className="px-3.5 py-2 text-muted-foreground truncate max-w-[150px]">{r.email}</td>
                         <td className="px-3.5 py-2">
-                          <Badge variant="secondary" className="text-[10px] font-medium">
+                          <StatusDotBadge tone="neutral" className="text-[10px] font-medium">
                             {r.status}
-                          </Badge>
+                          </StatusDotBadge>
                         </td>
                         <td className="px-3.5 py-2">
                           <div className="flex flex-wrap gap-1">
@@ -757,13 +758,13 @@ export function ImportWorkspace({
           <div className="sticky bottom-2 z-20 bg-card/95 backdrop-blur-md border border-border/80 rounded-xl p-3 shadow-lg space-y-2">
             {isImporting && (
               <div className="space-y-1">
-                <div className="flex justify-between text-xs font-semibold text-indigo-600">
+                <div className="flex justify-between text-xs font-semibold text-foreground">
                   <span>Streaming 2MB chunks to server...</span>
                   <span>{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-blue-600 to-indigo-600 transition-all duration-150"
+                    className="h-full bg-primary transition-all duration-150"
                     style={{ width: `${uploadProgress}%` }}
                   />
                 </div>
@@ -789,7 +790,7 @@ export function ImportWorkspace({
                   size="sm"
                   onClick={handleExecuteImport}
                   disabled={isImporting}
-                  className="h-8 px-5 text-xs font-bold gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-sm cursor-pointer"
+                  className="h-8 px-5 text-xs font-bold gap-2 shadow-sm cursor-pointer"
                 >
                   {isImporting ? (
                     <>

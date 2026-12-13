@@ -45,6 +45,7 @@ import {
 
 import { TeamFloorPanel } from "@/components/crm/TeamFloorPanel";
 import { UserManageModal } from "@/components/crm/UserManageModal";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 
 interface TeamWorkspaceProps {
   users: User[];
@@ -339,7 +340,7 @@ export function TeamWorkspace({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Assigned Leads
           </div>
-          <div className="text-lg font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+          <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
             {assignedCount.toLocaleString()}
           </div>
         </div>
@@ -348,7 +349,7 @@ export function TeamWorkspace({
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Unassigned Pool
           </div>
-          <div className="text-lg font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
+          <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
             {unassignedCount.toLocaleString()}
           </div>
         </div>
@@ -406,8 +407,8 @@ export function TeamWorkspace({
 
       {/* Success Notification Alert */}
       {successMsg && (
-        <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs flex items-center gap-2 animate-in fade-in duration-150">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
+        <div className="p-2.5 rounded-lg bg-muted/60 border border-border/80 text-foreground text-xs flex items-center gap-2 animate-in fade-in duration-150">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-muted-foreground" />
           <span className="font-medium">{successMsg}</span>
         </div>
       )}
@@ -658,9 +659,7 @@ export function TeamWorkspace({
                   const barColor =
                     percentage >= 90
                       ? "bg-rose-500"
-                      : percentage >= 70
-                        ? "bg-amber-500"
-                        : "bg-emerald-500";
+                      : "bg-foreground/80";
 
                   return (
                     <tr
@@ -776,7 +775,7 @@ export function TeamWorkspace({
                                 className="h-7 px-2 text-[11px] font-medium text-foreground hover:bg-muted inline-flex items-center gap-1 cursor-pointer"
                                 title="Edit user details, permissions & sessions"
                               >
-                                <UserCog className="w-3 h-3 text-indigo-500" />
+                                <UserCog className="w-3 h-3 text-muted-foreground" />
                                 <span>Edit</span>
                               </button>
                               <button
@@ -789,14 +788,14 @@ export function TeamWorkspace({
                                 className="h-7 px-2 text-[11px] text-foreground hover:bg-muted inline-flex items-center cursor-pointer"
                                 title="Reset login password"
                               >
-                                <KeyRound className="w-3 h-3 text-amber-500" />
+                                <KeyRound className="w-3 h-3 text-muted-foreground" />
                               </button>
                               {isDeactivated ? (
                                 <button
                                   type="button"
                                   onClick={() => handleToggleStatus(user.id, "active")}
                                   disabled={isActionLoading}
-                                  className="h-7 px-2 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  className="h-7 px-2 text-[11px] font-semibold bg-foreground hover:bg-foreground/90 text-background inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                                   title="Reactivate counselor"
                                 >
                                   <UserCheck className="w-3 h-3" />
@@ -866,9 +865,9 @@ export function TeamWorkspace({
                             <span>Inactive</span>
                           </Badge>
                         ) : (
-                          <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-medium">
-                            ● Active
-                          </Badge>
+                          <StatusDotBadge tone="positive" className="h-5 text-[10px] px-1.5 py-0">
+                            Active
+                          </StatusDotBadge>
                         )}
                         <Badge variant="outline" className="text-[10px] px-1.5 py-0 h-5 capitalize font-medium">
                           {user.role.replace("_", " ")}
@@ -998,7 +997,7 @@ export function TeamWorkspace({
                         className="h-7 px-2 text-[11px] font-medium text-foreground hover:bg-muted inline-flex items-center gap-1 cursor-pointer"
                         title="Edit user details, permissions & sessions"
                       >
-                        <UserCog className="w-3 h-3 text-indigo-500" />
+                        <UserCog className="w-3 h-3 text-muted-foreground" />
                         <span>Edit</span>
                       </button>
                       <button
@@ -1012,7 +1011,7 @@ export function TeamWorkspace({
                         className="h-7 px-2 text-[11px] text-foreground hover:bg-muted inline-flex items-center cursor-pointer"
                         title="Set or reset password"
                       >
-                        <KeyRound className="w-3 h-3 text-amber-500" />
+                        <KeyRound className="w-3 h-3 text-muted-foreground" />
                       </button>
                       {!isCurrentUser && !isPrimaryAdmin && (
                         isDeactivated ? (
@@ -1020,7 +1019,7 @@ export function TeamWorkspace({
                             type="button"
                             onClick={() => handleToggleStatus(user.id, "active")}
                             disabled={isActionLoading}
-                            className="h-7 px-2 text-[11px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            className="h-7 px-2 text-[11px] font-semibold bg-foreground hover:bg-foreground/90 text-background inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                             title="Reactivate counselor"
                           >
                             <UserCheck className="w-3 h-3" />
@@ -1159,7 +1158,7 @@ export function TeamWorkspace({
       >
         <DialogContent className="max-w-md p-6 space-y-4">
           <DialogHeader className="space-y-2">
-            <div className="w-10 h-10 rounded-full bg-amber-500/10 text-amber-500 flex items-center justify-center">
+            <div className="w-10 h-10 rounded-full bg-muted text-muted-foreground flex items-center justify-center">
               <KeyRound className="w-5 h-5" />
             </div>
             <DialogTitle className="text-lg font-bold text-foreground">
@@ -1213,7 +1212,7 @@ export function TeamWorkspace({
                       title="Copy to clipboard"
                     >
                       {passwordCopied ? (
-                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        <Check className="w-3.5 h-3.5 text-foreground" />
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}

@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -1100,7 +1101,7 @@ export function EnhancedLeadDrawer({
                 <div className="flex items-center gap-1.5">
                   <div className={cn(
                     "flex items-center gap-0.5 rounded-lg border bg-background/90 px-1 py-0.5 shadow-2xs shrink-0 whitespace-nowrap transition-colors",
-                    isNavigationLocked ? "border-amber-500/50 ring-1 ring-amber-500/20" : "border-border/80"
+                    isNavigationLocked ? "border-foreground/40 ring-1 ring-foreground/15" : "border-border/80"
                   )}>
                     <Button
                       variant="ghost"
@@ -1142,13 +1143,13 @@ export function EnhancedLeadDrawer({
                   </div>
 
                   {isNavigationLocked && (
-                    <Badge
-                      variant="outline"
-                      className="text-[10px] bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400 font-semibold px-2 py-0.5 animate-pulse gap-1 shrink-0"
+                    <StatusDotBadge
+                      tone="warning"
+                      className="text-[10px] font-semibold px-2 py-0.5 shrink-0"
                     >
                       <Lock className="w-2.5 h-2.5" />
-                      Outcome Required
-                    </Badge>
+                      <span>Outcome Required</span>
+                    </StatusDotBadge>
                   )}
                 </div>
               )}
@@ -1157,17 +1158,13 @@ export function EnhancedLeadDrawer({
             {/* Status & Attempt Badges */}
             <div className="flex items-center gap-1.5 shrink-0">
               {(lead.attempt_count || 0) > 0 && (
-                <Badge
-                  variant="outline"
-                  className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md shrink-0 ${
-                    (lead.attempt_count || 0) >= 3
-                      ? "bg-rose-500/10 text-rose-600 border-rose-500/30 dark:text-rose-400"
-                      : "bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400"
-                  }`}
+                <StatusDotBadge
+                  tone={(lead.attempt_count || 0) >= 3 ? "danger" : "warning"}
+                  className="text-[10px] font-mono font-bold px-1.5 py-0.5 shrink-0"
                   title={`${lead.attempt_count} dial attempt(s)`}
                 >
-                  Att {(lead.attempt_count || 0)}/3
-                </Badge>
+                  <span>Att {(lead.attempt_count || 0)}/3</span>
+                </StatusDotBadge>
               )}
               <Badge variant="outline" className="text-xs font-semibold px-2.5 py-0.5 border-border/80 bg-background shrink-0 capitalize">
                 {lead.status}
@@ -1177,8 +1174,8 @@ export function EnhancedLeadDrawer({
 
           {/* Real-time Confirmation Toast Banner */}
           {successToast && (
-            <div className="mb-3 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <div className="mb-3 p-2.5 rounded-xl bg-muted/60 border border-border/80 text-foreground text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200">
+              <CheckCircle2 className="w-4 h-4 text-foreground shrink-0" />
               <span>{toastMessage}</span>
             </div>
           )}
@@ -1204,7 +1201,7 @@ export function EnhancedLeadDrawer({
                       disabled={isDialing}
                       aria-label="Call student"
                       title="Call Student"
-                      className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs gap-1.5 cursor-pointer"
+                      className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs gap-1.5 cursor-pointer"
                     >
                       {isDialing ? (
                         <Loader2 className="w-4 h-4 animate-spin" />
@@ -1222,7 +1219,7 @@ export function EnhancedLeadDrawer({
                       onClick={() => setIsWhatsAppModalOpen(true)}
                       aria-label="WhatsApp student"
                       title="WhatsApp Student"
-                      className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl border-emerald-500/40 text-emerald-600 dark:text-emerald-400 bg-emerald-50/50 dark:bg-emerald-950/20 hover:bg-emerald-500/15 shadow-xs gap-1.5 cursor-pointer"
+                      className="h-11 w-11 sm:h-9 sm:w-auto sm:px-3 p-0 rounded-xl border-border/80 text-foreground bg-muted/40 hover:bg-muted shadow-xs gap-1.5 cursor-pointer"
                     >
                       <MessageSquare className="w-4 h-4" />
                       <span className="hidden sm:inline text-xs font-semibold">WhatsApp</span>
@@ -1284,21 +1281,21 @@ export function EnhancedLeadDrawer({
 
           {/* Previous Caller Reassignment Handoff Banner */}
           {lead.is_reassigned && (
-            <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs space-y-1 shadow-2xs">
+            <div className="mt-3 p-3 rounded-xl bg-muted/50 border border-border/80 text-foreground text-xs space-y-1 shadow-2xs">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="font-bold flex items-center gap-1.5">
-                  <RotateCw className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <RotateCw className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                   <span>Reassigned to You (Uncalled)</span>
                 </span>
                 {lead.previous_disposition_name && (
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-background border border-border/80 text-foreground">
                     Prev: {lead.previous_disposition_name}
                     {lead.previous_counselor_name ? ` · ${lead.previous_counselor_name}` : ""}
                   </span>
                 )}
               </div>
               {lead.previous_notes && (
-                <p className="text-[11px] text-amber-900/85 dark:text-amber-200/85 line-clamp-2 leading-snug">
+                <p className="text-[11px] text-muted-foreground line-clamp-2 leading-snug">
                   Last note: {lead.previous_notes}
                 </p>
               )}
@@ -1307,12 +1304,12 @@ export function EnhancedLeadDrawer({
 
           {/* Callback Scheduled Alert Banner */}
           {lead.callback_at && (
-            <div className="mt-3.5 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-700 dark:text-amber-400 text-xs flex items-center justify-between shadow-2xs">
+            <div className="mt-3.5 p-3 rounded-xl bg-muted/50 border border-border/80 text-foreground text-xs flex items-center justify-between shadow-2xs">
               <div className="flex items-center gap-2 font-medium">
-                <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 animate-pulse shrink-0" />
+                <Clock className="w-4 h-4 text-muted-foreground shrink-0" />
                 <span>
                   Callback Scheduled:{" "}
-                  <span className="font-bold underline decoration-amber-500/50">
+                  <span className="font-bold underline decoration-border">
                     {new Date(lead.callback_at).toLocaleString([], {
                       dateStyle: "medium",
                       timeStyle: "short",
@@ -1324,7 +1321,7 @@ export function EnhancedLeadDrawer({
                 variant="ghost"
                 size="sm"
                 onClick={() => setActiveTab("overview")}
-                className="h-6 px-2 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20"
+                className="h-6 px-2 text-[11px] font-semibold text-foreground hover:bg-muted"
               >
                 View
               </Button>
@@ -1386,8 +1383,8 @@ export function EnhancedLeadDrawer({
             {/* TAB 1: OVERVIEW */}
             <TabsContent value="overview" className="space-y-4 pt-3 m-0">
               {lead.pending_call_disposition && (
-                <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-amber-800 dark:text-amber-300">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                <div className="rounded-xl border border-border/80 bg-muted/50 px-3.5 py-2.5 flex items-center gap-2.5 text-xs text-foreground">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-muted-foreground" />
                   <span>
                     <strong>Pending Disposition:</strong> A {lead.pending_call_disposition.call_type} call (
                     {lead.pending_call_disposition.duration_sec}s on{" "}
@@ -1443,7 +1440,7 @@ export function EnhancedLeadDrawer({
                 className={cn(
                   "bg-card border rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm transition-all",
                   isNavigationLocked
-                    ? "border-amber-500/50 bg-amber-500/[0.02] ring-1 ring-amber-500/20"
+                    ? "border-foreground/40 ring-1 ring-foreground/15"
                     : "border-border/80"
                 )}
               >
@@ -1454,13 +1451,13 @@ export function EnhancedLeadDrawer({
                       <span>Call Outcome & Rapid Logger</span>
                     </span>
                     {isNavigationLocked && (
-                      <Badge
-                        variant="outline"
-                        className="text-[10px] bg-amber-500/10 text-amber-700 border-amber-500/30 dark:text-amber-400 font-semibold px-2 py-0.5 animate-pulse gap-1"
+                      <StatusDotBadge
+                        tone="warning"
+                        className="text-[10px] font-semibold px-2 py-0.5"
                       >
                         <Lock className="w-2.5 h-2.5" />
-                        Outcome Required
-                      </Badge>
+                        <span>Outcome Required</span>
+                      </StatusDotBadge>
                     )}
                   </div>
 
@@ -1511,59 +1508,40 @@ export function EnhancedLeadDrawer({
                 />
 
                 {/* Latest Call Context Strip */}
-                <div
-                  className={cn(
-                    "rounded-xl border px-3 py-2 space-y-2 transition-colors",
-                    callSource === "other_phone"
-                      ? "border-teal-500/40 bg-teal-500/[0.04]"
-                      : effectiveDurationTier === "unanswered"
-                      ? "border-amber-500/40 bg-amber-500/[0.04]"
-                      : effectiveDurationTier === "short_drop"
-                      ? "border-orange-500/40 bg-orange-500/[0.04]"
-                      : effectiveDurationTier === "connected"
-                      ? "border-emerald-500/35 bg-emerald-500/[0.03]"
-                      : "border-border/70 bg-muted/30"
-                  )}
-                >
+                <div className="rounded-xl border border-border/70 bg-muted/30 px-3 py-2 space-y-2 transition-colors">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                       {callSource === "other_phone" ? (
                         <>
-                          <Smartphone className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span className="text-xs font-semibold text-teal-700 dark:text-teal-300">
+                          <Smartphone className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                          <span className="text-xs font-semibold text-foreground">
                             Other Phone / WhatsApp
                           </span>
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] h-5 px-1.5 bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30"
-                          >
+                          <StatusDotBadge tone="neutral" className="text-[10px] h-5 px-1.5">
                             Exempt from CallSync
-                          </Badge>
+                          </StatusDotBadge>
                         </>
                       ) : effectiveLinkedCall ? (
                         <>
                           {isCallInbound(effectiveLinkedCall) ? (
-                            <PhoneIncoming className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <PhoneIncoming className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                           ) : (
-                            <PhoneOutgoing className="w-3.5 h-3.5 text-primary shrink-0" />
+                            <PhoneOutgoing className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                           )}
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "text-[10px] h-5 px-1.5 font-semibold",
-                              effectiveDurationTier === "unanswered"
-                                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30"
-                                : effectiveDurationTier === "short_drop"
-                                ? "bg-orange-500/15 text-orange-700 dark:text-orange-400 border-orange-500/30"
-                                : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30"
-                            )}
+                          <StatusDotBadge
+                            tone={
+                              effectiveDurationTier === "unanswered" || effectiveDurationTier === "short_drop"
+                                ? "warning"
+                                : "positive"
+                            }
+                            className="text-[10px] h-5 px-1.5 font-semibold"
                           >
                             {effectiveDurationTier === "unanswered"
                               ? "No Answer · 0s"
                               : effectiveDurationTier === "short_drop"
                               ? `Short Drop · ${effectiveLinkedCall.duration_sec}s`
                               : `Talk ${formatCallDuration(Number(effectiveLinkedCall.duration_sec || 0))}`}
-                          </Badge>
+                          </StatusDotBadge>
                           <span className="text-xs font-medium text-foreground truncate max-w-[130px]">
                             {effectiveLinkedCall.caller_name || "Unknown"}
                           </span>
@@ -1572,7 +1550,7 @@ export function EnhancedLeadDrawer({
                             effectiveLinkedCall.user_id !== currentUser.id && (
                               <Badge
                                 variant="outline"
-                                className="text-[10px] h-4 px-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/30"
+                                className="text-[10px] h-4 px-1.5 bg-muted/60 text-foreground border-border/80"
                               >
                                 by Colleague
                               </Badge>
@@ -1619,8 +1597,8 @@ export function EnhancedLeadDrawer({
                         className={cn(
                           "h-6 px-2 rounded-md border text-[11px] font-semibold flex items-center gap-1 cursor-pointer transition-colors",
                           callSource === "other_phone"
-                            ? "bg-teal-600 text-white border-teal-600 hover:bg-teal-700"
-                            : "bg-background border-border/80 text-muted-foreground hover:text-foreground hover:border-teal-500/40"
+                            ? "bg-primary text-primary-foreground border-primary hover:bg-primary/90"
+                            : "bg-background border-border/80 text-muted-foreground hover:text-foreground hover:border-border"
                         )}
                         title="Sticky toggle: log calls made from personal SIM, WhatsApp, or alternate phone"
                       >
@@ -1631,7 +1609,7 @@ export function EnhancedLeadDrawer({
                   </div>
 
                   {callSource === "callsync" && effectiveDurationTier === "short_drop" && effectiveLinkedCall && (
-                    <div className="text-[11px] text-orange-700 dark:text-orange-400 flex items-center gap-1.5 font-medium">
+                    <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 font-medium">
                       <AlertTriangle className="w-3 h-3 shrink-0" />
                       <span>
                         Short connect ({effectiveLinkedCall.duration_sec}s) — accidental drop or voicemail?
@@ -1641,7 +1619,7 @@ export function EnhancedLeadDrawer({
 
                   {callSource === "other_phone" && (
                     <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-300 mr-0.5">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mr-0.5">
                         Channel:
                       </span>
                       {OTHER_PHONE_CHANNELS.map((ch) => (
@@ -1652,7 +1630,7 @@ export function EnhancedLeadDrawer({
                           className={cn(
                             "h-6 px-2 rounded-md text-[11px] font-medium border cursor-pointer transition-colors",
                             otherPhoneChannel === ch.id
-                              ? "bg-teal-600 text-white border-teal-600"
+                              ? "bg-primary text-primary-foreground border-primary"
                               : "bg-background border-border/80 text-muted-foreground hover:text-foreground"
                           )}
                         >
@@ -1743,7 +1721,7 @@ export function EnhancedLeadDrawer({
                     {/* TRAY 1: Progressing Forward */}
                     {activeReachableDisps.some((d) => d.category === "positive") && (
                       <div className="space-y-1.5">
-                        <div className="text-[11px] sm:text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
+                        <div className="text-[11px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                           <Flame className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           <span>Positive Outcomes</span>
                         </div>
@@ -1770,14 +1748,14 @@ export function EnhancedLeadDrawer({
                                   className={cn(
                                     "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
                                     isSelected
-                                      ? "bg-emerald-600 text-white border-emerald-600 ring-2 ring-emerald-500/30"
-                                      : "bg-background border-border/80 hover:bg-emerald-500/10 hover:border-emerald-500/40 text-foreground"
+                                      ? "bg-primary text-primary-foreground border-primary ring-2 ring-primary/20"
+                                      : "bg-background border-border/80 hover:bg-muted text-foreground"
                                   )}
                                 >
                                   <CheckCircle2
                                     className={cn(
                                       "w-3.5 h-3.5 shrink-0",
-                                      isSelected ? "text-white" : "text-emerald-600 dark:text-emerald-400"
+                                      isSelected ? "text-primary-foreground" : "text-muted-foreground"
                                     )}
                                   />
                                   <span>{disp.name}</span>
@@ -1791,7 +1769,7 @@ export function EnhancedLeadDrawer({
                     {/* TRAY 2: Needs Follow-up */}
                     {activeReachableDisps.some((d) => d.category === "neutral" || (d.requires_callback && d.category !== "positive")) && (
                       <div className="space-y-1.5">
-                        <div className="text-[11px] sm:text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-400 flex items-center gap-1">
+                        <div className="text-[11px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           <span>Follow-up Required</span>
                         </div>
@@ -1818,14 +1796,14 @@ export function EnhancedLeadDrawer({
                                   className={cn(
                                     "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
                                     isSelected
-                                      ? "bg-amber-600 text-white border-amber-600 ring-2 ring-amber-500/30"
-                                      : "bg-background border-border/80 hover:bg-amber-500/10 hover:border-amber-500/40 text-foreground"
+                                      ? "bg-primary text-primary-foreground border-primary ring-2 ring-primary/20"
+                                      : "bg-background border-border/80 hover:bg-muted text-foreground"
                                   )}
                                 >
                                   <Clock
                                     className={cn(
                                       "w-3.5 h-3.5 shrink-0",
-                                      isSelected ? "text-white" : "text-amber-600 dark:text-amber-400"
+                                      isSelected ? "text-primary-foreground" : "text-muted-foreground"
                                     )}
                                   />
                                   <span>{disp.name}</span>
@@ -1839,7 +1817,7 @@ export function EnhancedLeadDrawer({
                     {/* TRAY 3: Closed / Dropped */}
                     {activeReachableDisps.some((d) => d.category === "negative") && (
                       <div className="space-y-1.5">
-                        <div className="text-[11px] sm:text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-400 flex items-center gap-1">
+                        <div className="text-[11px] sm:text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                           <XCircle className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           <span>Closed / Disqualified</span>
                         </div>
@@ -1866,14 +1844,14 @@ export function EnhancedLeadDrawer({
                                   className={cn(
                                     "inline-flex items-center justify-start gap-2 sm:gap-1.5 px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold border transition-all cursor-pointer min-h-[44px] sm:min-h-0 sm:h-8 shadow-2xs select-none text-left",
                                     isSelected
-                                      ? "bg-rose-600 text-white border-rose-600 ring-2 ring-rose-500/30"
-                                      : "bg-background border-border/80 hover:bg-rose-500/10 hover:border-rose-500/40 text-foreground"
+                                      ? "bg-primary text-primary-foreground border-primary ring-2 ring-primary/20"
+                                      : "bg-background border-border/80 hover:bg-muted text-foreground"
                                   )}
                                 >
                                   <XCircle
                                     className={cn(
                                       "w-3.5 h-3.5 shrink-0",
-                                      isSelected ? "text-white" : "text-rose-600 dark:text-rose-400"
+                                      isSelected ? "text-primary-foreground" : "text-muted-foreground"
                                     )}
                                   />
                                   <span>{disp.name}</span>
@@ -1891,22 +1869,22 @@ export function EnhancedLeadDrawer({
                   className={cn(
                     "space-y-1.5 transition-all",
                     callSource === "callsync" && effectiveDurationTier === "unanswered"
-                      ? "rounded-xl border border-amber-500/50 bg-amber-500/[0.04] p-2.5"
+                      ? "rounded-xl border border-border/80 bg-muted/40 p-2.5"
                       : "pt-1 border-t border-border/60",
                     callSource === "callsync" && effectiveDurationTier === "connected" && "opacity-75"
                   )}
                 >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                      <PhoneOff className="w-3 h-3 text-orange-600" />
+                      <PhoneOff className="w-3 h-3 text-muted-foreground" />
                       <span>Instant 1-Click Unreachable</span>
                       {callSource === "callsync" && effectiveDurationTier === "unanswered" && (
-                        <Badge
-                          variant="outline"
-                          className="text-[10px] h-4 px-1.5 normal-case tracking-normal bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/40 font-semibold"
+                        <StatusDotBadge
+                          tone="warning"
+                          className="text-[10px] h-4 px-1.5 normal-case tracking-normal font-semibold"
                         >
                           Suggested for 0s call
-                        </Badge>
+                        </StatusDotBadge>
                       )}
                     </span>
                     <span className="text-[10px] text-muted-foreground font-mono">
@@ -1923,13 +1901,13 @@ export function EnhancedLeadDrawer({
                         disabled={loggingUnreachableId !== null || savingDisp}
                         onClick={() => handleInstantUnreachable(opt)}
                         className={cn(
-                          "min-h-[44px] sm:min-h-0 sm:h-8 py-2 sm:py-1 px-3 sm:px-2.5 text-xs font-semibold border-border/80 hover:bg-orange-500/10 hover:border-orange-500/40 hover:text-orange-700 dark:hover:text-orange-400 rounded-xl sm:rounded-lg transition-all justify-start gap-2 sm:gap-1.5 cursor-pointer shadow-2xs select-none",
-                          loggingUnreachableId === opt.id && "bg-orange-500/15 border-orange-500 text-orange-700 dark:text-orange-400"
+                          "min-h-[44px] sm:min-h-0 sm:h-8 py-2 sm:py-1 px-3 sm:px-2.5 text-xs font-semibold border-border/80 hover:bg-muted hover:border-border text-foreground rounded-xl sm:rounded-lg transition-all justify-start gap-2 sm:gap-1.5 cursor-pointer shadow-2xs select-none",
+                          loggingUnreachableId === opt.id && "bg-muted border-foreground/40"
                         )}
                         title={`Log ${opt.label} and apply 3h retry cooldown`}
                       >
                         {loggingUnreachableId === opt.id ? (
-                          <RotateCw className="w-3 h-3 animate-spin text-orange-600 shrink-0" />
+                          <RotateCw className="w-3 h-3 animate-spin text-muted-foreground shrink-0" />
                         ) : (
                           <span className="shrink-0 text-xs">{opt.icon}</span>
                         )}
@@ -1958,16 +1936,16 @@ export function EnhancedLeadDrawer({
                       <span>Assigned Counselor</span>
                     </label>
                     {leadLockInfo?.isLocked && (
-                      <Badge variant="outline" className="text-[10px] px-2 py-0.5 bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/30 font-semibold gap-1">
+                      <StatusDotBadge tone="warning" className="text-[10px] px-2 py-0.5 font-semibold">
                         <Lock className="w-2.5 h-2.5" />
-                        {leadLockInfo.daysRemaining}d Protection Lock
-                      </Badge>
+                        <span>{leadLockInfo.daysRemaining}d Protection Lock</span>
+                      </StatusDotBadge>
                     )}
                   </div>
 
                   {leadLockInfo?.isLocked && (
-                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2">
-                      <Lock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <div className="p-2.5 rounded-xl bg-muted/50 border border-border/80 text-xs text-foreground flex items-center gap-2">
+                      <Lock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                       <span className="leading-snug">
                         Contacted {leadLockInfo.daysSinceCall}d ago by <strong>{leadLockInfo.counselorName}</strong>.
                         {isExemptRole
@@ -2009,12 +1987,12 @@ export function EnhancedLeadDrawer({
 
                   {leadLockInfo?.isLocked && !isExemptRole ? (
                     <p className="text-[10px] text-muted-foreground flex items-center gap-1">
-                      <Lock className="w-2.5 h-2.5 text-amber-600 shrink-0" />
+                      <Lock className="w-2.5 h-2.5 text-muted-foreground shrink-0" />
                       Ownership locked for {leadLockInfo.daysRemaining} more days. Contact Team Leader to reassign.
                     </p>
                   ) : leadLockInfo?.isLocked && isExemptRole ? (
-                    <p className="text-[10px] text-blue-600 dark:text-blue-400 flex items-center gap-1">
-                      <ShieldAlert className="w-2.5 h-2.5 text-blue-600 shrink-0" />
+                    <p className="text-[10px] text-muted-foreground flex items-center gap-1">
+                      <ShieldAlert className="w-2.5 h-2.5 text-muted-foreground shrink-0" />
                       Supervisor override active: Any reassignment will be recorded in audit log.
                     </p>
                   ) : null}
@@ -2035,10 +2013,10 @@ export function EnhancedLeadDrawer({
                           Auto-Calculated
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[10px] px-1.5 py-0.5 bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30 font-semibold gap-1 shrink-0">
+                        <StatusDotBadge tone="info" className="text-[10px] px-1.5 py-0.5 font-semibold shrink-0">
                           <ShieldAlert className="w-2.5 h-2.5" />
-                          Supervisor Override
-                        </Badge>
+                          <span>Supervisor Override</span>
+                        </StatusDotBadge>
                       )}
                     </div>
                     <Select
@@ -2070,8 +2048,8 @@ export function EnhancedLeadDrawer({
                         Calculated by CRM from call outcomes.
                       </p>
                     ) : (
-                      <p className="text-[10px] text-blue-600 dark:text-blue-400 flex items-center gap-1 leading-snug">
-                        <ShieldAlert className="w-2.5 h-2.5 text-blue-600 shrink-0" />
+                      <p className="text-[10px] text-muted-foreground flex items-center gap-1 leading-snug">
+                        <ShieldAlert className="w-2.5 h-2.5 text-muted-foreground shrink-0" />
                         Manual changes recorded in audit log.
                       </p>
                     )}
@@ -2127,10 +2105,10 @@ export function EnhancedLeadDrawer({
                   <div className="p-3 rounded-xl border border-border/70 bg-muted/20 text-xs flex items-center justify-between">
                     <div className="space-y-0.5">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                        <Phone className="w-3 h-3 text-emerald-600" />
+                        <Phone className="w-3 h-3 text-muted-foreground" />
                         <span>{lead.phone_label || "Primary"}</span>
-                        <span className="text-[10px] font-medium text-emerald-600 bg-emerald-500/10 px-1 py-0.2 rounded flex items-center gap-0.5 border border-emerald-500/20">
-                          <ShieldCheck className="w-2.5 h-2.5" />
+                        <span className="text-[10px] font-medium text-foreground bg-muted/60 px-1 py-0.2 rounded flex items-center gap-0.5 border border-border/80">
+                          <ShieldCheck className="w-2.5 h-2.5 text-muted-foreground" />
                           <span>Primary</span>
                         </span>
                       </div>
@@ -2163,7 +2141,7 @@ export function EnhancedLeadDrawer({
                           title="Copy Phone"
                         >
                           {copiedField === "phone" ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            <Check className="w-3.5 h-3.5 text-foreground" />
                           ) : (
                             <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                           )}
@@ -2176,7 +2154,7 @@ export function EnhancedLeadDrawer({
                   <div className="p-3 rounded-xl border border-border/70 bg-muted/20 text-xs flex items-center justify-between">
                     <div className="space-y-0.5">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-                        <Mail className="w-3 h-3 text-blue-600" />
+                        <Mail className="w-3 h-3 text-muted-foreground" />
                         <span>Email Address</span>
                       </div>
                       <div className="font-medium text-foreground truncate max-w-[170px]">
@@ -2192,7 +2170,7 @@ export function EnhancedLeadDrawer({
                         title="Copy Email"
                       >
                         {copiedField === "email" ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          <Check className="w-3.5 h-3.5 text-foreground" />
                         ) : (
                           <Copy className="w-3.5 h-3.5 text-muted-foreground" />
                         )}
@@ -2215,11 +2193,11 @@ export function EnhancedLeadDrawer({
                         >
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+                              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-muted/60 text-foreground border border-border/80">
                                 {cnt.label}
                               </span>
                               {(cnt.is_whatsapp || (lead.whatsapp_phone && lead.whatsapp_phone === cnt.phone)) && (
-                                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
+                                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-muted/60 text-foreground border border-border/80">
                                   WA Default
                                 </span>
                               )}
@@ -2239,7 +2217,7 @@ export function EnhancedLeadDrawer({
                               size="sm"
                               onClick={() => handleStartCall(cnt.id)}
                               disabled={isDialing}
-                              className="min-h-[38px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg cursor-pointer"
+                              className="min-h-[38px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg cursor-pointer"
                             >
                               <PhoneCall className="w-3.5 h-3.5" />
                               <span>Call</span>
@@ -2250,7 +2228,7 @@ export function EnhancedLeadDrawer({
                                 size="sm"
                                 variant="outline"
                                 onClick={() => handleWhatsAppContact(cnt.id)}
-                                className="min-h-[38px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold gap-1.5 border-emerald-500/40 text-emerald-600 dark:text-emerald-400 rounded-lg cursor-pointer"
+                                className="min-h-[38px] sm:min-h-0 sm:h-8 px-3 text-xs font-semibold gap-1.5 border-border/80 text-foreground hover:bg-muted rounded-lg cursor-pointer"
                               >
                                 <MessageSquare className="w-3.5 h-3.5" />
                                 <span>WhatsApp</span>
@@ -2281,7 +2259,7 @@ export function EnhancedLeadDrawer({
                                 variant="ghost"
                                 disabled={switchingContactId === cnt.id}
                                 onClick={() => handleSetWhatsAppContact(cnt.id)}
-                                className="min-h-[38px] sm:min-h-0 sm:h-8 px-2 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10 rounded-lg cursor-pointer"
+                                className="min-h-[38px] sm:min-h-0 sm:h-8 px-2 text-xs font-semibold text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg cursor-pointer"
                               >
                                 <span>Set WA</span>
                               </Button>
@@ -2352,7 +2330,7 @@ export function EnhancedLeadDrawer({
                                     title="Copy value"
                                   >
                                     {copiedField === key ? (
-                                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                      <Check className="w-3.5 h-3.5 text-foreground" />
                                     ) : (
                                       <Copy className="w-3.5 h-3.5" />
                                     )}
@@ -2413,18 +2391,7 @@ export function EnhancedLeadDrawer({
         >
           {selectedDispObj && (
             <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md max-h-[85vh] flex flex-col rounded-2xl">
-              <DialogHeader
-                className={cn(
-                  "px-4 sm:px-5 py-3.5 border-b border-border/60 shrink-0 text-left",
-                  selectedDispObj.category === "positive"
-                    ? "bg-emerald-500/10"
-                    : selectedDispObj.category === "neutral" || selectedDispObj.requires_callback
-                    ? "bg-amber-500/10"
-                    : selectedDispObj.category === "negative"
-                    ? "bg-rose-500/10"
-                    : "bg-primary/10"
-                )}
-              >
+              <DialogHeader className="px-4 sm:px-5 py-3.5 border-b border-border/60 shrink-0 text-left bg-muted/30">
                 <DialogTitle className="text-base font-bold text-foreground pr-8">
                   {selectedDispObj.name}
                 </DialogTitle>
@@ -2483,8 +2450,8 @@ export function EnhancedLeadDrawer({
                 {selectedDispObj.requires_callback === 1 && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-amber-600" />
+                      <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-muted-foreground" />
                         <span>Callback Time <span className="text-rose-500">*</span></span>
                       </label>
                       <span className="text-[11px] font-semibold text-rose-500">Required</span>
@@ -2493,7 +2460,7 @@ export function EnhancedLeadDrawer({
                       type="datetime-local"
                       value={callbackDate}
                       onChange={(e) => setCallbackDate(e.target.value)}
-                      className="h-11 sm:h-9 text-sm sm:text-xs bg-background border-border/80 font-mono focus-visible:ring-amber-500"
+                      className="h-11 sm:h-9 text-sm sm:text-xs bg-background border-border/80 font-mono focus-visible:ring-ring"
                     />
                     <div className="space-y-1.5 pt-0.5">
                       <div className="text-[11px] text-muted-foreground font-medium">
@@ -2556,16 +2523,16 @@ export function EnhancedLeadDrawer({
                   if (!showGuardrail || !effectiveLinkedCall) return null;
 
                   return (
-                    <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 space-y-2.5">
+                    <div className="rounded-xl border border-border/80 bg-muted/50 p-3 space-y-2.5">
                       <div className="flex items-start gap-2">
-                        <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
                         <div className="space-y-0.5 text-xs">
-                          <div className="font-semibold text-amber-900 dark:text-amber-200">
+                          <div className="font-semibold text-foreground">
                             {effectiveDurationTier === "unanswered"
                               ? "Linked call had 0s talk time (No Answer). Did you actually speak?"
                               : `Short ${effectiveLinkedCall.duration_sec}s call — confirm a real conversation happened.`}
                           </div>
-                          <div className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
+                          <div className="text-[11px] text-muted-foreground">
                             You can still save as-is, or use a 1-click option below:
                           </div>
                         </div>
@@ -2580,9 +2547,9 @@ export function EnhancedLeadDrawer({
                               setCallbackDate("");
                               handleInstantUnreachable(rnrOpt);
                             }}
-                            className="h-7 px-2.5 rounded-lg border border-amber-500/40 bg-background hover:bg-amber-500/15 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1 cursor-pointer transition-colors"
+                            className="h-7 px-2.5 rounded-lg border border-border/80 bg-background hover:bg-muted text-[11px] font-semibold text-foreground flex items-center gap-1 cursor-pointer transition-colors"
                           >
-                            <PhoneOff className="w-3 h-3" />
+                            <PhoneOff className="w-3 h-3 text-muted-foreground" />
                             <span>Switch to RNR</span>
                           </button>
                         )}
@@ -2591,9 +2558,9 @@ export function EnhancedLeadDrawer({
                           onClick={() => {
                             setCallSource("other_phone");
                           }}
-                          className="h-7 px-2.5 rounded-lg border border-teal-500/40 bg-background hover:bg-teal-500/15 text-[11px] font-semibold text-teal-700 dark:text-teal-300 flex items-center gap-1 cursor-pointer transition-colors"
+                          className="h-7 px-2.5 rounded-lg border border-border/80 bg-background hover:bg-muted text-[11px] font-semibold text-foreground flex items-center gap-1 cursor-pointer transition-colors"
                         >
-                          <Smartphone className="w-3 h-3" />
+                          <Smartphone className="w-3 h-3 text-muted-foreground" />
                           <span>Spoke on Other Phone</span>
                         </button>
                         {otherConnectedUnloggedCall && (
@@ -2603,9 +2570,9 @@ export function EnhancedLeadDrawer({
                               setCallSource("callsync");
                               setSelectedCallLogId(String(otherConnectedUnloggedCall.id));
                             }}
-                            className="h-7 px-2.5 rounded-lg border border-emerald-500/40 bg-background hover:bg-emerald-500/15 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors"
+                            className="h-7 px-2.5 rounded-lg border border-border/80 bg-background hover:bg-muted text-[11px] font-semibold text-foreground flex items-center gap-1 cursor-pointer transition-colors"
                           >
-                            <Link2 className="w-3 h-3" />
+                            <Link2 className="w-3 h-3 text-muted-foreground" />
                             <span>
                               Link to {formatCallDuration(Number(otherConnectedUnloggedCall.duration_sec || 0))} Call
                             </span>
@@ -2617,10 +2584,10 @@ export function EnhancedLeadDrawer({
                 })()}
 
                 {callSource === "other_phone" ? (
-                  <div className="rounded-xl border border-teal-500/35 bg-teal-500/[0.05] p-3 space-y-2">
+                  <div className="rounded-xl border border-border/80 bg-muted/40 p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-teal-800 dark:text-teal-300 flex items-center gap-1.5">
-                        <Smartphone className="w-3.5 h-3.5" />
+                      <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                        <Smartphone className="w-3.5 h-3.5 text-muted-foreground" />
                         <span>Spoke on Other Phone</span>
                       </span>
                       <button
@@ -2640,7 +2607,7 @@ export function EnhancedLeadDrawer({
                           className={cn(
                             "h-7 px-2.5 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors",
                             otherPhoneChannel === ch.id
-                              ? "bg-teal-600 text-white border-teal-600"
+                              ? "bg-primary text-primary-foreground border-primary"
                               : "bg-background border-border/80 text-foreground hover:bg-muted"
                           )}
                         >
@@ -2804,7 +2771,7 @@ export function EnhancedLeadDrawer({
               </label>
 
               {duplicateContactNotice && (
-                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-medium">
+                <div className="p-2.5 rounded-xl bg-muted/50 border border-border/80 text-foreground text-xs font-medium">
                   {duplicateContactNotice}
                 </div>
               )}

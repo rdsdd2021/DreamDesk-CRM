@@ -67,6 +67,7 @@ import {
   Legend,
   AreaChart,
   Area,
+  CartesianGrid,
 } from "recharts";
 
 interface AnalyticsDashboardProps {
@@ -140,7 +141,8 @@ export function AnalyticsDashboard({
   const [minScore, setMinScore] = useState<number>(0);
 
   // Active Top-Level Section Tab & Filter Drawer Toggle
-  const [activeSectionTab, setActiveSectionTab] = useState<"overview" | "charts" | "tables">("overview");
+  const [activeSectionTab, setActiveSectionTab] = useState<"presentation" | "call_sync" | "breakdowns">("presentation");
+  const [counselorChartMode, setCounselorChartMode] = useState<"calls" | "duration">("calls");
   const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
 
   // Active Report Tab: counselor, campaigns, sample
@@ -456,6 +458,21 @@ export function AnalyticsDashboard({
     color: c.avatar_color,
   })) : [];
 
+  const counselorPerfData = useMemo(() => {
+    return (reportData?.counselorBreakdown || []).map((c) => ({
+      name: c.name.split(" ")[0],
+      fullName: c.name,
+      dialled: c.totalDialled ?? c.calls_in_period ?? 0,
+      connected: c.connectedCalls ?? c.connected_calls ?? 0,
+      inbound: c.totalInbound ?? 0,
+      durationSec: c.totalDurationSec ?? 0,
+      avgConnectedSec: c.avgConnectedDurationSec ?? 0,
+      admissions: c.admissions_count ?? 0,
+      leads: c.total_assigned ?? 0,
+      color: c.avatar_color,
+    }));
+  }, [reportData?.counselorBreakdown]);
+
   const callingTrendData = useMemo(() => {
     if (reportData?.dailyCallingTrend && reportData.dailyCallingTrend.length > 0) {
       return reportData.dailyCallingTrend;
@@ -551,7 +568,7 @@ export function AnalyticsDashboard({
       <div className="bg-card border border-border/80 rounded-xl p-3 shadow-2xs space-y-2.5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <BarChart3 className="w-4 h-4 text-primary shrink-0" />
+            <BarChart3 className="w-4 h-4 text-muted-foreground shrink-0" />
             <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
               <span>Executive Analytics &amp; Performance</span>
               {loading && (
@@ -835,9 +852,9 @@ export function AnalyticsDashboard({
       {/* Section Sub-Tabs */}
       <div className="inline-flex items-center p-1 rounded-xl border border-border/80 bg-muted/40 gap-1">
         {[
-          { id: "overview" as const, label: "Overview & Call Sync" },
-          { id: "charts" as const, label: "Funnel & Charts" },
-          { id: "tables" as const, label: "Numbers & Breakdowns" },
+          { id: "presentation" as const, label: "Visual Presentation" },
+          { id: "call_sync" as const, label: "Call Sync & Numbers" },
+          { id: "breakdowns" as const, label: "Data Breakdowns" },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -861,162 +878,580 @@ export function AnalyticsDashboard({
         </div>
       )}
 
-      {/* TAB 1: OVERVIEW & CALL SYNC */}
-      {activeSectionTab === "overview" && (
-      <div className="space-y-3">
-      {/* TOP FILTERED KPI TILES (compact, no Card double-padding) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-primary/40 transition-colors space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Filtered Leads</span>
-            <div className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
-              <GraduationCap className="w-3 h-3" />
+      {/* TAB 1: VISUAL PRESENTATION */}
+      {activeSectionTab === "presentation" && (
+        <div className="space-y-4">
+          {/* a) Neutral KPI Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+            <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Leads</div>
+              <div className="text-xl font-black text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</div>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {summary.assignedCount.toLocaleString()} assigned · {summary.unassignedCount.toLocaleString()} pool
+              </p>
             </div>
-          </div>
-          <div className="text-lg font-black text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</div>
-          <p className="text-[10px] text-muted-foreground">Matching active filters</p>
-        </div>
 
-        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-emerald-500/40 transition-colors space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Active Pipeline</span>
-            <div className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-              <UserCheck className="w-3 h-3" />
+            <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Conversion %</div>
+              <div className="text-xl font-black text-foreground tabular-nums">{summary.conversionRate}%</div>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {summary.admittedCount.toLocaleString()} admitted · {summary.interestedCount.toLocaleString()} interested
+              </p>
             </div>
-          </div>
-          <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{summary.assignedCount.toLocaleString()}</div>
-          <p className="text-[10px] text-muted-foreground">In counseling queues</p>
-        </div>
 
-        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-amber-500/40 transition-colors space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unassigned Pool</span>
-            <div className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
-              <UserX className="w-3 h-3" />
+            <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Calls</div>
+              <div className="text-xl font-black text-foreground tabular-nums">
+                {(reportData?.callSync?.totalCalls ?? summary.callsLogged).toLocaleString()}
+              </div>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {reportData?.callSync
+                  ? `Dial ${reportData.callSync.totalDialled} · In ${reportData.callSync.totalInbound}`
+                  : "In selected window"}
+              </p>
             </div>
-          </div>
-          <div className="text-lg font-black text-amber-600 tabular-nums">{summary.unassignedCount.toLocaleString()}</div>
-          <p className="text-[10px] text-muted-foreground">Awaiting counselor claim</p>
-        </div>
 
-        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-purple-500/40 transition-colors space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Positive Ratio</span>
-            <div className="w-5 h-5 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
-              <TrendingUp className="w-3 h-3" />
+            <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Connected</div>
+              <div className="text-xl font-black text-foreground tabular-nums">
+                {(reportData?.callSync?.totalUniqueConnected ?? reportData?.summary.connectedCalls ?? 0).toLocaleString()}
+              </div>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {reportData?.callSync
+                  ? `${reportData.callSync.uniqueConnectRate}% unique connect rate`
+                  : "Answered conversations"}
+              </p>
             </div>
-          </div>
-          <div className="text-lg font-black text-purple-600 dark:text-purple-400 tabular-nums">{summary.conversionRate}%</div>
-          <p className="text-[10px] text-muted-foreground">Interested / Admitted</p>
-        </div>
 
-        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-violet-500/40 transition-colors space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Calls Logged</span>
-            <div className="w-5 h-5 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
-              <PhoneCall className="w-3 h-3" />
+            <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Talk Duration</div>
+              <div className="text-xl font-black text-foreground tabular-nums">
+                {formatDuration(reportData?.callSync?.totalDurationSec ?? 0)}
+              </div>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {reportData?.callSync
+                  ? `Avg ${formatDuration(reportData.callSync.avgConnectedDurationSec)} / conn`
+                  : "Synced talk time"}
+              </p>
+            </div>
+
+            <div className="p-3 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Avg Score</div>
+              <div className="text-xl font-black text-foreground tabular-nums">
+                {summary.avgScore} <span className="text-xs font-normal text-muted-foreground">/ 100</span>
+              </div>
+              <p className="text-[11px] text-muted-foreground truncate">Academic intent quality</p>
             </div>
           </div>
-          <div className="text-lg font-black text-violet-600 dark:text-violet-400 tabular-nums">{summary.callsLogged.toLocaleString()}</div>
-          <p className="text-[10px] text-muted-foreground flex items-center gap-1 flex-wrap">
-            {reportData?.summary.connectedCalls !== undefined ? (
-              <>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">{reportData.summary.connectedCalls} conn</span>
-                {reportData?.summary.unreachableCalls !== undefined && (
-                  <span className="text-orange-600 dark:text-orange-400 font-semibold">· {reportData.summary.unreachableCalls} unreach</span>
+
+          {/* b) Visual Sales Funnel */}
+          {(funnel.length > 0 || customFunnelCategories.length > 0) && (
+            <Card size="sm" className="bg-card border-border/80 shadow-xs">
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-bold text-foreground">Visual Sales Funnel</CardTitle>
+                    <CardDescription className="text-xs">
+                      Stage-by-stage conversion and student drop-off across the active dataset
+                    </CardDescription>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {customFunnelCategories.length > 0 && (
+                      <div className="inline-flex items-center p-0.5 rounded-lg bg-muted/50 border border-border/70">
+                        <button
+                          type="button"
+                          onClick={() => setFunnelViewMode("status")}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                            funnelViewMode === "status"
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Pipeline Funnel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFunnelViewMode("custom")}
+                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                            funnelViewMode === "custom"
+                              ? "bg-card text-foreground shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          Outcome Funnel
+                        </button>
+                      </div>
+                    )}
+                    {funnel.length > 0 && (
+                      <Badge variant="outline" className="font-mono text-xs w-fit">
+                        {funnel[funnel.length - 1]?.percentage}% Overall Conversion
+                      </Badge>
+                    )}
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                {funnelViewMode === "custom" && customFunnelCategories.length > 0 ? (
+                  <VisualSalesFunnel
+                    categories={customFunnelCategories}
+                    dispositions={dispositions}
+                    totalLeads={customFunnelTotals.totalLeads}
+                    unloggedLeads={customFunnelTotals.unloggedLeads}
+                  />
+                ) : (
+                  <div className="space-y-2.5 py-1">
+                    {funnel.map((stage, idx) => {
+                      const gradients = [
+                        "from-blue-600 to-indigo-600",
+                        "from-indigo-600 to-violet-600",
+                        "from-violet-600 to-fuchsia-600",
+                        "from-amber-500 to-orange-500",
+                        "from-emerald-500 to-teal-600",
+                      ];
+                      const barGradient = gradients[idx % gradients.length];
+                      const barWidth = Math.max(20, Math.min(100, stage.percentage));
+
+                      return (
+                        <div key={stage.stage} className="grid grid-cols-1 sm:grid-cols-12 items-center gap-2 sm:gap-3">
+                          <div className="sm:col-span-3 flex items-center justify-between sm:justify-start gap-2">
+                            <span className="text-[10px] font-mono font-semibold text-muted-foreground">0{idx + 1}</span>
+                            <span className="text-xs font-semibold text-foreground truncate">{stage.stage}</span>
+                          </div>
+                          <div className="sm:col-span-7 flex justify-center">
+                            <div className="w-full bg-muted/40 rounded-lg h-9 flex items-center justify-center p-1">
+                              <div
+                                className={`h-full rounded-md bg-gradient-to-r ${barGradient} text-white flex items-center justify-between px-3 shadow-2xs transition-all duration-500`}
+                                style={{ width: `${barWidth}%` }}
+                              >
+                                <span className="text-xs font-black tabular-nums">{stage.count.toLocaleString()}</span>
+                                <span className="text-[11px] font-mono font-bold opacity-95">{stage.percentage}%</span>
+                              </div>
+                            </div>
+                          </div>
+                          <div className="sm:col-span-2 text-right">
+                            {idx > 0 && stage.drop_off > 0 ? (
+                              <span className="inline-block text-[11px] font-mono font-semibold text-rose-600 dark:text-rose-400">
+                                -{stage.drop_off}% drop
+                              </span>
+                            ) : (
+                              <span className="text-[11px] font-mono text-muted-foreground">
+                                {idx === 0 ? "Entry" : "0% drop"}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
-              </>
-            ) : (
-              "In selected window"
-            )}
-          </p>
-        </div>
+              </CardContent>
+            </Card>
+          )}
 
-        <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs hover:border-amber-500/40 transition-colors space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Avg Quality</span>
-            <div className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
-              <Sparkles className="w-3 h-3" />
-            </div>
-          </div>
-          <div className="text-lg font-black text-foreground tabular-nums">
-            {summary.avgScore} <span className="text-xs font-normal text-muted-foreground">/ 100</span>
-          </div>
-          <p className="text-[10px] text-muted-foreground">Average academic intent</p>
-        </div>
-      </div>
+          {/* c) Dataset & Intake Visuals */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+            {/* Lead Status Distribution (Donut) */}
+            <Card size="sm" className="bg-card border-border/80 shadow-xs lg:col-span-5">
+              <CardHeader>
+                <CardTitle className="text-sm font-bold text-foreground">Lead Status Distribution</CardTitle>
+                <CardDescription className="text-xs">Pipeline stage composition across filtered leads</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="h-64 relative flex items-center justify-center">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={statusData}
+                        cx="50%"
+                        cy="46%"
+                        innerRadius={56}
+                        outerRadius={84}
+                        paddingAngle={3}
+                        dataKey="value"
+                      >
+                        {statusData.map((entry, index) => (
+                          <Cell key={`pres-status-${index}`} fill={entry.color} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        formatter={(val: any) => [Number(val).toLocaleString() + " leads", "Count"]}
+                        contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
+                      />
+                      <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px" }} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center pb-8">
+                    <span className="text-lg font-black text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</span>
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Leads</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
 
+            {/* Intake Velocity (AreaChart) */}
+            <Card size="sm" className="bg-card border-border/80 shadow-xs lg:col-span-7">
+              <CardHeader>
+                <CardTitle className="text-sm font-bold text-foreground">Intake Velocity</CardTitle>
+                <CardDescription className="text-xs">
+                  Daily leads ingested, calls logged, and admissions enrolled over time
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="h-64">
+                  {dailyTrend.length > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={dailyTrend} margin={{ top: 10, right: 12, left: -16, bottom: 5 }}>
+                        <defs>
+                          <linearGradient id="presLeadsGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                          </linearGradient>
+                          <linearGradient id="presCallsGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.3} />
+                            <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.0} />
+                          </linearGradient>
+                          <linearGradient id="presAdmittedGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.4} />
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                        <XAxis
+                          dataKey="date"
+                          tick={{ fontSize: 10 }}
+                          tickFormatter={(val: string) => {
+                            if (val && val.length === 10 && val.includes("-")) {
+                              const parts = val.split("-");
+                              const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+                              return d.toLocaleDateString("en-IN", { month: "short", day: "numeric" });
+                            }
+                            return val;
+                          }}
+                        />
+                        <YAxis tick={{ fontSize: 10 }} />
+                        <Tooltip contentStyle={{ borderRadius: "8px", fontSize: "12px" }} />
+                        <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px" }} />
+                        <Area type="monotone" dataKey="leads" name="Leads Ingested" stroke="#3b82f6" strokeWidth={2} fill="url(#presLeadsGrad)" />
+                        <Area type="monotone" dataKey="calls" name="Calls Logged" stroke="#8b5cf6" strokeWidth={2} fill="url(#presCallsGrad)" />
+                        <Area type="monotone" dataKey="admitted" name="Admitted" stroke="#10b981" strokeWidth={2} fill="url(#presAdmittedGrad)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+                      No intake trend data for the selected filters.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Stream & Campaign Breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+            <Card size="sm" className="bg-card border-border/80 shadow-xs">
+              <CardHeader>
+                <CardTitle className="text-sm font-bold text-foreground">Academic Stream Breakdown</CardTitle>
+                <CardDescription className="text-xs">Student distribution across academic streams</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="h-60">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={streamData} margin={{ top: 10, right: 10, left: -18, bottom: 20 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                      <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-18} textAnchor="end" interval={0} />
+                      <YAxis tick={{ fontSize: 10 }} />
+                      <Tooltip
+                        formatter={(val: any, _: any, item: any) => [
+                          Number(val).toLocaleString() + " students",
+                          item.payload.fullName,
+                        ]}
+                        contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
+                      />
+                      <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                        {streamData.map((entry, index) => (
+                          <Cell key={`pres-stream-${index}`} fill={entry.color} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card size="sm" className="bg-card border-border/80 shadow-xs">
+              <CardHeader>
+                <CardTitle className="text-sm font-bold text-foreground">Campaign Attribution &amp; Intake</CardTitle>
+                <CardDescription className="text-xs">Inquiries generated across marketing campaigns</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="h-60">
+                  {campaignData.length > 0 ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={campaignData} layout="vertical" margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                        <XAxis type="number" tick={{ fontSize: 10 }} />
+                        <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={95} />
+                        <Tooltip
+                          formatter={(val: any, _: any, item: any) => [
+                            Number(val).toLocaleString() + " leads",
+                            item.payload.fullName,
+                          ]}
+                          contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
+                        />
+                        <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                          {campaignData.map((_, index) => (
+                            <Cell key={`pres-camp-${index}`} fill={STREAM_COLORS[index % STREAM_COLORS.length]} />
+                          ))}
+                        </Bar>
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+                      No campaign attribution data for the selected filters.
+                    </div>
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* d) Users / Team Visuals */}
+          {counselorPerfData.length > 0 && (
+            <Card size="sm" className="bg-card border-border/80 shadow-xs">
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-bold text-foreground">Counselor Performance Comparison</CardTitle>
+                    <CardDescription className="text-xs">
+                      Team comparison of {counselorChartMode === "calls" ? "dialled vs connected calls" : "total synced talk time"} across counselors
+                    </CardDescription>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setCounselorChartMode("calls")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                        counselorChartMode === "calls"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Dialled vs Connected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCounselorChartMode("duration")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                        counselorChartMode === "duration"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Talk Time
+                    </button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    {counselorChartMode === "calls" ? (
+                      <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -16, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 10 }} />
+                        <Tooltip
+                          content={({ active, payload }) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const d = payload[0]?.payload;
+                            return (
+                              <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-xl shadow-lg text-xs space-y-1 min-w-[180px]">
+                                <div className="font-bold text-foreground border-b border-border/60 pb-1">{d.fullName}</div>
+                                <div className="flex justify-between text-blue-600 dark:text-blue-400">
+                                  <span>Dialled:</span>
+                                  <span className="font-mono font-bold">{d.dialled.toLocaleString()}</span>
+                                </div>
+                                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                                  <span>Connected:</span>
+                                  <span className="font-mono font-bold">{d.connected.toLocaleString()}</span>
+                                </div>
+                                <div className="flex justify-between text-violet-600 dark:text-violet-400">
+                                  <span>Talk Time:</span>
+                                  <span className="font-mono font-bold">{formatDuration(d.durationSec)}</span>
+                                </div>
+                                <div className="flex justify-between text-muted-foreground pt-1 border-t border-border/60">
+                                  <span>Admitted / Leads:</span>
+                                  <span className="font-mono font-bold text-foreground">{d.admissions} / {d.leads}</span>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px" }} />
+                        <Bar dataKey="dialled" name="Dialled" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="connected" name="Connected" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    ) : (
+                      <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                        <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => formatDuration(Number(v))} />
+                        <Tooltip
+                          formatter={(val: any, _: any, item: any) => [
+                            formatDuration(Number(val)),
+                            `${item.payload.fullName} Talk Time`,
+                          ]}
+                          contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
+                        />
+                        <Bar dataKey="durationSec" name="Talk Time" fill="#7c3aed" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    )}
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* e) Call Sync Pulse */}
+          {reportData?.callSyncTrend && reportData.callSyncTrend.length > 0 && (
+            <Card size="sm" className="bg-card border-border/80 shadow-xs">
+              <CardHeader>
+                <CardTitle className="text-sm font-bold text-foreground">Call Sync Pulse</CardTitle>
+                <CardDescription className="text-xs">
+                  Stacked Dialled / Inbound / Missed &amp; Rejected activity alongside Talk Duration trend
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                  <div className="lg:col-span-2 h-60">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -18, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                        <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                        <YAxis tick={{ fontSize: 10 }} />
+                        <Tooltip
+                          content={({ active, payload, label }) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const p = payload[0]?.payload;
+                            return (
+                              <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-xl shadow-lg text-xs space-y-1 min-w-[185px]">
+                                <div className="font-bold text-foreground border-b border-border/60 pb-1">{label}</div>
+                                <div className="flex justify-between text-blue-600 dark:text-blue-400">
+                                  <span>Dialled:</span>
+                                  <span className="font-mono font-bold">{p.dialled}</span>
+                                </div>
+                                <div className="flex justify-between text-violet-600 dark:text-violet-400">
+                                  <span>Inbound:</span>
+                                  <span className="font-mono font-bold">{p.inbound}</span>
+                                </div>
+                                <div className="flex justify-between text-amber-600 dark:text-amber-400">
+                                  <span>Missed / Rejected:</span>
+                                  <span className="font-mono font-bold">{p.missed}</span>
+                                </div>
+                                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                                  <span>Connected (&ge;5s):</span>
+                                  <span className="font-mono font-bold">{p.connected}</span>
+                                </div>
+                                <div className="flex justify-between text-muted-foreground pt-1 border-t border-border/60">
+                                  <span>Talk Duration:</span>
+                                  <span className="font-mono font-bold text-foreground">{formatDuration(p.durationSec)}</span>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px" }} />
+                        <Bar dataKey="dialled" name="Dialled" stackId="pulse" fill="#3b82f6" />
+                        <Bar dataKey="inbound" name="Inbound" stackId="pulse" fill="#8b5cf6" />
+                        <Bar dataKey="missed" name="Missed / Rejected" stackId="pulse" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+
+                  <div className="lg:col-span-1 h-60">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
+                        <defs>
+                          <linearGradient id="pulseDurationGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.4} />
+                            <stop offset="95%" stopColor="#7c3aed" stopOpacity={0.0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="currentColor" className="text-border/50" />
+                        <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                        <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => formatDuration(Number(v))} />
+                        <Tooltip
+                          formatter={(val: any) => [formatDuration(Number(val)), "Talk Duration"]}
+                          contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
+                        />
+                        <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px" }} />
+                        <Area
+                          type="monotone"
+                          dataKey="durationSec"
+                          name="Talk Duration"
+                          stroke="#7c3aed"
+                          strokeWidth={2}
+                          fill="url(#pulseDurationGrad)"
+                        />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* TAB 2: CALL SYNC & NUMBERS */}
+      {activeSectionTab === "call_sync" && (
+      <div className="space-y-3">
       {/* CALL SYNC & CALLING INTELLIGENCE SECTION */}
       {reportData?.callSync && (
         <div className="space-y-3">
-          {/* 6 Call Sync KPI Tiles */}
+          {/* 6 Neutral Call Sync KPI Tiles */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Calls</span>
-                <div className="w-5 h-5 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
-                  <PhoneCall className="w-3 h-3" />
-                </div>
-              </div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Calls</span>
               <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalCalls.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 Dial <strong className="text-foreground">{reportData.callSync.totalDialled}</strong> · In{" "}
                 <strong className="text-foreground">{reportData.callSync.totalInbound}</strong> · Miss{" "}
-                <strong className="text-amber-600">{reportData.callSync.totalMissed}</strong> · Rej{" "}
-                <strong className="text-rose-600">{reportData.callSync.totalRejected}</strong>
+                <strong className="text-foreground">{reportData.callSync.totalMissed}</strong> · Rej{" "}
+                <strong className="text-foreground">{reportData.callSync.totalRejected}</strong>
               </p>
             </div>
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Dialled</span>
-                <div className="w-5 h-5 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
-                  <PhoneOutgoing className="w-3 h-3" />
-                </div>
-              </div>
-              <div className="text-lg font-black text-blue-600 dark:text-blue-400 tabular-nums">{reportData.callSync.totalDialled.toLocaleString()}</div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Dialled</span>
+              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalDialled.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
-                &ge;5s <strong className="text-emerald-600">{reportData.callSync.outboundConnected}</strong> · 1–4s{" "}
-                <strong className="text-amber-600">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
-                <strong className="text-rose-600">{reportData.callSync.outboundUnanswered}</strong>
+                &ge;5s <strong className="text-foreground">{reportData.callSync.outboundConnected}</strong> · 1–4s{" "}
+                <strong className="text-foreground">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
+                <strong className="text-foreground">{reportData.callSync.outboundUnanswered}</strong>
               </p>
             </div>
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Calls</span>
-                <div className="w-5 h-5 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
-                  <Users className="w-3 h-3" />
-                </div>
-              </div>
-              <div className="text-lg font-black text-purple-600 dark:text-purple-400 tabular-nums">{reportData.callSync.totalUniqueCalls.toLocaleString()}</div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Calls</span>
+              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalUniqueCalls.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
-                Match <strong className="text-emerald-600">{reportData.callSync.matchedCallsCount}</strong> · Unmatch{" "}
-                <strong className="text-amber-600">{reportData.callSync.unmatchedCallsCount}</strong>
+                Match <strong className="text-foreground">{reportData.callSync.matchedCallsCount}</strong> · Unmatch{" "}
+                <strong className="text-foreground">{reportData.callSync.unmatchedCallsCount}</strong>
               </p>
             </div>
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Connected</span>
-                <div className="w-5 h-5 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
-                  <CheckCircle2 className="w-3 h-3" />
-                </div>
-              </div>
-              <div className="text-lg font-black text-emerald-600 dark:text-emerald-400 tabular-nums">{reportData.callSync.totalUniqueConnected.toLocaleString()}</div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Unique Connected</span>
+              <div className="text-lg font-black text-foreground tabular-nums">{reportData.callSync.totalUniqueConnected.toLocaleString()}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
-                Connect Rate <strong className="text-emerald-600">{reportData.callSync.uniqueConnectRate}%</strong>
+                Connect Rate <strong className="text-foreground">{reportData.callSync.uniqueConnectRate}%</strong>
               </p>
             </div>
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Talk Duration</span>
-                <div className="w-5 h-5 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
-                  <Timer className="w-3 h-3" />
-                </div>
-              </div>
-              <div className="text-lg font-black text-violet-600 dark:text-violet-400 tabular-nums">{formatDuration(reportData.callSync.totalDurationSec)}</div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Talk Duration</span>
+              <div className="text-lg font-black text-foreground tabular-nums">{formatDuration(reportData.callSync.totalDurationSec)}</div>
               <p className="text-[10px] text-muted-foreground leading-snug">
                 Conn <strong className="text-foreground">{formatDuration(reportData.callSync.connectedDurationSec)}</strong> · Avg{" "}
                 <strong className="text-foreground">{formatDuration(reportData.callSync.avgConnectedDurationSec)}</strong>
@@ -1024,18 +1459,13 @@ export function AnalyticsDashboard({
             </div>
 
             <div className="p-2.5 rounded-xl border border-border/80 bg-card shadow-2xs space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Verification</span>
-                <div className="w-5 h-5 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
-                  <ShieldCheck className="w-3 h-3" />
-                </div>
-              </div>
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Verification</span>
               <div className="text-lg font-black text-foreground tabular-nums">
-                {reportData.callSync.verifiedDispositions.toLocaleString()} <span className="text-xs font-semibold text-emerald-600">OK</span>
+                {reportData.callSync.verifiedDispositions.toLocaleString()} <span className="text-xs font-semibold text-muted-foreground">OK</span>
               </div>
               <p className="text-[10px] text-muted-foreground leading-snug">
-                Mismatch <strong className="text-rose-600">{reportData.callSync.mismatchCount}</strong> · Unlogged{" "}
-                <strong className="text-amber-600">{reportData.callSync.unloggedConnectedCount}</strong>
+                Mismatch <strong className="text-foreground">{reportData.callSync.mismatchCount}</strong> · Unlogged{" "}
+                <strong className="text-foreground">{reportData.callSync.unloggedConnectedCount}</strong>
               </p>
             </div>
           </div>
@@ -1298,18 +1728,12 @@ export function AnalyticsDashboard({
           </CardContent>
         </Card>
       )}
-      </div>
-      )}
-
-      {/* TAB 3: NUMBERS & BREAKDOWNS (Tally + Numbers Called + Detailed Breakdown) */}
-      {activeSectionTab === "tables" && (
-        <div className="space-y-3">
-          {/* Counselor Call Tally Table */}
+      {/* Counselor Call Tally Table (inside Call Sync & Numbers) */}
           {reportData?.counselorBreakdown && reportData.counselorBreakdown.length > 0 && (
             <Card className="py-0 gap-0 shadow-xs border-border/80 overflow-hidden">
               <CardHeader className="p-3 bg-muted/20 border-b">
                 <CardTitle className="text-sm font-bold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-indigo-500" />
+                  <Users className="w-4 h-4 text-muted-foreground" />
                   <span>Counselor Call Tally (Synced Phone Logs &amp; Verification)</span>
                 </CardTitle>
                 <CardDescription className="text-xs">
@@ -1459,7 +1883,7 @@ export function AnalyticsDashboard({
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
                     <CardTitle className="text-sm font-bold flex items-center gap-2">
-                      <PhoneOutgoing className="w-4 h-4 text-primary" />
+                      <PhoneOutgoing className="w-4 h-4 text-muted-foreground" />
                       <span>Numbers Called Drill-Down</span>
                       <Badge variant="secondary" className="text-[10px] font-mono">
                         {reportData.numbersCalled.total.toLocaleString()} unique
@@ -1671,315 +2095,15 @@ export function AnalyticsDashboard({
         </div>
       )}
 
-      {/* TAB 2: FUNNEL & CHARTS */}
-      {activeSectionTab === "charts" && (
-      <div className="space-y-3">
-      {/* ADMISSIONS CONVERSION FUNNEL */}
-      {funnel.length > 0 && (
-        <Card size="sm" className="shadow-xs border-primary/20 bg-gradient-to-b from-card to-muted/10">
-          <CardHeader>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
-                <CardTitle className="text-sm font-bold flex items-center gap-2">
-                  <Flame className="w-4 h-4 text-amber-500 fill-current" />
-                  <span>Filtered Student Admissions Funnel</span>
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Stage-by-stage conversion and student drop-off metrics for selected filters
-                </CardDescription>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {customFunnelCategories.length > 0 && (
-                  <div className="inline-flex items-center p-0.5 rounded-lg bg-muted/50 border border-border/70">
-                    <button
-                      type="button"
-                      onClick={() => setFunnelViewMode("status")}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
-                        funnelViewMode === "status"
-                          ? "bg-background text-foreground shadow-2xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      Pipeline Status
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFunnelViewMode("custom")}
-                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
-                        funnelViewMode === "custom"
-                          ? "bg-background text-foreground shadow-2xs"
-                          : "text-muted-foreground hover:text-foreground"
-                      }`}
-                    >
-                      Custom Outcome Funnel
-                    </button>
-                  </div>
-                )}
-                <Badge variant="outline" className="font-mono text-xs w-fit">
-                  {funnel[funnel.length - 1]?.percentage}% Overall Conversion
-                </Badge>
-              </div>
-            </div>
-          </CardHeader>
-          <CardContent>
-            {funnelViewMode === "custom" && customFunnelCategories.length > 0 ? (
-              <VisualSalesFunnel
-                categories={customFunnelCategories}
-                dispositions={dispositions}
-                totalLeads={customFunnelTotals.totalLeads}
-                unloggedLeads={customFunnelTotals.unloggedLeads}
-              />
-            ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 relative">
-              {funnel.map((stage, idx) => {
-                const colors = [
-                  "from-blue-600 to-indigo-600",
-                  "from-indigo-600 to-violet-600",
-                  "from-violet-600 to-purple-600",
-                  "from-amber-500 to-orange-500",
-                  "from-emerald-500 to-teal-600",
-                ];
-                const bgGradient = colors[idx % colors.length];
-
-                return (
-                  <div
-                    key={stage.stage}
-                    className="p-3.5 rounded-xl border bg-card shadow-2xs space-y-2 flex flex-col justify-between"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
-                        <span className="font-mono">Stage 0{idx + 1}</span>
-                        {idx > 0 && stage.drop_off > 0 && (
-                          <span className="text-[10px] text-rose-500 font-mono font-bold">
-                            -{stage.drop_off}% drop
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs font-bold text-foreground leading-snug">
-                        {stage.stage}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 pt-2 border-t">
-                      <div className="flex items-baseline justify-between">
-                        <span className="text-lg font-black font-sans text-foreground">
-                          {stage.count.toLocaleString()}
-                        </span>
-                        <span className="text-xs font-mono font-bold text-primary">
-                          {stage.percentage}%
-                        </span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div
-                          className={`h-full rounded-full bg-gradient-to-r ${bgGradient}`}
-                          style={{ width: `${Math.max(4, stage.percentage)}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* CHARTS GRID */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
-        {/* Status Distribution */}
-        <Card size="sm" className="shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <PieIcon className="w-4 h-4 text-primary" />
-              <span>Lead Status Distribution</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Distribution across pipeline stages
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64 flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={statusData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={3}
-                    dataKey="value"
-                  >
-                    {statusData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val: any) => [Number(val).toLocaleString() + " leads", "Count"]}
-                    contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
-                  />
-                  <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px", paddingTop: "10px" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Academic Stream Distribution */}
-        <Card size="sm" className="shadow-xs">
-          <CardHeader>
-            <CardTitle className="text-sm font-bold flex items-center gap-2">
-              <BarChart3 className="w-4 h-4 text-primary" />
-              <span>Students by Stream / Course</span>
-            </CardTitle>
-            <CardDescription className="text-xs">
-              Subject preferences for current filter set
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="h-64">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={streamData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                  <XAxis dataKey="name" tick={{ fontSize: 10 }} angle={-20} textAnchor="end" interval={0} />
-                  <YAxis tick={{ fontSize: 10 }} />
-                  <Tooltip
-                    formatter={(val: any, _: any, item: any) => [
-                      Number(val).toLocaleString() + " students",
-                      item.payload.fullName,
-                    ]}
-                    contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
-                  />
-                  <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                    {streamData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Campaign Acquisition Performance */}
-        {campaignData.length > 0 && (
-          <Card size="sm" className="shadow-xs">
-            <CardHeader>
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Target className="w-4 h-4 text-amber-500" />
-                <span>Campaign Attribution & Intake</span>
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Inquiries generated by marketing drives
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="h-60">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={campaignData} layout="vertical" margin={{ top: 5, right: 20, left: 40, bottom: 5 }}>
-                    <XAxis type="number" tick={{ fontSize: 10 }} />
-                    <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={90} />
-                    <Tooltip
-                      formatter={(val: any, _: any, item: any) => [
-                        Number(val).toLocaleString() + " leads",
-                        item.payload.fullName,
-                      ]}
-                      contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
-                    />
-                    <Bar dataKey="count" fill="#f59e0b" radius={[0, 4, 4, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Telecalling Dispositions Breakdown */}
-        {dispositionData.length > 0 && (
-          <Card size="sm" className="shadow-xs">
-            <CardHeader>
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <PhoneCall className="w-4 h-4 text-violet-500" />
-                <span>Logged Call Dispositions</span>
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Outcomes of logged counselor interactions
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="h-60">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={dispositionData} layout="vertical" margin={{ top: 5, right: 20, left: 40, bottom: 5 }}>
-                    <XAxis type="number" tick={{ fontSize: 10 }} />
-                    <YAxis type="category" dataKey="name" tick={{ fontSize: 10 }} width={90} />
-                    <Tooltip
-                      formatter={(val: any, _: any, item: any) => [
-                        Number(val).toLocaleString() + " calls",
-                        item.payload.fullName,
-                      ]}
-                      contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
-                    />
-                    <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-                      {dispositionData.map((entry, index) => (
-                        <Cell key={`disp-cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-
-        {/* Counselor Workload Distribution */}
-        {counselorData.length > 0 && (
-          <Card size="sm" className="shadow-xs lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <Users className="w-4 h-4 text-emerald-500" />
-                <span>Counselor Lead Workloads (Filtered Scope)</span>
-              </CardTitle>
-              <CardDescription className="text-xs">
-                Allocation of matching student leads per admissions counselor
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="h-60">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={counselorData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 10 }} />
-                    <Tooltip
-                      formatter={(val: any, _: any, item: any) => [
-                        Number(val).toLocaleString() + " leads",
-                        item.payload.fullName,
-                      ]}
-                      contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
-                    />
-                    <Bar dataKey="leads" radius={[4, 4, 0, 0]}>
-                      {counselorData.map((entry, index) => (
-                        <Cell key={`cell-${index}`} fill={entry.color} />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </CardContent>
-          </Card>
-        )}
-      </div>
-      </div>
-      )}
-
-      {/* DETAILED TABULAR REPORTS SECTION (in Tables tab) */}
-      {activeSectionTab === "tables" && (
+      {/* TAB 3: DATA BREAKDOWNS */}
+      {activeSectionTab === "breakdowns" && (
       <Card className="py-0 gap-0 shadow-xs border-border/80 overflow-hidden">
         <CardHeader className="p-3 bg-muted/20 border-b space-y-2">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <CardTitle className="text-sm font-bold flex items-center gap-2">
-                <FileSpreadsheet className="w-4 h-4 text-primary" />
-                <span>Detailed Tabular Breakdown & Audit Drilldown</span>
+                <FileSpreadsheet className="w-4 h-4 text-muted-foreground" />
+                <span>Detailed Tabular Breakdown &amp; Audit Drilldown</span>
               </CardTitle>
               <CardDescription className="text-xs">
                 In-depth reporting tables for counselor performance, campaign conversions, and sample filtered leads

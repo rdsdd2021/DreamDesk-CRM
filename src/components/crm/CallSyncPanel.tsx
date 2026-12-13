@@ -5,6 +5,7 @@ import { User } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge, StatusDotTone } from "@/components/ui/StatusDotBadge";
 import {
   PhoneCall,
   PhoneMissed,
@@ -320,33 +321,29 @@ export function CallSyncPanel({
     }
   };
 
-  const getDispReasonMeta = (d: any) => {
+  const getDispReasonMeta = (d: any): { label: string; tone: StatusDotTone } => {
     const flag = d.verification_flag || d.call_mismatch;
     if (flag === "mismatch_unanswered" || flag === "no_answer_connected_outcome") {
       return {
         label: "Call Not Answered",
-        badgeClass: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-        cardClass: "border-rose-500/30 bg-rose-500/5",
+        tone: "danger",
       };
     }
     if (flag === "mismatch_short_call") {
       return {
         label: "Short Call",
-        badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        cardClass: "border-amber-500/30 bg-amber-500/5",
+        tone: "warning",
       };
     }
     if (flag === "mismatch_connected_rnr" || flag === "answered_unreachable_outcome") {
       return {
         label: "Call Connected",
-        badgeClass: "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-        cardClass: "border-amber-500/30 bg-amber-500/5",
+        tone: "warning",
       };
     }
     return {
       label: d.reason || "No Call in ±20m",
-      badgeClass: "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-      cardClass: "border-rose-500/30 bg-rose-500/5",
+      tone: "danger",
     };
   };
 
@@ -371,24 +368,21 @@ export function CallSyncPanel({
         className="w-full px-4 py-3 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+          <div className="h-7 w-7 rounded-lg bg-muted text-muted-foreground flex items-center justify-center">
             <PhoneCall className="w-3.5 h-3.5" />
           </div>
           <span className="text-xs sm:text-sm font-bold text-foreground">
             Linkmy CallSync (Phone Call Logs &amp; Recordings)
           </span>
           {isEnabled && (
-            <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700 border-emerald-500/30">
+            <StatusDotBadge tone="positive" className="text-[10px]">
               Auto-Sync 30s
-            </Badge>
+            </StatusDotBadge>
           )}
           {totalActionable > 0 && (
-            <Badge
-              variant="secondary"
-              className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30"
-            >
+            <StatusDotBadge tone="warning" className="text-[10px]">
               {totalActionable} Needs Review
-            </Badge>
+            </StatusDotBadge>
           )}
         </div>
         {open ? <ChevronUp className="w-4 h-4 text-muted-foreground" /> : <ChevronDown className="w-4 h-4 text-muted-foreground" />}
@@ -401,7 +395,7 @@ export function CallSyncPanel({
               className={`rounded-lg border px-3 py-2 font-medium ${
                 notice.type === "error"
                   ? "border-destructive/40 bg-destructive/10 text-destructive"
-                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                  : "border-border/80 bg-muted/60 text-foreground"
               }`}
             >
               {notice.text}
@@ -605,7 +599,7 @@ export function CallSyncPanel({
                     const busyDismiss = resolvingKey === `unlogged_dismiss_${c.id}`;
                     const busyAny = busyRnr || busyDismiss;
                     return (
-                      <div key={c.id} className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div key={c.id} className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-foreground">{c.lead_code} · {c.lead_name || "Unnamed"}</span>
@@ -630,7 +624,7 @@ export function CallSyncPanel({
                                 `Marked call on ${c.lead_code} as RNR.`
                               )
                             }
-                            className="h-7 text-[11px] gap-1 border-orange-500/40 text-orange-700 dark:text-orange-300 hover:bg-orange-500/10"
+                            className="h-7 text-[11px] gap-1"
                           >
                             {busyRnr ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneMissed className="w-3 h-3" />}
                             <span>Mark as RNR</span>
@@ -688,16 +682,15 @@ export function CallSyncPanel({
                     const isPickerOpen = relinkDispId === d.id;
 
                     return (
-                      <div key={d.id} className={`rounded-lg border px-3 py-2 space-y-2 ${reasonMeta.cardClass}`}>
+                      <div key={d.id} className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="space-y-0.5">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold text-foreground">{d.lead_code} · {d.lead_name || "Unnamed"}</span>
                               {d.new_value && <Badge variant="outline" className="text-[10px]">{d.new_value}</Badge>}
-                              <Badge variant="outline" className={`text-[10px] gap-1 ${reasonMeta.badgeClass}`}>
-                                <AlertTriangle className="w-2.5 h-2.5" />
-                                <span>{reasonMeta.label}</span>
-                              </Badge>
+                              <StatusDotBadge tone={reasonMeta.tone} className="text-[10px]">
+                                {reasonMeta.label}
+                              </StatusDotBadge>
                             </div>
                             <div className="text-[10px] text-muted-foreground">
                               Logged by {d.performed_by_name} · {new Date(d.created_at).toLocaleString()}
@@ -717,7 +710,7 @@ export function CallSyncPanel({
                                   `Confirmed ${d.lead_code} disposition as valid.`
                                 )
                               }
-                              className="h-7 text-[11px] gap-1 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10"
+                              className="h-7 text-[11px] gap-1"
                             >
                               {busyValid ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
                               <span>Confirm Valid</span>
@@ -734,7 +727,7 @@ export function CallSyncPanel({
                                   `Converted ${d.lead_code} disposition to RNR.`
                                 )
                               }
-                              className="h-7 text-[11px] gap-1 border-orange-500/40 text-orange-700 dark:text-orange-300 hover:bg-orange-500/10"
+                              className="h-7 text-[11px] gap-1"
                             >
                               {busyRnr ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneMissed className="w-3 h-3" />}
                               <span>Mark as RNR</span>
@@ -845,15 +838,15 @@ export function CallSyncPanel({
                     const busyDismiss = resolvingKey === `missed_dismiss_${c.id}`;
                     const busyAny = busyRnr || busyDismiss;
                     return (
-                      <div key={c.id} className="rounded-lg border border-orange-500/30 bg-orange-500/5 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                      <div key={c.id} className="rounded-lg border border-border/80 bg-muted/30 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="font-bold text-foreground">
                               {c.lead_code ? `${c.lead_code} · ${c.lead_name || "Unnamed"}` : c.contact_number}
                             </span>
-                            <Badge variant="outline" className="text-[10px] capitalize border-orange-500/40 text-orange-700 dark:text-orange-300">
+                            <StatusDotBadge tone="warning" className="text-[10px] capitalize">
                               {c.call_type || "Inbound Missed"}
-                            </Badge>
+                            </StatusDotBadge>
                             <Badge variant="outline" className="text-[10px] font-mono">{c.duration_sec}s</Badge>
                             {c.ring_sec !== null && c.ring_sec !== undefined && (
                               <Badge variant="outline" className="text-[10px]">Ring {c.ring_sec}s</Badge>
@@ -877,7 +870,7 @@ export function CallSyncPanel({
                                   `Marked missed inbound call on ${c.lead_code} as RNR.`
                                 )
                               }
-                              className="h-7 text-[11px] gap-1 border-orange-500/40 text-orange-700 dark:text-orange-300 hover:bg-orange-500/10"
+                              className="h-7 text-[11px] gap-1"
                             >
                               {busyRnr ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneMissed className="w-3 h-3" />}
                               <span>Mark as RNR</span>

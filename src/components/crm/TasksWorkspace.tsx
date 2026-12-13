@@ -5,6 +5,7 @@ import React, { useState, useEffect } from "react";
 import { User, Lead, TaskPriority } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Input } from "@/components/ui/input";
 import {
   Clock,
@@ -281,17 +282,15 @@ export function TasksWorkspace({
     switch (priority) {
       case "urgent":
         return (
-          <Badge className="bg-red-500/15 text-red-600 border border-red-500/30 text-[10px] font-bold gap-1 px-2 py-0.5">
-            <Flame className="w-3 h-3 text-red-500 fill-red-500" />
-            <span>URGENT</span>
-          </Badge>
+          <StatusDotBadge tone="danger" className="text-[10px] font-bold">
+            URGENT
+          </StatusDotBadge>
         );
       case "high":
         return (
-          <Badge className="bg-amber-500/15 text-amber-600 border border-amber-500/30 text-[10px] font-bold gap-1 px-2 py-0.5">
-            <Zap className="w-3 h-3 text-amber-500" />
-            <span>HIGH</span>
-          </Badge>
+          <StatusDotBadge tone="warning" className="text-[10px] font-bold">
+            HIGH
+          </StatusDotBadge>
         );
       case "low":
         return (
@@ -302,7 +301,7 @@ export function TasksWorkspace({
       case "normal":
       default:
         return (
-          <Badge className="bg-blue-500/15 text-blue-600 border border-blue-500/30 text-[10px] font-semibold gap-1 px-2 py-0.5">
+          <Badge variant="outline" className="bg-muted/60 text-foreground border-border/80 text-[10px] font-semibold px-2 py-0.5">
             NORMAL
           </Badge>
         );
@@ -315,28 +314,28 @@ export function TasksWorkspace({
       case "bulk_assign":
         return (
           <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
-            <UserCheck className="w-2.5 h-2.5 text-primary" />
+            <UserCheck className="w-2.5 h-2.5 text-muted-foreground" />
             <span>Bulk Assign</span>
           </Badge>
         );
       case "bulk_campaign":
         return (
           <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
-            <Target className="w-2.5 h-2.5 text-amber-500" />
+            <Target className="w-2.5 h-2.5 text-muted-foreground" />
             <span>Campaign</span>
           </Badge>
         );
       case "bulk_tags":
         return (
           <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
-            <Bookmark className="w-2.5 h-2.5 text-blue-500" />
+            <Bookmark className="w-2.5 h-2.5 text-muted-foreground" />
             <span>Tagged</span>
           </Badge>
         );
       case "callback":
         return (
           <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
-            <PhoneCall className="w-2.5 h-2.5 text-emerald-500" />
+            <PhoneCall className="w-2.5 h-2.5 text-muted-foreground" />
             <span>Callback</span>
           </Badge>
         );
@@ -369,10 +368,10 @@ export function TasksWorkspace({
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <PhoneCall className="w-3.5 h-3.5 text-indigo-500" />
+              <PhoneCall className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Calling Tasks</span>
               {tasksData.totalCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600">
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-muted text-foreground border border-border/80">
                   {tasksData.totalCount}
                 </span>
               )}
@@ -386,14 +385,14 @@ export function TasksWorkspace({
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <ListChecks className="w-3.5 h-3.5 text-emerald-500" />
+              <ListChecks className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Daily &amp; Team Tasks</span>
             </button>
           </div>
 
           {taskMode === "calling" && (
             <div className="hidden md:flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
               <span className="font-semibold text-foreground">Callbacks &amp; Priorities</span>
               <span>· SLA-sorted follow-up queue</span>
             </div>
@@ -461,7 +460,7 @@ export function TasksWorkspace({
           <button
             onClick={() => setActiveTab("completed")}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
-              activeTab === "completed" ? "bg-card text-emerald-600 shadow-2xs font-bold" : "text-muted-foreground hover:text-foreground"
+              activeTab === "completed" ? "bg-card text-foreground shadow-2xs font-bold" : "text-muted-foreground hover:text-foreground"
             }`}
           >
             <span>Completed</span>
@@ -537,7 +536,7 @@ export function TasksWorkspace({
         </div>
       ) : currentList.length === 0 ? (
         <div className="py-10 text-center bg-card border rounded-xl shadow-2xs space-y-2">
-          <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center mx-auto">
+          <div className="w-10 h-10 rounded-xl bg-muted text-muted-foreground flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <h3 className="text-sm font-bold text-foreground">
@@ -561,8 +560,6 @@ export function TasksWorkspace({
                 className={`bg-card border rounded-xl p-2.5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between gap-1.5 group ${
                   isCompleted
                     ? "opacity-60 bg-muted/20 border-border/50"
-                    : task.priority === "urgent"
-                    ? "border-red-500/30 hover:border-red-500/50"
                     : "border-border/80"
                 }`}
               >
@@ -610,7 +607,7 @@ export function TasksWorkspace({
                   <div className="mt-1.5 p-2 rounded-lg bg-muted/30 border border-border/60 text-xs text-foreground/90 space-y-0.5">
                     <div className="font-semibold text-foreground flex items-center gap-1.5">
                       {isCompleted ? (
-                        <CheckCheck className="w-3.5 h-3.5 text-emerald-500" />
+                        <CheckCheck className="w-3.5 h-3.5 text-muted-foreground" />
                       ) : (
                         <Clock className="w-3.5 h-3.5 text-primary" />
                       )}
@@ -634,7 +631,7 @@ export function TasksWorkspace({
                         variant="outline"
                         onClick={() => handleCompleteTask(task)}
                         disabled={completingTaskId === task.id}
-                        className="h-7 text-xs px-2.5 gap-1 border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10 font-medium"
+                        className="h-7 text-xs px-2.5 gap-1 font-medium"
                         title="Mark task done"
                       >
                         {completingTaskId === task.id ? (
@@ -652,13 +649,13 @@ export function TasksWorkspace({
                         variant="outline"
                         onClick={() => handleTaskCall(task.lead_id, task.id)}
                         disabled={dialingTaskId === task.id}
-                        className="h-7 text-xs px-2.5 gap-1 border-emerald-500/30 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                        className="h-7 text-xs px-2.5 gap-1"
                         title="Direct Phone Call via secure dialer"
                       >
                         {dialingTaskId === task.id ? (
-                          <Loader2 className="w-3 h-3 animate-spin text-emerald-500" />
+                          <Loader2 className="w-3 h-3 animate-spin" />
                         ) : (
-                          <PhoneCall className="w-3 h-3 text-emerald-500" />
+                          <PhoneCall className="w-3 h-3" />
                         )}
                         <span>{dialingTaskId === task.id ? "Calling..." : "Call"}</span>
                       </Button>
@@ -689,10 +686,10 @@ export function TasksWorkspace({
                           };
                           onOpenWhatsApp(syntheticLead);
                         }}
-                        className="h-7 text-xs px-2.5 gap-1 border-emerald-500/30 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                        className="h-7 text-xs px-2.5 gap-1"
                         title="Send WhatsApp Message"
                       >
-                        <MessageSquare className="w-3 h-3 text-emerald-500" />
+                        <MessageSquare className="w-3 h-3" />
                         <span>WhatsApp</span>
                       </Button>
                     )}
