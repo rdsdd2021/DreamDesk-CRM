@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import { Disposition, Campaign } from "@/types/crm";
 import {
@@ -181,7 +182,7 @@ export function DispositionsManagerModal({
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this disposition?")) return;
+    if (!await appConfirm("Are you sure you want to delete this disposition?")) return;
     setDeletingId(id);
     try {
       const res = await fetch(`/api/dispositions?id=${encodeURIComponent(id)}`, {
@@ -196,7 +197,7 @@ export function DispositionsManagerModal({
         resetForm();
       }
     } catch (err: any) {
-      alert("Error: " + err.message);
+      appToast.error("Error: " + err.message);
     } finally {
       setDeletingId(null);
     }

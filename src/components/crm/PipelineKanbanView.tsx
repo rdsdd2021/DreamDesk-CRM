@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState } from "react";
 import { Lead } from "@/types/crm";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +57,7 @@ export function PipelineKanbanView({
       }
     } catch (err: any) {
       console.error("Dial failed:", err);
-      alert(err.message || "Failed to trigger call dialer");
+      appToast.error(err.message || "Failed to trigger call dialer");
     } finally {
       setDialingLeadId(null);
     }

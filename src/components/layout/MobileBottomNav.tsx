@@ -76,7 +76,7 @@ export function MobileBottomNav({
               {tab.badge && (
                 <span
                   className={cn(
-                    "absolute -top-1.5 -right-3 text-[9px] font-mono font-bold px-1 py-0 rounded-full min-w-4 text-center leading-tight shadow-xs",
+                    "absolute -top-1.5 -right-3 text-[10px] font-mono font-bold px-1 py-0 rounded-full min-w-4 text-center leading-tight shadow-xs",
                     tab.badgeColor
                   )}
                 >

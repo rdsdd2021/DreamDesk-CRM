@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useRef } from "react";
 import { Lead, User, SchemaMeta, Disposition, Campaign, LeadActivity } from "@/types/crm";
 import {
@@ -329,7 +330,7 @@ export function EnhancedLeadDrawer({
       fetchActivities(lead.id);
     } catch (err: any) {
       console.error("Dial failed:", err);
-      alert(err.message || "Failed to trigger call dialer");
+      appToast.error(err.message || "Failed to trigger call dialer");
     } finally {
       setIsDialing(false);
     }
@@ -344,7 +345,7 @@ export function EnhancedLeadDrawer({
     if (!lead?.id) return;
     const trimmed = newContactPhone.trim();
     if (!trimmed) {
-      alert("Please enter a phone number.");
+      appToast.error("Please enter a phone number.");
       return;
     }
     setSavingContact(true);
@@ -385,7 +386,7 @@ export function EnhancedLeadDrawer({
       setTimeout(() => setSuccessToast(false), 3500);
       fetchActivities(lead.id);
     } catch (err: any) {
-      alert(err.message || "Failed to save contact number");
+      appToast.error(err.message || "Failed to save contact number");
     } finally {
       setSavingContact(false);
     }
@@ -414,7 +415,7 @@ export function EnhancedLeadDrawer({
       setTimeout(() => setSuccessToast(false), 3000);
       fetchActivities(lead.id);
     } catch (err: any) {
-      alert(err.message || "Failed to switch primary contact");
+      appToast.error(err.message || "Failed to switch primary contact");
     } finally {
       setSwitchingContactId(null);
     }
@@ -442,7 +443,7 @@ export function EnhancedLeadDrawer({
       setTimeout(() => setSuccessToast(false), 3000);
       fetchActivities(lead.id);
     } catch (err: any) {
-      alert(err.message || "Failed to set WhatsApp contact");
+      appToast.error(err.message || "Failed to set WhatsApp contact");
     } finally {
       setSwitchingContactId(null);
     }
@@ -454,9 +455,9 @@ export function EnhancedLeadDrawer({
     callOutcomePending || selectedDispId || (callNotes.trim().length > 0)
   );
 
-  const handleAttemptClose = () => {
+  const handleAttemptClose = async () => {
     if (isNavigationLocked) {
-      const confirmDiscard = window.confirm(
+      const confirmDiscard = await appConfirm(
         "You have an active call or unsaved call outcome. Discard changes and close without saving?"
       );
       if (!confirmDiscard) return;
@@ -483,7 +484,7 @@ export function EnhancedLeadDrawer({
       fetchActivities(lead.id);
     } catch (err: any) {
       console.error("WhatsApp send failed:", err);
-      alert(err.message || "Failed to send WhatsApp message");
+      appToast.error(err.message || "Failed to send WhatsApp message");
     }
   };
 
@@ -501,7 +502,7 @@ export function EnhancedLeadDrawer({
         fetchActivities(lead.id);
       }
     } catch (err: any) {
-      alert(err.message || "Failed to unmask phone number");
+      appToast.error(err.message || "Failed to unmask phone number");
     } finally {
       setIsUnmasking(false);
     }
@@ -579,7 +580,7 @@ export function EnhancedLeadDrawer({
       if (onLeadUpdated && actualLead) onLeadUpdated(actualLead);
       fetchActivities(lead.id);
     } catch (err: any) {
-      alert("Error: " + err.message);
+      appToast.error("Error: " + err.message);
     } finally {
       setUpdatingCampaign(false);
     }
@@ -602,7 +603,7 @@ export function EnhancedLeadDrawer({
       if (onLeadUpdated && actualLead) onLeadUpdated(actualLead);
       fetchActivities(lead.id);
     } catch (err: any) {
-      alert("Error: " + err.message);
+      appToast.error("Error: " + err.message);
     } finally {
       setSavingTags(false);
     }
@@ -920,7 +921,7 @@ export function EnhancedLeadDrawer({
         }
       }
     } catch (err: any) {
-      alert("Error: " + err.message);
+      appToast.error("Error: " + err.message);
     } finally {
       setLoggingUnreachableId(null);
     }
@@ -930,17 +931,17 @@ export function EnhancedLeadDrawer({
     if (!lead) return;
     const targetDisp = specificDisp || campaignDispositions.find((d) => d.id === selectedDispId);
     if (!targetDisp) {
-      alert("Please select a call disposition outcome.");
+      appToast.error("Please select a call disposition outcome.");
       return;
     }
 
     if (targetDisp.sub_dispositions && targetDisp.sub_dispositions.length > 0 && !selectedSubDispId) {
-      alert("Please select a specific reason for this disposition.");
+      appToast.error("Please select a specific reason for this disposition.");
       return;
     }
 
     if (targetDisp.requires_callback && !callbackDate) {
-      alert("Please specify a callback date and time for follow-up.");
+      appToast.error("Please specify a callback date and time for follow-up.");
       return;
     }
 
@@ -1035,7 +1036,7 @@ export function EnhancedLeadDrawer({
         }
       }
     } catch (err: any) {
-      alert("Error: " + err.message);
+      appToast.error("Error: " + err.message);
     } finally {
       setSavingDisp(false);
     }
@@ -1108,14 +1109,14 @@ export function EnhancedLeadDrawer({
                       disabled={!hasPrevLead || isNavigationLocked}
                       onClick={() => {
                         if (isNavigationLocked) {
-                          alert("Please save or log the call outcome before navigating.");
+                          appToast.error("Please save or log the call outcome before navigating.");
                           return;
                         }
                         setSlideDirection("prev");
                         onPrevLead();
                       }}
                       title={isNavigationLocked ? "Save outcome to unlock navigation" : "Previous Lead (Shortcut: [ or Alt+Left)"}
-                    >
+                     aria-label="Action">
                       <ChevronLeft className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </Button>
                     <span className="text-xs font-mono text-muted-foreground px-1.5 tabular-nums font-semibold select-none whitespace-nowrap">
@@ -1128,14 +1129,14 @@ export function EnhancedLeadDrawer({
                       disabled={!hasNextLead || isNavigationLocked}
                       onClick={() => {
                         if (isNavigationLocked) {
-                          alert("Please save or log the call outcome before navigating.");
+                          appToast.error("Please save or log the call outcome before navigating.");
                           return;
                         }
                         setSlideDirection("next");
                         onNextLead();
                       }}
                       title={isNavigationLocked ? "Save outcome to unlock navigation" : "Next Lead (Shortcut: ] or Alt+Right)"}
-                    >
+                     aria-label="Action">
                       <ChevronRight className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                     </Button>
                   </div>
@@ -1239,7 +1240,7 @@ export function EnhancedLeadDrawer({
                       style={{ backgroundColor: lead.disposition_color || "#3b82f6" }}
                       title={`Disposition: ${lead.disposition_name}`}
                     >
-                      <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-card animate-pulse shrink-0" />
                       <span className="truncate">{lead.disposition_name}</span>
                     </span>
                   )}
@@ -2029,12 +2030,12 @@ export function EnhancedLeadDrawer({
                         <span>Admission Stage</span>
                       </label>
                       {!isExemptRole ? (
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0.5 bg-muted/60 text-muted-foreground border-border/80 font-medium gap-1 shrink-0">
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0.5 bg-muted/60 text-muted-foreground border-border/80 font-medium gap-1 shrink-0">
                           <Lock className="w-2.5 h-2.5" />
                           Auto-Calculated
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[9px] px-1.5 py-0.5 bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30 font-semibold gap-1 shrink-0">
+                        <Badge variant="outline" className="text-[10px] px-1.5 py-0.5 bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/30 font-semibold gap-1 shrink-0">
                           <ShieldAlert className="w-2.5 h-2.5" />
                           Supervisor Override
                         </Badge>
@@ -2128,7 +2129,7 @@ export function EnhancedLeadDrawer({
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5 flex-wrap">
                         <Phone className="w-3 h-3 text-emerald-600" />
                         <span>{lead.phone_label || "Primary"}</span>
-                        <span className="text-[9px] font-medium text-emerald-600 bg-emerald-500/10 px-1 py-0.2 rounded flex items-center gap-0.5 border border-emerald-500/20">
+                        <span className="text-[10px] font-medium text-emerald-600 bg-emerald-500/10 px-1 py-0.2 rounded flex items-center gap-0.5 border border-emerald-500/20">
                           <ShieldCheck className="w-2.5 h-2.5" />
                           <span>Primary</span>
                         </span>

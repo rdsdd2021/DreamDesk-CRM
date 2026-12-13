@@ -292,12 +292,12 @@ export function TeamModal({
                             {user.role.replace("_", " ")}
                           </Badge>
                           {isDeactivated ? (
-                            <Badge variant="destructive" className="text-[9px] py-0 px-1.5 gap-1">
+                            <Badge variant="destructive" className="text-[10px] py-0 px-1.5 gap-1">
                               <UserX className="w-2.5 h-2.5" />
                               <span>Deactivated</span>
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="text-[9px] py-0 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-medium">
+                            <Badge variant="outline" className="text-[10px] py-0 px-1.5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20 font-medium">
                               ● Active
                             </Badge>
                           )}

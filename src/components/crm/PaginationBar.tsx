@@ -83,7 +83,7 @@ export function PaginationBar({
           className="h-7 w-7"
           onClick={() => onPageChange(1)}
           disabled={currentPage <= 1}
-        >
+         aria-label="Action">
           <ChevronsLeft className="w-3.5 h-3.5" />
         </Button>
         <Button
@@ -92,7 +92,7 @@ export function PaginationBar({
           className="h-7 w-7"
           onClick={() => onPageChange(currentPage - 1)}
           disabled={currentPage <= 1}
-        >
+         aria-label="Action">
           <ChevronLeft className="w-3.5 h-3.5" />
         </Button>
 
@@ -102,7 +102,7 @@ export function PaginationBar({
           className="h-7 w-7"
           onClick={() => onPageChange(currentPage + 1)}
           disabled={currentPage >= totalPages}
-        >
+         aria-label="Action">
           <ChevronRight className="w-3.5 h-3.5" />
         </Button>
         <Button
@@ -111,7 +111,7 @@ export function PaginationBar({
           className="h-7 w-7"
           onClick={() => onPageChange(totalPages)}
           disabled={currentPage >= totalPages}
-        >
+         aria-label="Action">
           <ChevronsRight className="w-3.5 h-3.5" />
         </Button>
       </div>

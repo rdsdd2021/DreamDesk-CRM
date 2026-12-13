@@ -798,7 +798,7 @@ export function CallSyncPanel({
                                       className="flex items-center justify-between gap-2 rounded border border-border/60 bg-muted/20 px-2 py-1 text-[11px]"
                                     >
                                       <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                                        <Badge variant="outline" className="text-[9px] capitalize">{call.call_type}</Badge>
+                                        <Badge variant="outline" className="text-[10px] capitalize">{call.call_type}</Badge>
                                         <span className="font-mono font-semibold">{call.duration_sec}s</span>
                                         <span className="text-muted-foreground truncate">
                                           {call.caller_name} · {call.call_time_ist || new Date(call.call_timestamp).toLocaleString()}

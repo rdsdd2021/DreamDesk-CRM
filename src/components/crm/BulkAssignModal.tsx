@@ -1,5 +1,6 @@
 "use client";
 
+import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useRef, useEffect } from "react";
 import { User, BulkAssignRequest, FilterParams, TaskPriority } from "@/types/crm";
 import {
@@ -176,9 +177,9 @@ export function BulkAssignModal({
   };
 
   // Safe Close Guard
-  const handleModalClose = () => {
+  const handleModalClose = async () => {
     if (progress.status === "running") {
-      if (confirm("Allocation is actively processing. Are you sure you want to stop?")) {
+      if (await appConfirm("Allocation is actively processing. Are you sure you want to stop?")) {
         batchControllerRef.current?.cancel();
         onClose();
       }
@@ -292,8 +293,8 @@ export function BulkAssignModal({
     }
   };
 
-  const handleStopSafely = () => {
-    if (confirm("Stop assignment? Leads processed so far will remain assigned.")) {
+  const handleStopSafely = async () => {
+    if (await appConfirm("Stop assignment? Leads processed so far will remain assigned.")) {
       batchControllerRef.current?.cancel();
     }
   };

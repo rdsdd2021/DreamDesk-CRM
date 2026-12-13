@@ -1,5 +1,6 @@
 "use client";
 
+import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AiSettings,
@@ -709,7 +710,7 @@ export function WhatsAppInboxWorkspace({
               size="sm"
               variant="outline"
               onClick={async () => {
-                if (!confirm("Clear all cached WhatsApp chats & messages from local CRM cache? You can re-sync from Evolution API right after.")) return;
+                if (!await appConfirm("Clear all cached WhatsApp chats & messages from local CRM cache? You can re-sync from Evolution API right after.")) return;
                 const res = await fetch("/api/whatsapp/conversations", { method: "DELETE" });
                 if (res.ok) {
                   setConversations([]);
@@ -863,24 +864,24 @@ export function WhatsAppInboxWorkspace({
                         </div>
                         <div className="flex items-center gap-1.5 mt-1.5">
                           {c.lead_code ? (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 font-mono">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 font-mono">
                               {c.lead_code}
                             </Badge>
                           ) : (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 bg-amber-500/10 text-amber-700 border-amber-500/30">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 bg-amber-500/10 text-amber-700 border-amber-500/30">
                               Unlinked
                             </Badge>
                           )}
                           <Badge
                             variant="outline"
-                            className={`text-[9px] h-4 px-1.5 capitalize ${
+                            className={`text-[10px] h-4 px-1.5 capitalize ${
                               c.status === "resolved" ? "text-muted-foreground" : "text-emerald-600 border-emerald-500/30"
                             }`}
                           >
                             {c.status}
                           </Badge>
                           {c.unread_count > 0 && (
-                            <Badge className="text-[9px] h-4 px-1.5 bg-emerald-600 text-white ml-auto">
+                            <Badge className="text-[10px] h-4 px-1.5 bg-emerald-600 text-white ml-auto">
                               {c.unread_count}
                             </Badge>
                           )}
@@ -1595,7 +1596,7 @@ export function WhatsAppInboxWorkspace({
                   <img
                     src={evoQrBase64.startsWith("data:") ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
                     alt="WhatsApp QR Code"
-                    className="w-52 h-52 rounded-xl bg-white p-2 border border-border"
+                    className="w-52 h-52 rounded-xl bg-card p-2 border border-border"
                   />
                 </div>
               )}

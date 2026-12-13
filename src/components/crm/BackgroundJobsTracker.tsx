@@ -176,7 +176,7 @@ export function BackgroundJobsTracker({ onJobCompleted }: BackgroundJobsTrackerP
                 onClick={handleDismissAll}
                 className="h-6 w-6 rounded-full text-muted-foreground hover:text-foreground"
                 title="Dismiss"
-              >
+               aria-label="Dismiss">
                 <X className="w-3.5 h-3.5" />
               </Button>
             )}

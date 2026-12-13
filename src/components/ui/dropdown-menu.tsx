@@ -32,7 +32,7 @@ function DropdownMenuContent({
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner
-        className="isolate z-50 outline-none"
+        className="isolate z-50 outline-none focus-visible:ring-2 focus-visible:ring-ring"
         align={align}
         alignOffset={alignOffset}
         side={side}

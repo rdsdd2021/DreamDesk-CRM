@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import { User, Lead, TaskPriority } from "@/types/crm";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function TasksWorkspace({
         window.location.href = data.dialUri;
       }
     } catch (err: any) {
-      alert(err.message || "Failed to initiate call");
+      appToast.error(err.message || "Failed to initiate call");
     } finally {
       setDialingTaskId(null);
     }
@@ -194,7 +195,7 @@ export function TasksWorkspace({
         };
       });
     } catch (err: any) {
-      alert("Error: " + err.message);
+      appToast.error("Error: " + err.message);
     } finally {
       setCompletingTaskId(null);
     }
@@ -313,28 +314,28 @@ export function TasksWorkspace({
     switch (source) {
       case "bulk_assign":
         return (
-          <Badge variant="secondary" className="text-[9px] gap-1 px-1.5 py-0 font-medium">
+          <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
             <UserCheck className="w-2.5 h-2.5 text-primary" />
             <span>Bulk Assign</span>
           </Badge>
         );
       case "bulk_campaign":
         return (
-          <Badge variant="secondary" className="text-[9px] gap-1 px-1.5 py-0 font-medium">
+          <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
             <Target className="w-2.5 h-2.5 text-amber-500" />
             <span>Campaign</span>
           </Badge>
         );
       case "bulk_tags":
         return (
-          <Badge variant="secondary" className="text-[9px] gap-1 px-1.5 py-0 font-medium">
+          <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
             <Bookmark className="w-2.5 h-2.5 text-blue-500" />
             <span>Tagged</span>
           </Badge>
         );
       case "callback":
         return (
-          <Badge variant="secondary" className="text-[9px] gap-1 px-1.5 py-0 font-medium">
+          <Badge variant="secondary" className="text-[10px] gap-1 px-1.5 py-0 font-medium">
             <PhoneCall className="w-2.5 h-2.5 text-emerald-500" />
             <span>Callback</span>
           </Badge>

@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Campaign, Disposition } from "@/types/crm";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -128,7 +129,7 @@ export function CampaignsWorkspace({
   };
 
   const handleDeleteCampaign = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete campaign "${name}"?`)) return;
+    if (!await appConfirm(`Are you sure you want to delete campaign "${name}"?`)) return;
     try {
       const res = await fetch(`/api/campaigns?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -137,10 +138,10 @@ export function CampaignsWorkspace({
         loadData();
       } else {
         const err = await res.json();
-        alert("Failed to delete campaign: " + (err.error || "Unknown error"));
+        appToast.error("Failed to delete campaign: " + (err.error || "Unknown error"));
       }
     } catch (e: any) {
-      alert("Error: " + e.message);
+      appToast.error("Error: " + e.message);
     }
   };
 

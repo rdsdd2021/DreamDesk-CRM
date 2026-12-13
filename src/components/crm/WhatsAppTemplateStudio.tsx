@@ -1,5 +1,6 @@
 "use client";
 
+import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   WhatsAppTemplate,
@@ -219,7 +220,7 @@ export function WhatsAppTemplateStudio({
   };
 
   const handleDelete = async (tpl: WhatsAppTemplate) => {
-    if (!confirm(`Delete template "${tpl.name}" from CRM?`)) return;
+    if (!await appConfirm(`Delete template "${tpl.name}" from CRM?`)) return;
     const res = await fetch(`/api/whatsapp/templates?id=${encodeURIComponent(tpl.id)}`, {
       method: "DELETE",
     });
@@ -700,7 +701,7 @@ export function WhatsAppTemplateStudio({
                       </span>
                       <Badge
                         variant="outline"
-                        className={`text-[9px] font-bold shrink-0 ${STATUS_BADGE[st] || ""}`}
+                        className={`text-[10px] font-bold shrink-0 ${STATUS_BADGE[st] || ""}`}
                       >
                         {st === "APPROVED" && <CheckCircle2 className="w-2.5 h-2.5 mr-1" />}
                         {st === "PENDING" && <Clock className="w-2.5 h-2.5 mr-1" />}
@@ -709,14 +710,14 @@ export function WhatsAppTemplateStudio({
                       </Badge>
                     </div>
                     <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge variant="outline" className="text-[9px]">
+                      <Badge variant="outline" className="text-[10px]">
                         {t.category}
                       </Badge>
-                      <Badge variant="outline" className="text-[9px]">
+                      <Badge variant="outline" className="text-[10px]">
                         {t.language || "en_US"}
                       </Badge>
                       {t.header_type && t.header_type !== "NONE" && (
-                        <Badge variant="outline" className="text-[9px] text-indigo-600">
+                        <Badge variant="outline" className="text-[10px] text-indigo-600">
                           {t.header_type}
                         </Badge>
                       )}

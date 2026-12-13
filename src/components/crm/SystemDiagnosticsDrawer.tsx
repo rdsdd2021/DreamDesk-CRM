@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import {
   Sheet,
@@ -64,13 +65,13 @@ export function SystemDiagnosticsDrawer({ isOpen, onClose }: SystemDiagnosticsDr
   }, [isOpen]);
 
   const handlePurgeErrors = async () => {
-    if (!confirm("Are you sure you want to clear the diagnostic error history?")) return;
+    if (!await appConfirm("Are you sure you want to clear the diagnostic error history?")) return;
     setPurging(true);
     try {
       await ApiClient.fetchJson("/api/diagnostics", { method: "DELETE" });
       await fetchDiagnostics();
     } catch (err: any) {
-      alert("Failed to purge logs: " + err.message);
+      appToast.error("Failed to purge logs: " + err.message);
     } finally {
       setPurging(false);
     }

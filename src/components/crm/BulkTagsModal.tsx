@@ -326,7 +326,7 @@ export function BulkTagsModal({
                   <select
                     value={taskDueHours}
                     onChange={(e) => setTaskDueHours(parseInt(e.target.value, 10))}
-                    className="w-full h-7 rounded-md border border-border/80 bg-background px-2 text-[11px] text-foreground focus:outline-none"
+                    className="w-full h-7 rounded-md border border-border/80 bg-background px-2 text-[11px] text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <option value={4}>4 Hours (Immediate)</option>
                     <option value={12}>12 Hours (Same Day)</option>

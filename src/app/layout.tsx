@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { FeedbackProvider } from "@/components/ui/FeedbackProvider";
 import { PwaInstaller } from "@/components/pwa/PwaInstaller";
 
 const geistSans = Geist({
@@ -50,7 +51,9 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <TooltipProvider>{children}</TooltipProvider>
+        <TooltipProvider>
+          <FeedbackProvider>{children}</FeedbackProvider>
+        </TooltipProvider>
         <PwaInstaller />
       </body>
     </html>

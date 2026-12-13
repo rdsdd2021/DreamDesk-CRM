@@ -223,7 +223,7 @@ export function UnifiedCommandBar({
                     <span
                       className={`ml-1 text-[10px] font-mono px-1.5 py-0.2 rounded-full font-bold ${
                         isActive
-                          ? "bg-white/20 text-white"
+                          ? "bg-card/20 text-white"
                           : q.badgeColor || "bg-muted text-muted-foreground"
                       }`}
                     >

@@ -1,5 +1,6 @@
 "use client";
 
+import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback } from "react";
 import { User, WorkTask, WorkTaskType, WorkTaskRecurrence, TaskPriority } from "@/types/crm";
 import { Button } from "@/components/ui/button";
@@ -170,7 +171,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
   };
 
   const handleDelete = async (taskId: number) => {
-    if (!confirm("Archive this work task? Its historical logs will remain in Track & Print.")) return;
+    if (!await appConfirm("Archive this work task? Its historical logs will remain in Track & Print.")) return;
     const res = await fetch(`/api/work-tasks/${taskId}`, { method: "DELETE" });
     if (res.ok) {
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
@@ -481,7 +482,7 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                       )}
 
                       {task.requires_proof && (
-                        <Badge variant="outline" className="text-[10px] gap-1 bg-slate-50 text-slate-600">
+                        <Badge variant="outline" className="text-[10px] gap-1 bg-muted/40 text-slate-600">
                           <FileCheck2 className="w-3 h-3" />
                           Proof Required
                         </Badge>
@@ -514,8 +515,8 @@ export function WorkTasksBoard({ roleMode, users }: WorkTasksBoardProps) {
                     </div>
 
                     {task.proof_notes && (
-                      <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 text-[11px] text-slate-700">
-                        <span className="font-semibold text-slate-900">Proof: </span>
+                      <div className="rounded-lg bg-muted/40 border border-border/80 px-2.5 py-1.5 text-[11px] text-slate-700">
+                        <span className="font-semibold text-foreground">Proof: </span>
                         {task.proof_notes}
                       </div>
                     )}

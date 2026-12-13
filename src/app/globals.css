@@ -24,6 +24,12 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -94,6 +100,14 @@
   --chart-3: #d97706;
   --chart-4: #7c3aed;
   --chart-5: #db2777;
+
+  /* Semantic Status Tokens */
+  --success: #059669;
+  --success-foreground: #ffffff;
+  --warning: #d97706;
+  --warning-foreground: #ffffff;
+  --info: #0284c7;
+  --info-foreground: #ffffff;
 }
 
 .dark {
@@ -123,6 +137,13 @@
   --sidebar-accent-foreground: #f8fafc;
   --sidebar-border: #27272a;
   --sidebar-ring: #60a5fa;
+
+  --success: #10b981;
+  --success-foreground: #052e16;
+  --warning: #f59e0b;
+  --warning-foreground: #451a03;
+  --info: #38bdf8;
+  --info-foreground: #082f49;
 }
 
 /* Typography & Smooth Rendering */
@@ -162,4 +183,20 @@ body {
 /* Data-density utility */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Global keyboard focus-visible fallback (WCAG 2.4.7) */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Respect OS Reduced Motion preference (WCAG 2.3.3) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

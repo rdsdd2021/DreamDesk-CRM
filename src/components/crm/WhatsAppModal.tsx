@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Lead,
@@ -220,7 +221,7 @@ export function WhatsAppModal({
       onMessageSent?.(lead.id, payload.body);
       onClose();
     } catch (err: any) {
-      alert(err?.message || "Failed to send WhatsApp message");
+      appToast.error(err?.message || "Failed to send WhatsApp message");
     } finally {
       setSending(false);
     }

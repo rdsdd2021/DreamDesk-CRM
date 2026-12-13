@@ -129,7 +129,7 @@ export function WorkQueueTabs({
               )}
               {q.shortcut && (
                 <span
-                  className={`hidden md:inline-block text-[9px] font-mono opacity-60 ml-0.5 ${
+                  className={`hidden md:inline-block text-[10px] font-mono opacity-60 ml-0.5 ${
                     isActive ? "text-background" : "text-muted-foreground"
                   }`}
                 >

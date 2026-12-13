@@ -73,7 +73,7 @@ function DialogContent({
                 variant="ghost"
                 className="absolute top-2.5 right-2.5 h-7 w-7 rounded-full p-0 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors z-10"
                 size="icon"
-              />
+               aria-label="Action"/>
             }
           >
             <XIcon className="w-4 h-4" />

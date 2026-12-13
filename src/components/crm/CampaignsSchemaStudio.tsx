@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback } from "react";
 import { SchemaMeta, Campaign, Disposition } from "@/types/crm";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -254,7 +255,7 @@ export function CampaignsSchemaStudio({
       onSchemaChange();
       setFieldToDelete(null);
     } catch (err: any) {
-      alert("Error deleting field: " + err.message);
+      appToast.error("Error deleting field: " + err.message);
     } finally {
       setDeletingField(false);
     }
@@ -457,7 +458,7 @@ export function CampaignsSchemaStudio({
                             onClick={() => handleToggleFieldVisibility(field)}
                             className="h-7 w-7 text-muted-foreground hover:text-foreground"
                             title={field.is_visible ? "Visible in table" : "Hidden from table"}
-                          >
+                           aria-label="Action">
                             {field.is_visible ? (
                               <Eye className="w-3.5 h-3.5 text-primary" />
                             ) : (
@@ -474,7 +475,7 @@ export function CampaignsSchemaStudio({
                               onClick={() => handleOpenEditField(field)}
                               className="h-7 w-7 text-muted-foreground hover:text-foreground"
                               title="Edit Field Configuration"
-                            >
+                             aria-label="Edit Field Configuration">
                               <Edit2 className="w-3.5 h-3.5" />
                             </Button>
                             <Button
@@ -483,7 +484,7 @@ export function CampaignsSchemaStudio({
                               onClick={() => setFieldToDelete(field)}
                               className="h-7 w-7 hover:bg-rose-50 hover:text-rose-600 text-muted-foreground"
                               title="Delete Field"
-                            >
+                             aria-label="Delete Field">
                               <Trash2 className="w-3.5 h-3.5" />
                             </Button>
                           </div>
@@ -780,7 +781,7 @@ export function CampaignsSchemaStudio({
                             {linkedDisps.slice(0, 3).map((d) => (
                               <span
                                 key={d.id}
-                                className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded font-medium border"
+                                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-medium border"
                                 style={{
                                   backgroundColor: `${d.color}15`,
                                   borderColor: `${d.color}35`,

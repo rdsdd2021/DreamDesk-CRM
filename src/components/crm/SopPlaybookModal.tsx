@@ -143,7 +143,7 @@ export function SopPlaybookModal({ open, onOpenChange, users, onDeployed }: SopP
 
         <div className="px-6 py-5 space-y-5 text-xs overflow-y-auto max-h-[65vh]">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-slate-800">1. Choose SOP Templates</span>
+            <span className="font-bold text-foreground/90">1. Choose SOP Templates</span>
             <Button
               type="button"
               size="sm"
@@ -171,7 +171,7 @@ export function SopPlaybookModal({ open, onOpenChange, users, onDeployed }: SopP
                 <select
                   value={slot}
                   onChange={(e) => setSlot(e.target.value as any)}
-                  className="h-9 rounded-md border border-slate-200 bg-white px-2 text-xs"
+                  className="h-9 rounded-md border border-border bg-card px-2 text-xs"
                 >
                   <option value="morning">Morning Routine</option>
                   <option value="midday">Midday Follow-up</option>
@@ -189,7 +189,7 @@ export function SopPlaybookModal({ open, onOpenChange, users, onDeployed }: SopP
                 value={checklistText}
                 onChange={(e) => setChecklistText(e.target.value)}
                 placeholder="Checklist steps (one per line)..."
-                className="w-full rounded-md border border-slate-200 bg-white p-2 text-xs"
+                className="w-full rounded-md border border-border bg-card p-2 text-xs"
               />
               <div className="flex flex-wrap items-center gap-4">
                 <label className="flex items-center gap-1.5 cursor-pointer">
@@ -228,11 +228,11 @@ export function SopPlaybookModal({ open, onOpenChange, users, onDeployed }: SopP
                   key={tpl.id}
                   onClick={() => toggleTemplate(tpl.id)}
                   className={`rounded-lg border p-2.5 cursor-pointer transition-all ${
-                    checked ? "border-indigo-500 bg-indigo-50/50" : "border-slate-200 hover:bg-slate-50"
+                    checked ? "border-indigo-500 bg-indigo-50/50" : "border-border hover:bg-muted/40"
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-semibold text-slate-900">
+                    <div className="flex items-center gap-1.5 font-semibold text-foreground">
                       <CheckSquare
                         className={`h-3.5 w-3.5 shrink-0 ${checked ? "text-indigo-600" : "text-slate-300"}`}
                       />
@@ -273,7 +273,7 @@ export function SopPlaybookModal({ open, onOpenChange, users, onDeployed }: SopP
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-800">2. Select Callers</span>
+              <span className="font-bold text-foreground/90">2. Select Callers</span>
               <div className="flex gap-1.5">
                 <Button
                   type="button"
@@ -306,7 +306,7 @@ export function SopPlaybookModal({ open, onOpenChange, users, onDeployed }: SopP
                     className={`px-2.5 py-1 rounded-full border text-[11px] font-medium cursor-pointer transition-colors ${
                       selected
                         ? "bg-indigo-600 text-white border-indigo-600"
-                        : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        : "bg-card text-slate-700 border-border hover:bg-muted/40"
                     }`}
                   >
                     {u.name}

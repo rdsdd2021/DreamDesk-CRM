@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import { Lead, SchemaMeta, User, Disposition } from "@/types/crm";
 import {
@@ -79,7 +80,7 @@ function InlineScoreCell({
             setIsEditing(false);
           }
         }}
-        className="w-14 h-6 px-1 text-xs font-mono font-bold rounded bg-background border border-primary focus:outline-none"
+        className="w-14 h-6 px-1 text-xs font-mono font-bold rounded bg-background border border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
     );
   }
@@ -185,7 +186,7 @@ export function LeadsTable({
       }
     } catch (err: any) {
       console.error("Dial intent failed:", err);
-      alert(err.message || "Failed to trigger call dialer");
+      appToast.error(err.message || "Failed to trigger call dialer");
     } finally {
       setDialingLeadId(null);
     }
@@ -374,7 +375,7 @@ export function LeadsTable({
                         >
                           {lead.name || "Unnamed Student"}
                         </span>
-                        <Badge variant="outline" className="font-mono text-[9px] font-semibold px-1 py-0 text-muted-foreground rounded">
+                        <Badge variant="outline" className="font-mono text-[10px] font-semibold px-1 py-0 text-muted-foreground rounded">
                           {lead.lead_code}
                         </Badge>
                         {renderAttemptPill(lead)}
@@ -394,7 +395,7 @@ export function LeadsTable({
                   {/* Inline Stage Dropdown */}
                   {!isTelecaller ? (
                     <DropdownMenu>
-                      <DropdownMenuTrigger className="focus:outline-none cursor-pointer shrink-0">
+                      <DropdownMenuTrigger className="focus:outline-none cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-ring">
                         <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-all">
                           {getStatusBadge(lead.status)}
                           <ChevronDown className="w-3 h-3 text-muted-foreground" />
@@ -492,7 +493,7 @@ export function LeadsTable({
                   <div className="flex items-center gap-1.5 flex-1 min-w-0">
                     {!isTelecaller && dispositions.length > 0 && onQuickDispositionChange ? (
                       <DropdownMenu>
-                        <DropdownMenuTrigger className="focus:outline-none max-w-full">
+                        <DropdownMenuTrigger className="focus:outline-none max-w-full focus-visible:ring-2 focus-visible:ring-ring">
                           {lead.disposition_name ? (
                             <span
                               className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs truncate max-w-full cursor-pointer hover:ring-2 hover:ring-primary/20 transition-all"
@@ -880,12 +881,12 @@ export function LeadsTable({
                               <span className="font-bold text-foreground truncate max-w-[160px] tracking-tight hover:text-primary transition-colors block">
                                 {lead.name || "Unnamed Student"}
                               </span>
-                              <span className="md:hidden font-mono text-[9px] font-semibold text-muted-foreground bg-muted/80 px-1 rounded">
+                              <span className="md:hidden font-mono text-[10px] font-semibold text-muted-foreground bg-muted/80 px-1 rounded">
                                 {lead.lead_code}
                               </span>
                               {lead.is_reassigned && (
                                 <span
-                                  className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                                  className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
                                   title={`Reassigned · Prev: ${lead.previous_disposition_name || "Contacted"}${lead.previous_counselor_name ? ` by ${lead.previous_counselor_name}` : ""}`}
                                 >
                                   Reassigned
@@ -893,7 +894,7 @@ export function LeadsTable({
                               )}
                               {lead.pending_call_disposition && (
                                 <span
-                                  className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
+                                  className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 shrink-0"
                                   title={`Synced ${lead.pending_call_disposition.call_type} call (${lead.pending_call_disposition.duration_sec}s) has no disposition saved after it`}
                                 >
                                   Pending Disp
@@ -917,14 +918,14 @@ export function LeadsTable({
                                 {lead.tags.slice(0, 2).map((t) => (
                                   <span
                                     key={t}
-                                    className="inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-semibold bg-primary/10 text-primary border border-primary/20 shrink-0"
+                                    className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20 shrink-0"
                                   >
                                     #{t}
                                   </span>
                                 ))}
                                 {lead.tags.length > 2 && (
                                   <span
-                                    className="text-[9px] font-mono text-muted-foreground"
+                                    className="text-[10px] font-mono text-muted-foreground"
                                     title={lead.tags.slice(2).map((x) => `#${x}`).join(", ")}
                                   >
                                     +{lead.tags.length - 2}
@@ -983,7 +984,7 @@ export function LeadsTable({
                         <div className="space-y-1">
                           {!isTelecaller ? (
                             <DropdownMenu>
-                              <DropdownMenuTrigger className="focus:outline-none cursor-pointer group">
+                              <DropdownMenuTrigger className="focus:outline-none cursor-pointer group focus-visible:ring-2 focus-visible:ring-ring">
                                 <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-all">
                                   {getStatusBadge(lead.status)}
                                   <ChevronDown className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 text-muted-foreground transition-opacity" />
@@ -1017,7 +1018,7 @@ export function LeadsTable({
                       <TableCell onClick={(e) => e.stopPropagation()}>
                         {!isTelecaller && dispositions.length > 0 && onQuickDispositionChange ? (
                           <DropdownMenu>
-                            <DropdownMenuTrigger className="focus:outline-none">
+                            <DropdownMenuTrigger className="focus:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                               {lead.disposition_name ? (
                                 <span
                                   className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shadow-2xs truncate max-w-[145px] hover:ring-2 hover:ring-primary/20 transition-all cursor-pointer group"
@@ -1118,11 +1119,11 @@ export function LeadsTable({
                       <TableCell onClick={(e) => e.stopPropagation()} className="hidden md:table-cell">
                         {!isTelecaller ? (
                           <DropdownMenu>
-                            <DropdownMenuTrigger className="focus:outline-none cursor-pointer group">
+                            <DropdownMenuTrigger className="focus:outline-none cursor-pointer group focus-visible:ring-2 focus-visible:ring-ring">
                               {lead.assigned_user_name ? (
                                 <div className="flex items-center gap-1.5 p-1 rounded-md hover:bg-muted/60 transition-colors">
                                   <div
-                                    className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white shrink-0 shadow-2xs"
+                                    className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 shadow-2xs"
                                     style={{ backgroundColor: lead.assigned_user_color || "#3b82f6" }}
                                   >
                                     {lead.assigned_user_name.charAt(0)}
@@ -1169,7 +1170,7 @@ export function LeadsTable({
                         ) : lead.assigned_user_name ? (
                           <div className="flex items-center gap-1.5 p-1">
                             <div
-                              className="w-4 h-4 rounded-full flex items-center justify-center text-[8px] font-bold text-white shrink-0 shadow-2xs"
+                              className="w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 shadow-2xs"
                               style={{ backgroundColor: lead.assigned_user_color || "#3b82f6" }}
                             >
                               {lead.assigned_user_name.charAt(0)}

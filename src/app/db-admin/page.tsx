@@ -815,7 +815,7 @@ export default function DbAdminPage() {
                                 />
                               )}
                               <span>{col.name}</span>
-                              <span className="text-[9px] text-muted-foreground font-normal">
+                              <span className="text-[10px] text-muted-foreground font-normal">
                                 {col.type || "ANY"}
                               </span>
                             </div>
@@ -937,7 +937,7 @@ export default function DbAdminPage() {
                   }}
                   rows={5}
                   spellCheck={false}
-                  className="w-full p-3 bg-transparent font-mono text-xs focus:outline-none resize-y"
+                  className="w-full p-3 bg-transparent font-mono text-xs focus:outline-none resize-y focus-visible:ring-2 focus-visible:ring-ring"
                   placeholder="Write SQL query here... (Ctrl + Enter to run)"
                 />
                 <div className="px-3 py-2 bg-muted/40 border-t border-border flex items-center justify-between gap-2 flex-wrap">
@@ -1264,7 +1264,7 @@ export default function DbAdminPage() {
                               }`}
                             >
                               <span
-                                className={`text-[9px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 ${
+                                className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded shrink-0 ${
                                   ep.method === "GET"
                                     ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
                                     : ep.method === "POST"
@@ -1353,7 +1353,7 @@ export default function DbAdminPage() {
                       onChange={(e) => setApiBody(e.target.value)}
                       rows={5}
                       spellCheck={false}
-                      className="w-full p-3 rounded-xl border border-border bg-card font-mono text-xs focus:outline-none resize-y"
+                      className="w-full p-3 rounded-xl border border-border bg-card font-mono text-xs focus:outline-none resize-y focus-visible:ring-2 focus-visible:ring-ring"
                       placeholder='{ "key": "value" }'
                     />
                   </div>

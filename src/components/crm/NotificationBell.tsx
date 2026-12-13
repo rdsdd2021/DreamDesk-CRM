@@ -340,7 +340,7 @@ export function NotificationBell({ currentUser, onNavigateToTasks }: Notificatio
                   <div className="flex items-center gap-2 mt-1.5 flex-wrap">
                     <Badge
                       variant="outline"
-                      className="text-[9px] font-mono capitalize px-1 py-0 h-3.5"
+                      className="text-[10px] font-mono capitalize px-1 py-0 h-3.5"
                     >
                       {item.priority}
                     </Badge>
@@ -350,7 +350,7 @@ export function NotificationBell({ currentUser, onNavigateToTasks }: Notificatio
                       </span>
                     )}
                     {item.type === "broadcast" && item.response_action_label && (
-                      <Badge className="text-[9px] h-4 px-1.5 bg-emerald-600 text-white">
+                      <Badge className="text-[10px] h-4 px-1.5 bg-emerald-600 text-white">
                         ✓ {item.response_action_label}
                       </Badge>
                     )}

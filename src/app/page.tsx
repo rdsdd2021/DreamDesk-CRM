@@ -1,5 +1,6 @@
 "use client";
 
+import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { APP_VERSION } from "@/lib/version";
@@ -1335,7 +1336,7 @@ export default function CRMPage() {
   // Bulk Delete
   const handleBulkDelete = async () => {
     const count = isAllFilteredSelected ? totalFilteredCount : selectedLeadIds.length;
-    if (!confirm(`Are you sure you want to permanently delete ${count.toLocaleString()} leads?`)) {
+    if (!await appConfirm(`Are you sure you want to permanently delete ${count.toLocaleString()} leads?`)) {
       return;
     }
 
@@ -1554,7 +1555,7 @@ export default function CRMPage() {
           <img
             src="/logo.png"
             alt="DreamDesk CRM"
-            className="w-10 h-10 rounded-xl object-contain bg-white p-1 animate-pulse shadow-sm ring-1 ring-border/50"
+            className="w-10 h-10 rounded-xl object-contain bg-card p-1 animate-pulse shadow-sm ring-1 ring-border/50"
           />
           <p className="text-xs font-semibold text-muted-foreground animate-pulse">
             Loading DreamDesk CRM...
@@ -1670,7 +1671,7 @@ export default function CRMPage() {
               <img
                 src="/logo.png"
                 alt="DreamDesk CRM"
-                className="w-6 h-6 rounded-lg object-contain shrink-0 bg-white/90 p-0.5 ring-1 ring-border/40"
+                className="w-6 h-6 rounded-lg object-contain shrink-0 bg-card/90 p-0.5 ring-1 ring-border/40"
               />
               <span className="truncate max-w-[125px] sm:max-w-none">
                 {currentView === "leads" && "Leads Workspace"}
@@ -1746,7 +1747,7 @@ export default function CRMPage() {
               onClick={toggleTheme}
               className="h-8 w-8 text-muted-foreground hover:text-foreground rounded-lg bg-card"
               title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-            >
+             aria-label="Action">
               {isDark ? (
                 <Sun className="w-3.5 h-3.5 text-amber-400" />
               ) : (

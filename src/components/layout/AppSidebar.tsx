@@ -162,14 +162,14 @@ export function AppSidebar({
               <img
                 src="/logo.png"
                 alt="DreamDesk CRM"
-                className="w-8 h-8 rounded-lg object-contain shrink-0 bg-white/90 p-0.5 shadow-sm ring-1 ring-border/50"
+                className="w-8 h-8 rounded-lg object-contain shrink-0 bg-card/90 p-0.5 shadow-sm ring-1 ring-border/50"
               />
               <div className="truncate flex items-center gap-1.5">
                 <span className="font-bold text-xs tracking-tight text-foreground truncate">
                   {orgName && orgName !== "DreamDesk CRM" ? orgName : "DreamDesk"}
                 </span>
                 {(!orgName || orgName === "DreamDesk CRM") && (
-                  <span className="text-[9px] font-mono font-bold tracking-widest px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
+                  <span className="text-[10px] font-mono font-bold tracking-widest px-1.5 py-0.2 rounded bg-primary/10 text-primary border border-primary/20">
                     CRM
                   </span>
                 )}
@@ -181,7 +181,7 @@ export function AppSidebar({
             <img
               src="/logo.png"
               alt="DreamDesk CRM"
-              className="w-7 h-7 rounded-lg object-contain mx-auto bg-white/90 p-0.5 shadow-xs ring-1 ring-border/50"
+              className="w-7 h-7 rounded-lg object-contain mx-auto bg-card/90 p-0.5 shadow-xs ring-1 ring-border/50"
             />
           )}
 
@@ -192,7 +192,7 @@ export function AppSidebar({
               onClick={onToggleCollapse}
               className="h-6 w-6 text-muted-foreground hover:text-foreground shrink-0 hidden md:flex rounded-md"
               title={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
+             aria-label="Action">
               {isCollapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
             </Button>
           ) : (
@@ -320,7 +320,7 @@ export function AppSidebar({
                   onClick={onLogout}
                   className="h-6 w-6 text-muted-foreground hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 shrink-0"
                   title="Sign Out"
-                >
+                 aria-label="Sign Out">
                   <LogOut className="w-3 h-3" />
                 </Button>
               )}

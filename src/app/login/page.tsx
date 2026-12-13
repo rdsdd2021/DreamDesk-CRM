@@ -130,7 +130,7 @@ export default function LoginPage() {
           onClick={toggleTheme}
           className="h-9 w-9 rounded-xl border border-border/70 bg-card/60 backdrop-blur-md hover:bg-card text-muted-foreground hover:text-foreground shadow-xs cursor-pointer"
           title={isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}
-        >
+         aria-label="Action">
           {isDark ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
         </Button>
       </div>
@@ -143,7 +143,7 @@ export default function LoginPage() {
             <img
               src="/logo.png"
               alt="DreamDesk CRM"
-              className="w-12 h-12 rounded-2xl object-contain mx-auto bg-white p-1 shadow-md mb-1 ring-1 ring-border/50"
+              className="w-12 h-12 rounded-2xl object-contain mx-auto bg-card p-1 shadow-md mb-1 ring-1 ring-border/50"
             />
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               DreamDesk CRM

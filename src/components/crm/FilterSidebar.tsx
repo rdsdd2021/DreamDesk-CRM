@@ -488,7 +488,7 @@ export function FilterSidebar({
             }}
             className="h-8 w-8 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md"
             title="Expand Filters"
-          >
+           aria-label="Expand Filters">
             <ChevronRight className="w-4 h-4 text-foreground" />
           </Button>
         </div>
@@ -500,7 +500,7 @@ export function FilterSidebar({
               <Filter className="w-4 h-4" />
             </div>
             {activeFiltersCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1 rounded-full bg-primary text-primary-foreground text-[9px] font-bold flex items-center justify-center shadow-xs">
+              <span className="absolute -top-1.5 -right-1.5 h-4 min-w-4 px-1 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center shadow-xs">
                 {activeFiltersCount}
               </span>
             )}
@@ -515,12 +515,12 @@ export function FilterSidebar({
 
         {/* Bottom Filter Count Pill */}
         <div className="p-2 border-t border-border/60 flex flex-col items-center justify-center gap-1 bg-muted/20">
-          <span className="text-[9px] font-mono text-muted-foreground text-center font-bold">
+          <span className="text-[10px] font-mono text-muted-foreground text-center font-bold">
             {totalFilteredCount < 1000
               ? totalFilteredCount
               : `${(totalFilteredCount / 1000).toFixed(1)}k`}
           </span>
-          <span className="text-[8px] uppercase tracking-wider text-muted-foreground/70">
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">
             Hits
           </span>
         </div>
@@ -572,7 +572,7 @@ export function FilterSidebar({
             onClick={onToggleCollapse}
             className="h-7 w-7 text-muted-foreground hover:text-foreground hover:bg-muted rounded-md"
             title="Collapse filters (F)"
-          >
+           aria-label="Collapse filters (F)">
             <ChevronLeft className="w-4 h-4" />
           </Button>
         </div>
@@ -684,7 +684,7 @@ export function FilterSidebar({
           <div className="pt-2">
             <div className="px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
               <span>Dynamic Fields</span>
-              <span className="text-[9px] font-mono text-muted-foreground/70">
+              <span className="text-[10px] font-mono text-muted-foreground/70">
                 {dynamicFacets.length} schemas
               </span>
             </div>

@@ -329,7 +329,7 @@ export function PoliciesWorkspace() {
                     }`}
                   >
                     <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-card shadow-lg ring-0 transition duration-200 ease-in-out ${
                         isCounselorLockEnabled ? "translate-x-5" : "translate-x-0"
                       }`}
                     />

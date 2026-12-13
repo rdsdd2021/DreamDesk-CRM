@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Disposition, Campaign, LeadScoringPolicyConfig } from "@/types/crm";
 import { DispositionSopRulesPanel } from "@/components/crm/DispositionSopRulesPanel";
@@ -185,7 +186,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? Callers will no longer see this outcome.`)) return;
+    if (!await appConfirm(`Are you sure you want to delete "${name}"? Callers will no longer see this outcome.`)) return;
     try {
       const res = await fetch(`/api/dispositions?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -195,10 +196,10 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         loadData();
       } else {
         const err = await res.json();
-        alert("Failed to delete: " + (err.error || "Unknown error"));
+        appToast.error("Failed to delete: " + (err.error || "Unknown error"));
       }
     } catch (e: any) {
-      alert("Error: " + e.message);
+      appToast.error("Error: " + e.message);
     }
   };
 
@@ -207,7 +208,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
     const template = STARTER_PLAYBOOKS.find((t) => t.id === templateId);
     if (!template) return;
 
-    if (!confirm(`Apply the "${template.title}" Playbook? This will register ${template.outcomes.length} curated human outcome recipes.`)) {
+    if (!await appConfirm(`Apply the "${template.title}" Playbook? This will register ${template.outcomes.length} curated human outcome recipes.`)) {
       return;
     }
 
@@ -255,7 +256,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
       showToast(`Successfully applied "${template.title}" Playbook!`);
       loadData();
     } catch (err: any) {
-      alert("Failed to apply playbook: " + err.message);
+      appToast.error("Failed to apply playbook: " + err.message);
     } finally {
       setApplyingTemplate(null);
     }
@@ -280,7 +281,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         showToast("Scoring policy saved successfully!");
       }
     } catch (e: any) {
-      alert("Error: " + e.message);
+      appToast.error("Error: " + e.message);
     } finally {
       setSavingScoring(false);
     }

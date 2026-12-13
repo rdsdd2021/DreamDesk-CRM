@@ -153,7 +153,7 @@ export function MorningCheckinGate({
             <img
               src="/logo.png"
               alt="DreamDesk CRM"
-              className="h-9 w-9 rounded-xl object-contain bg-white p-0.5 shadow-xs ring-1 ring-border/50"
+              className="h-9 w-9 rounded-xl object-contain bg-card p-0.5 shadow-xs ring-1 ring-border/50"
             />
             <div>
               <div className="text-sm font-bold text-foreground">DreamDesk CRM</div>
@@ -269,7 +269,7 @@ export function MorningCheckinGate({
           <img
             src="/logo.png"
             alt="DreamDesk CRM"
-            className="h-9 w-9 rounded-xl object-contain bg-white p-0.5 shadow-xs ring-1 ring-border/50"
+            className="h-9 w-9 rounded-xl object-contain bg-card p-0.5 shadow-xs ring-1 ring-border/50"
           />
           <div>
             <div className="text-sm font-bold text-foreground">DreamDesk CRM</div>

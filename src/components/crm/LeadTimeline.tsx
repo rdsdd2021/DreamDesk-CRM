@@ -407,7 +407,7 @@ function VerificationPill({ status, meta }: { status: any; meta?: Record<string,
   return (
     <Badge
       variant="outline"
-      className={`text-[9px] h-4 px-1.5 py-0 gap-0.5 ${state.badgeClass}`}
+      className={`text-[10px] h-4 px-1.5 py-0 gap-0.5 ${state.badgeClass}`}
     >
       <Icon className="w-2.5 h-2.5" />
       <span>{state.label}</span>
@@ -939,7 +939,7 @@ export function LeadTimeline({
                           {act.activity_type === "disposition" && <Sparkles className="w-3 h-3 text-primary shrink-0" />}
                           <span className="text-[11px] font-semibold text-foreground truncate">{act.title}</span>
                           {act.new_value && (
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 py-0 font-mono">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 font-mono">
                               {act.old_value ? `${act.old_value} → ` : ""}
                               {act.new_value}
                             </Badge>

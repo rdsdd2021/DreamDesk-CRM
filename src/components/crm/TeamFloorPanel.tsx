@@ -64,7 +64,7 @@ const PRESENCE_META: Record<
   offline: {
     label: "Not Checked In",
     dotClass: "bg-slate-300",
-    badgeClass: "bg-slate-50 text-slate-600 border-slate-200",
+    badgeClass: "bg-muted/40 text-slate-600 border-border",
     icon: <Clock className="h-3 w-3" />,
   },
 };
@@ -180,12 +180,12 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
   const eodCount = members.filter((m) => m.checkin?.eod_submitted_at).length;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
+    <div className="rounded-xl border border-border bg-card p-4 shadow-sm space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <div className="flex items-center gap-2">
             <Activity className="h-4 w-4 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-900">
+            <h3 className="text-sm font-bold text-foreground">
               Live Team Floor & Daily Standup
             </h3>
             <Badge variant="outline" className="text-[10px] bg-indigo-50 text-indigo-700 border-indigo-200">
@@ -198,14 +198,14 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5">
             <button
               type="button"
               onClick={() => setViewMode("attendance")}
               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
                 viewMode === "attendance"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-slate-500 hover:text-foreground/90"
               }`}
             >
               Check-In Log
@@ -215,8 +215,8 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
               onClick={() => setViewMode("cards")}
               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
                 viewMode === "cards"
-                  ? "bg-white text-slate-900 shadow-2xs"
-                  : "text-slate-500 hover:text-slate-800"
+                  ? "bg-card text-foreground shadow-2xs"
+                  : "text-slate-500 hover:text-foreground/90"
               }`}
             >
               Floor Cards
@@ -226,7 +226,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
             <select
               value={teamLeadFilter}
               onChange={(e) => setTeamLeadFilter(e.target.value)}
-              className="h-8 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700"
+              className="h-8 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-slate-700"
             >
               <option value="all">All Team Leads</option>
               {teamLeads.map((tl) => (
@@ -261,9 +261,9 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-        <div className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2">
+        <div className="rounded-lg border border-slate-100 bg-muted/40/70 px-3 py-2">
           <div className="text-[11px] font-medium text-slate-500">Checked In</div>
-          <div className="text-lg font-bold text-slate-900">
+          <div className="text-lg font-bold text-foreground">
             {checkedInCount} <span className="text-xs font-normal text-slate-400">/ {members.length}</span>
           </div>
         </div>
@@ -289,15 +289,15 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
 
       {/* Caller Attendance Table OR Floor Cards */}
       {members.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500">
+        <div className="rounded-lg border border-dashed border-border p-6 text-center text-xs text-slate-500">
           <Users className="h-6 w-6 mx-auto mb-1.5 text-slate-300" />
           No callers found in this team scope yet. Assign callers to a Team Lead below to build pods.
         </div>
       ) : viewMode === "attendance" ? (
-        <div className="rounded-xl border border-slate-200 overflow-x-auto">
+        <div className="rounded-xl border border-border overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-slate-50/80 border-b border-slate-200 text-[11px] font-semibold text-slate-600">
+              <tr className="bg-muted/40/80 border-b border-border text-[11px] font-semibold text-slate-600">
                 <th className="py-2.5 px-3">Staff Member</th>
                 <th className="py-2.5 px-3">Check-In Time</th>
                 <th className="py-2.5 px-3">Live Status</th>
@@ -328,7 +328,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                   : null;
 
                 return (
-                  <tr key={m.user.id} className="hover:bg-slate-50/60">
+                  <tr key={m.user.id} className="hover:bg-muted/40/60">
                     <td className="py-2.5 px-3">
                       <div className="flex items-center gap-2">
                         <div
@@ -338,7 +338,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                           {m.user.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div>
-                          <div className="font-semibold text-slate-900">{m.user.name}</div>
+                          <div className="font-semibold text-foreground">{m.user.name}</div>
                           <div className="text-[10px] text-slate-500">
                             {m.user.team_lead_name ? `Pod: ${m.user.team_lead_name}` : m.user.role.replace("_", " ")}
                           </div>
@@ -351,7 +351,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                           {checkinTimeStr}
                         </Badge>
                       ) : (
-                        <Badge variant="outline" className="text-[10px] bg-slate-50 text-slate-500 border-slate-200">
+                        <Badge variant="outline" className="text-[10px] bg-muted/40 text-slate-500 border-border">
                           Not Checked In
                         </Badge>
                       )}
@@ -370,8 +370,8 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                       )}
                     </td>
                     <td className="py-2.5 px-3 whitespace-nowrap text-[11px] text-slate-600">
-                      <span className="font-semibold text-slate-900">{m.autoStats.callsMade}</span>/{m.target.calls_target} calls ·{" "}
-                      <span className="font-semibold text-slate-900">{m.autoStats.tasksCompleted}</span>/{m.target.tasks_target} tasks
+                      <span className="font-semibold text-foreground">{m.autoStats.callsMade}</span>/{m.target.calls_target} calls ·{" "}
+                      <span className="font-semibold text-foreground">{m.autoStats.tasksCompleted}</span>/{m.target.tasks_target} tasks
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       {eodTimeStr ? (
@@ -407,7 +407,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
             return (
               <div
                 key={m.user.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/40 p-3.5 space-y-2.5 hover:border-indigo-200 transition-colors"
+                className="rounded-xl border border-border bg-muted/40/40 p-3.5 space-y-2.5 hover:border-indigo-200 transition-colors"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -421,7 +421,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                       />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-slate-900 truncate">{m.user.name}</div>
+                      <div className="text-xs font-bold text-foreground truncate">{m.user.name}</div>
                       <div className="text-[10px] text-slate-500 truncate">
                         {m.user.team_lead_name ? `Pod: ${m.user.team_lead_name}` : m.user.role.replace("_", " ")}
                       </div>
@@ -434,7 +434,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                 </div>
 
                 {m.checkin?.morning_focus ? (
-                  <div className="rounded-md bg-white border border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-700">
+                  <div className="rounded-md bg-card border border-slate-100 px-2.5 py-1.5 text-[11px] text-slate-700">
                     <span className="font-semibold text-indigo-600">Focus: </span>
                     {m.checkin.morning_focus}
                   </div>
@@ -445,7 +445,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11px]">
                     <span className="text-slate-600 font-medium">Calls Today</span>
-                    <span className="font-semibold text-slate-800">
+                    <span className="font-semibold text-foreground/90">
                       {m.autoStats.callsMade} / {m.target.calls_target} ({callsPct}%)
                     </span>
                   </div>
@@ -455,7 +455,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
 
                   <div className="flex items-center justify-between text-[11px] pt-0.5">
                     <span className="text-slate-600 font-medium">Tasks Done</span>
-                    <span className="font-semibold text-slate-800">
+                    <span className="font-semibold text-foreground/90">
                       {m.autoStats.tasksCompleted} / {m.target.tasks_target} ({tasksPct}%)
                     </span>
                   </div>
@@ -488,7 +488,7 @@ export function TeamFloorPanel({ users, currentUser }: TeamFloorPanelProps) {
                     size="sm"
                     variant="outline"
                     onClick={() => setEodPreviewMember(m)}
-                    className="w-full h-7 text-[11px] gap-1.5 bg-white"
+                    className="w-full h-7 text-[11px] gap-1.5 bg-card"
                   >
                     <FileText className="h-3 w-3 text-purple-600" />
                     View EOD Summary

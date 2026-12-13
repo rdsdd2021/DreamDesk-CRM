@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useMemo } from "react";
 import { SchemaMeta } from "@/types/crm";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -236,7 +237,7 @@ export function SchemaStudioWorkspace({
       onSchemaChange();
       setFieldToDelete(null);
     } catch (err: any) {
-      alert("Error deleting field: " + err.message);
+      appToast.error("Error deleting field: " + err.message);
     } finally {
       setDeletingField(false);
     }
@@ -468,7 +469,7 @@ export function SchemaStudioWorkspace({
                         onClick={() => handleToggleFieldVisibility(field)}
                         className="h-7 w-7 text-muted-foreground hover:text-foreground"
                         title={field.is_visible ? "Visible in table (click to hide)" : "Hidden from table (click to show)"}
-                      >
+                       aria-label="Action">
                         {field.is_visible ? (
                           <Eye className="w-3.5 h-3.5 text-primary" />
                         ) : (
@@ -485,7 +486,7 @@ export function SchemaStudioWorkspace({
                           onClick={() => handleOpenEditField(field)}
                           className="h-7 w-7 text-muted-foreground hover:text-foreground"
                           title="Edit Field Configuration"
-                        >
+                         aria-label="Edit Field Configuration">
                           <Edit2 className="w-3.5 h-3.5" />
                         </Button>
                         <Button
@@ -494,7 +495,7 @@ export function SchemaStudioWorkspace({
                           onClick={() => setFieldToDelete(field)}
                           className="h-7 w-7 hover:bg-rose-50 hover:text-rose-600 text-muted-foreground"
                           title="Delete Field"
-                        >
+                         aria-label="Delete Field">
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>

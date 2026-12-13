@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import { Lead, DuplicateCluster } from "@/types/crm";
 import {
@@ -109,7 +110,7 @@ export function DuplicatesModal({
       }
       fetchDuplicates();
     } catch (err: any) {
-      alert(err.message || "Merge failed");
+      appToast.error(err.message || "Merge failed");
     } finally {
       setMerging(false);
     }
@@ -181,7 +182,7 @@ export function DuplicatesModal({
                     <Badge
                       variant="secondary"
                       className={`text-[10px] font-bold h-4 px-1.5 rounded-full ${
-                        isSelected ? "bg-white/20 text-white" : ""
+                        isSelected ? "bg-card/20 text-white" : ""
                       }`}
                     >
                       {cluster.count}

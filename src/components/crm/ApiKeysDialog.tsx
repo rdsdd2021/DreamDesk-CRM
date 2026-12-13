@@ -352,11 +352,11 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                         <div className="min-w-0 space-y-0.5">
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className="text-xs font-semibold text-foreground">{k.name}</span>
-                            <Badge variant="outline" className="text-[9px] h-4 px-1.5 font-mono">
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 font-mono">
                               {k.key_prefix}•••
                             </Badge>
                             {k.user_role && (
-                              <Badge variant="secondary" className="text-[9px] h-4 px-1.5 capitalize">
+                              <Badge variant="secondary" className="text-[10px] h-4 px-1.5 capitalize">
                                 {k.user_role}
                               </Badge>
                             )}
@@ -372,7 +372,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                           onClick={() => handleRevokeKey(k.id)}
                           className="h-7 w-7 text-muted-foreground hover:text-rose-600 shrink-0"
                           title="Revoke API key"
-                        >
+                         aria-label="Revoke API key">
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>
@@ -424,7 +424,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                         }`}
                       >
                         <div className="text-[11px] font-bold">{m.label}</div>
-                        <div className="text-[9px] opacity-80">{m.desc}</div>
+                        <div className="text-[10px] opacity-80">{m.desc}</div>
                       </button>
                     ))}
                   </div>
@@ -516,13 +516,13 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                             <div className="min-w-0 space-y-0.5">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <span className="text-xs font-semibold text-foreground">{w.name}</span>
-                                <Badge variant="outline" className="text-[9px] h-4 px-1.5 font-mono">
+                                <Badge variant="outline" className="text-[10px] h-4 px-1.5 font-mono">
                                   {w.payload_mode === "full_360" ? "360° Bundle" : w.payload_mode === "custom" ? "Custom" : "Rich"}
                                 </Badge>
                                 {w.last_status !== null && w.last_status !== undefined && (
                                   <Badge
                                     variant="outline"
-                                    className={`text-[9px] h-4 px-1.5 font-mono ${
+                                    className={`text-[10px] h-4 px-1.5 font-mono ${
                                       okStatus
                                         ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
                                         : "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
@@ -564,14 +564,14 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                                 onClick={() => handleDeleteWebhook(w.id)}
                                 className="h-7 w-7 text-muted-foreground hover:text-rose-600"
                                 title="Delete webhook"
-                              >
+                               aria-label="Delete webhook">
                                 <Trash2 className="w-3.5 h-3.5" />
                               </Button>
                             </div>
                           </div>
                           <div className="flex items-center gap-1 flex-wrap">
                             {w.events.map((ev) => (
-                              <Badge key={ev} variant="secondary" className="text-[9px] h-4 px-1.5 font-mono">
+                              <Badge key={ev} variant="secondary" className="text-[10px] h-4 px-1.5 font-mono">
                                 {ev}
                               </Badge>
                             ))}
@@ -599,7 +599,7 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                                       <span className="text-muted-foreground font-mono">{d.created_at}</span>
                                     </div>
                                     {d.payload_preview && (
-                                      <pre className="text-[9px] font-mono text-muted-foreground whitespace-pre-wrap break-all max-h-20 overflow-y-auto">
+                                      <pre className="text-[10px] font-mono text-muted-foreground whitespace-pre-wrap break-all max-h-20 overflow-y-auto">
                                         {d.payload_preview}
                                       </pre>
                                     )}

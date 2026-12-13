@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import { Lead, Disposition, User, SchemaMeta, LeadActivity } from "@/types/crm";
 import { Badge } from "@/components/ui/badge";
@@ -110,7 +111,7 @@ export function SpeedDialerWorkspace({
       }
     } catch (err: any) {
       console.error("Dial failed:", err);
-      alert(err.message || "Failed to trigger call dialer");
+      appToast.error(err.message || "Failed to trigger call dialer");
     } finally {
       setDialingLeadId(null);
     }
@@ -269,7 +270,7 @@ export function SpeedDialerWorkspace({
                       <span className="font-bold text-foreground text-xs truncate">
                         {l.name || "Unnamed Student"}
                       </span>
-                      <span className="text-[9px] font-mono text-muted-foreground">
+                      <span className="text-[10px] font-mono text-muted-foreground">
                         {l.lead_code}
                       </span>
                     </div>
@@ -286,7 +287,7 @@ export function SpeedDialerWorkspace({
                   <div className="flex flex-col items-end gap-1 shrink-0">
                     <div className="flex items-center gap-1 flex-wrap">
                       <span
-                        className="text-[9px] font-bold px-1.5 py-0.2 rounded"
+                        className="text-[10px] font-bold px-1.5 py-0.2 rounded"
                         style={{
                           backgroundColor: (l.disposition_color || "#3b82f6") + "20",
                           color: l.disposition_color || "#3b82f6",
@@ -295,12 +296,12 @@ export function SpeedDialerWorkspace({
                         {l.disposition_name || l.status}
                       </span>
                       {l.attempt_count !== undefined && l.attempt_count > 0 && (
-                        <span className="text-[9px] font-mono font-bold px-1 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                        <span className="text-[10px] font-mono font-bold px-1 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
                           Att #{l.attempt_count}/3
                         </span>
                       )}
                       {l.cooldown_until && new Date(l.cooldown_until) > new Date() && (
-                        <span className="text-[9px] font-medium px-1 py-0.2 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center gap-0.5">
+                        <span className="text-[10px] font-medium px-1 py-0.2 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center gap-0.5">
                           <Timer className="w-2.5 h-2.5" /> Cool
                         </span>
                       )}
@@ -378,16 +379,16 @@ export function SpeedDialerWorkspace({
                 <h3 className="font-bold text-xs sm:text-sm text-foreground truncate">
                   {currentLead.name || "Unnamed Student"}
                 </h3>
-                <Badge variant="outline" className="font-mono text-[9px] text-muted-foreground px-1 py-0">
+                <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground px-1 py-0">
                   {currentLead.lead_code}
                 </Badge>
                 {currentLead.attempt_count !== undefined && currentLead.attempt_count > 0 && (
-                  <span className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
+                  <span className="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30">
                     Attempt {currentLead.attempt_count}/3
                   </span>
                 )}
                 {currentLead.cooldown_until && new Date(currentLead.cooldown_until) > new Date() && (
-                  <span className="text-[9px] font-medium px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center gap-0.5">
+                  <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 flex items-center gap-0.5">
                     <Timer className="w-2.5 h-2.5" /> Cooldown Active
                   </span>
                 )}
@@ -441,7 +442,7 @@ export function SpeedDialerWorkspace({
                 onClick={onPrevLead}
                 className="h-8 w-8 rounded-none cursor-pointer"
                 title="Previous Candidate ([)"
-              >
+               aria-label="Previous Candidate ([)">
                 <ChevronLeft className="w-4 h-4" />
               </Button>
               <Button
@@ -451,7 +452,7 @@ export function SpeedDialerWorkspace({
                 onClick={onNextLead}
                 className="h-8 w-8 rounded-none cursor-pointer"
                 title="Next Candidate (])"
-              >
+               aria-label="Next Candidate (])">
                 <ChevronRight className="w-4 h-4" />
               </Button>
             </div>

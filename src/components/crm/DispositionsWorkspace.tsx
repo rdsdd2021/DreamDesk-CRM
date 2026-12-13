@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Disposition, Campaign, LeadScoringPolicyConfig } from "@/types/crm";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -165,7 +166,7 @@ export function DispositionsWorkspace({
   }, [dispositions, searchQuery, categoryFilter]);
 
   const handleDeleteDisposition = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete disposition "${name}"?`)) return;
+    if (!await appConfirm(`Are you sure you want to delete disposition "${name}"?`)) return;
     try {
       const res = await fetch(`/api/dispositions?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
@@ -174,10 +175,10 @@ export function DispositionsWorkspace({
         loadData();
       } else {
         const err = await res.json();
-        alert("Failed to delete disposition: " + (err.error || "Unknown error"));
+        appToast.error("Failed to delete disposition: " + (err.error || "Unknown error"));
       }
     } catch (e: any) {
-      alert("Error: " + e.message);
+      appToast.error("Error: " + e.message);
     }
   };
 
@@ -541,7 +542,7 @@ export function DispositionsWorkspace({
                           <div className="font-semibold text-foreground flex items-center gap-1.5">
                             <span>{d.name}</span>
                             {d.is_active === 0 && (
-                              <Badge variant="outline" className="text-[9px] py-0 px-1 text-muted-foreground">
+                              <Badge variant="outline" className="text-[10px] py-0 px-1 text-muted-foreground">
                                 Inactive
                               </Badge>
                             )}

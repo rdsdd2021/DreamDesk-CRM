@@ -20,7 +20,7 @@ export default function DownloadPage() {
           <img
             src="/logo.png"
             alt="DreamDesk CRM"
-            className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shadow-md"
+            className="w-8 h-8 rounded-lg object-contain bg-card p-0.5 shadow-md"
           />
           <div>
             <h1 className="text-sm font-bold tracking-tight text-white leading-none">DreamDesk CRM</h1>
@@ -44,7 +44,7 @@ export default function DownloadPage() {
             <img
               src="/logo.png"
               alt="DreamDesk CRM"
-              className="w-14 h-14 rounded-xl object-contain bg-white p-1.5 shadow-lg shrink-0"
+              className="w-14 h-14 rounded-xl object-contain bg-card p-1.5 shadow-lg shrink-0"
             />
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">

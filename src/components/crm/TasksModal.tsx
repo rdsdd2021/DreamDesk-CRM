@@ -1,5 +1,6 @@
 "use client";
 
+import { appToast } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect } from "react";
 import { CallbackTask } from "@/types/crm";
 import {
@@ -71,7 +72,7 @@ export function TasksModal({
         window.location.href = data.dialUri;
       }
     } catch (err: any) {
-      alert(err.message || "Failed to initiate call");
+      appToast.error(err.message || "Failed to initiate call");
     } finally {
       setDialingTaskId(null);
     }
