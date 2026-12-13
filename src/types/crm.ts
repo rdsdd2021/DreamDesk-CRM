@@ -676,9 +676,93 @@ export interface CounselorMetric {
   calls_today: number;
   connected_calls_today?: number;
   unreachable_calls_today?: number;
+  duration_today_sec?: number;
   contact_rate: number;
   admissions_count: number;
   avg_score: number;
+  totalCalls?: number;
+  totalDialled?: number;
+  totalInbound?: number;
+  totalMissed?: number;
+  connectedCalls?: number;
+  shortDropCalls?: number;
+  unansweredCalls?: number;
+  uniqueNumbers?: number;
+  uniqueConnected?: number;
+  totalDurationSec?: number;
+  avgConnectedDurationSec?: number;
+  verifiedCount?: number;
+  mismatchCount?: number;
+}
+
+export interface CallSyncSummaryMetrics {
+  totalCalls: number;
+  totalDialled: number;
+  totalInbound: number;
+  totalMissed: number;
+  totalRejected: number;
+  connectedCalls: number;
+  shortDropCalls: number;
+  unansweredCalls: number;
+  outboundConnected: number;
+  outboundShortDrop: number;
+  outboundUnanswered: number;
+  inboundConnected: number;
+  neverAttendedCount: number;
+  totalUniqueCalls: number;
+  totalUniqueDialled: number;
+  totalUniqueConnected: number;
+  totalDurationSec: number;
+  connectedDurationSec: number;
+  outboundDurationSec: number;
+  inboundDurationSec: number;
+  totalRingSec: number;
+  avgRingSec: number;
+  avgCallDurationSec: number;
+  avgConnectedDurationSec: number;
+  connectRate: number;
+  uniqueConnectRate: number;
+  matchedCallsCount: number;
+  unmatchedCallsCount: number;
+  verifiedDispositions: number;
+  unverifiedDispositions: number;
+  mismatchCount: number;
+  unloggedConnectedCount: number;
+}
+
+export interface NumberCalledRow {
+  phoneDigits: string;
+  displayNumber: string;
+  leadId: number | null;
+  leadCode: string | null;
+  leadName: string | null;
+  leadStatus: string | null;
+  campaignName: string | null;
+  callerNames: string[];
+  totalCalls: number;
+  dialledCount: number;
+  inboundCount: number;
+  missedCount: number;
+  connectedCount: number;
+  shortDropCount: number;
+  unansweredCount: number;
+  totalDurationSec: number;
+  avgDurationSec: number;
+  totalRingSec: number;
+  lastCallAt: string;
+  lastCallType: string;
+  lastDurationSec: number;
+  lastDisposition: string | null;
+}
+
+export interface CallSyncTrendPoint {
+  label: string;
+  totalCalls: number;
+  dialled: number;
+  inbound: number;
+  missed: number;
+  connected: number;
+  durationSec: number;
 }
 
 export interface FunnelStage {
@@ -698,6 +782,12 @@ export interface AnalyticsReportParams {
   stream?: string;
   disposition_id?: string;
   min_score?: number;
+  numbers_search?: string;
+  numbers_page?: number;
+  numbers_page_size?: number;
+  numbers_sort?: string;
+  numbers_direction?: "all" | "outbound" | "inbound" | "missed";
+  numbers_connected?: "all" | "connected" | "unconnected";
 }
 
 export interface AnalyticsReportData {
@@ -754,7 +844,28 @@ export interface AnalyticsReportData {
     admissions_count: number;
     conversion_rate: number;
     avg_score: number;
+    totalCalls?: number;
+    totalDialled?: number;
+    totalInbound?: number;
+    totalMissed?: number;
+    connectedCalls?: number;
+    shortDropCalls?: number;
+    unansweredCalls?: number;
+    uniqueNumbers?: number;
+    uniqueConnected?: number;
+    totalDurationSec?: number;
+    avgConnectedDurationSec?: number;
+    verifiedCount?: number;
+    mismatchCount?: number;
   }[];
+  callSync?: CallSyncSummaryMetrics;
+  numbersCalled?: {
+    rows: NumberCalledRow[];
+    total: number;
+    page: number;
+    pageSize: number;
+  };
+  callSyncTrend?: CallSyncTrendPoint[];
   dailyIntakeTrend: {
     date: string;
     leads: number;

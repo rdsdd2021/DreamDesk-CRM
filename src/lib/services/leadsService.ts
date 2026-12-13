@@ -26,10 +26,19 @@ import {
   UserScope,
   AnalyticsReportParams,
   AnalyticsReportData,
+  CallSyncSummaryMetrics,
+  NumberCalledRow,
+  CallSyncTrendPoint,
   BulkTaskConfig,
   AssignmentBatchSummary,
   AssignmentBatchCallerStat,
 } from "@/types/crm";
+import {
+  MIN_CONNECTED_SEC,
+  SQL_CALL_DIRECTION_CASE,
+  getIstTodayBounds,
+  resolveIstDateRange,
+} from "@/lib/utils/callAnalytics";
 import { PolicyService } from "@/lib/services/policyService";
 import { TasksService } from "@/lib/services/tasksService";
 import { AuthService } from "@/lib/services/authService";
@@ -4109,30 +4118,38 @@ export class LeadsService {
   static getPerformanceMetrics(): { leaderboard: CounselorMetric[]; funnel: FunnelStage[] } {
     const db = getDatabase();
     const counselors = db.prepare("SELECT id, name, avatar_color FROM users").all() as any[];
+    const { startUtcIso, endUtcIso } = getIstTodayBounds();
 
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-    const startOfTodayIso = startOfToday.toISOString().slice(0, 19).replace('T', ' ');
+    const callStatsRows = db.prepare(`
+      SELECT
+        user_id,
+        COUNT(*) as total_calls,
+        SUM(CASE WHEN duration_sec >= ? THEN 1 ELSE 0 END) as connected_calls,
+        SUM(CASE WHEN duration_sec < ? THEN 1 ELSE 0 END) as unreachable_calls,
+        COALESCE(SUM(duration_sec), 0) as duration_sec
+      FROM callsync_logs
+      WHERE user_id IS NOT NULL
+        AND call_timestamp >= ? AND call_timestamp <= ?
+      GROUP BY user_id
+    `).all(MIN_CONNECTED_SEC, MIN_CONNECTED_SEC, startUtcIso, endUtcIso) as {
+      user_id: string;
+      total_calls: number;
+      connected_calls: number;
+      unreachable_calls: number;
+      duration_sec: number;
+    }[];
+    const callStatsMap = new Map(callStatsRows.map((r) => [r.user_id, r]));
 
     const leaderboard: CounselorMetric[] = counselors.map((c) => {
       // 1. Total assigned leads
       const assignedCount = (db.prepare("SELECT COUNT(*) as count FROM leads WHERE assigned_to = ?").get(c.id) as any)?.count || 0;
 
-      // 2. Calls logged today (from authoritative lead_activities table)
-      const callStatsToday = db.prepare(`
-        SELECT 
-          COUNT(*) as total_calls,
-          SUM(CASE WHEN activity_type = 'disposition' THEN 1 ELSE 0 END) as connected_calls,
-          SUM(CASE WHEN activity_type = 'call_attempt' THEN 1 ELSE 0 END) as unreachable_calls
-        FROM lead_activities 
-        WHERE (performed_by_id = ? OR performed_by_name = ?) 
-        AND activity_type IN ('disposition', 'call_attempt') 
-        AND date(created_at, 'localtime') = date('now', 'localtime')
-      `).get(c.id, c.name) as any;
-
+      // 2. Calls logged today (from authoritative callsync_logs table in IST)
+      const callStatsToday = callStatsMap.get(c.id);
       const callsToday = callStatsToday?.total_calls || 0;
       const connectedCallsToday = callStatsToday?.connected_calls || 0;
       const unreachableCallsToday = callStatsToday?.unreachable_calls || 0;
+      const durationTodaySec = callStatsToday?.duration_sec || 0;
 
       // 3. Contacted leads count
       const contactedCount = (db.prepare(`
@@ -4166,6 +4183,7 @@ export class LeadsService {
         calls_today: callsToday,
         connected_calls_today: connectedCallsToday,
         unreachable_calls_today: unreachableCallsToday,
+        duration_today_sec: durationTodaySec,
         contact_rate: contactRate,
         admissions_count: admissionsCount,
         avg_score: avgScore,
@@ -4617,47 +4635,17 @@ export class LeadsService {
   ): AnalyticsReportData {
     const db = getDatabase();
 
-    // 1. Resolve date range from preset or explicit bounds
-    let dateFrom = params.date_from || null;
-    let dateTo = params.date_to || null;
+    // 1. Resolve IST (+05:30) date range from preset or explicit bounds
     const preset = params.date_preset || "all";
+    const {
+      startUtcIso: dateFrom,
+      endUtcIso: dateTo,
+      startIstDate,
+      endIstDate,
+    } = resolveIstDateRange(preset, params.date_from, params.date_to);
 
-    const now = new Date();
-    const formatDate = (d: Date) => d.toISOString().slice(0, 10);
-
-    if (preset === "today") {
-      const startToday = new Date(now);
-      startToday.setHours(0, 0, 0, 0);
-      dateFrom = `${formatDate(startToday)} 00:00:00`;
-      dateTo = `${formatDate(now)} 23:59:59`;
-    } else if (preset === "yesterday") {
-      const yest = new Date(now);
-      yest.setDate(yest.getDate() - 1);
-      dateFrom = `${formatDate(yest)} 00:00:00`;
-      dateTo = `${formatDate(yest)} 23:59:59`;
-    } else if (preset === "7days") {
-      const d7 = new Date(now);
-      d7.setDate(d7.getDate() - 7);
-      dateFrom = `${formatDate(d7)} 00:00:00`;
-      dateTo = `${formatDate(now)} 23:59:59`;
-    } else if (preset === "30days") {
-      const d30 = new Date(now);
-      d30.setDate(d30.getDate() - 30);
-      dateFrom = `${formatDate(d30)} 00:00:00`;
-      dateTo = `${formatDate(now)} 23:59:59`;
-    } else if (preset === "this_month") {
-      const startMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      dateFrom = `${formatDate(startMonth)} 00:00:00`;
-      dateTo = `${formatDate(now)} 23:59:59`;
-    } else if (preset === "last_month") {
-      const startLastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const endLastMonth = new Date(now.getFullYear(), now.getMonth(), 0);
-      dateFrom = `${formatDate(startLastMonth)} 00:00:00`;
-      dateTo = `${formatDate(endLastMonth)} 23:59:59`;
-    } else if (preset === "custom") {
-      if (dateFrom && !dateFrom.includes(":")) dateFrom = `${dateFrom} 00:00:00`;
-      if (dateTo && !dateTo.includes(":")) dateTo = `${dateTo} 23:59:59`;
-    }
+    const sqlDateFrom = dateFrom ? dateFrom.slice(0, 19).replace("T", " ") : null;
+    const sqlDateTo = dateTo ? dateTo.slice(0, 19).replace("T", " ") : null;
 
     // 2. Build WHERE clause for leads
     const conditions: string[] = [];
@@ -4701,25 +4689,25 @@ export class LeadsService {
       queryParams.min_score = params.min_score;
     }
 
-    if (dateFrom) {
-      conditions.push("leads.created_at >= @date_from");
-      queryParams.date_from = dateFrom;
+    if (sqlDateFrom) {
+      conditions.push("REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' ') >= @date_from");
+      queryParams.date_from = sqlDateFrom;
     }
-    if (dateTo) {
-      conditions.push("leads.created_at <= @date_to");
-      queryParams.date_to = dateTo;
+    if (sqlDateTo) {
+      conditions.push("REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' ') <= @date_to");
+      queryParams.date_to = sqlDateTo;
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    // 3. Overall Summary Metrics
+    // 3. Overall Summary Metrics (no double-counting Admitted inside interestedCount)
     const summaryRow = db.prepare(`
       SELECT 
         COUNT(*) as total_leads,
         SUM(CASE WHEN leads.assigned_to IS NOT NULL THEN 1 ELSE 0 END) as assigned_count,
         SUM(CASE WHEN leads.assigned_to IS NULL THEN 1 ELSE 0 END) as unassigned_count,
         SUM(CASE WHEN leads.status != 'New' THEN 1 ELSE 0 END) as contacted_count,
-        SUM(CASE WHEN leads.status IN ('Interested', 'Follow-up', 'Admitted') THEN 1 ELSE 0 END) as interested_count,
+        SUM(CASE WHEN leads.status IN ('Interested', 'Follow-up') THEN 1 ELSE 0 END) as interested_count,
         SUM(CASE WHEN leads.status = 'Admitted' THEN 1 ELSE 0 END) as admitted_count,
         AVG(CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER)) as avg_score
       FROM leads
@@ -4736,38 +4724,222 @@ export class LeadsService {
     const conversionRate = totalLeads > 0 ? ((positiveCount / totalLeads) * 100).toFixed(1) : "0.0";
     const avgScore = summaryRow?.avg_score ? Math.round(summaryRow.avg_score) : 0;
 
-    // Calls logged query in the same date range and counselor scope (from authoritative lead_activities table)
-    let callActivitySql = `
-      SELECT 
-        COUNT(*) as total_calls,
-        SUM(CASE WHEN activity_type = 'disposition' THEN 1 ELSE 0 END) as connected_calls,
-        SUM(CASE WHEN activity_type = 'call_attempt' THEN 1 ELSE 0 END) as unreachable_calls
-      FROM lead_activities 
-      WHERE activity_type IN ('disposition', 'call_attempt')
-    `;
-    const callParams: any = {};
+    // 3b. Call Sync Metrics from authoritative callsync_logs table
+    const hasLeadLevelFilter = Boolean(
+      (params.campaign_id && params.campaign_id !== "all") ||
+      (params.status && params.status !== "all") ||
+      (params.stream && params.stream !== "all") ||
+      (params.disposition_id && params.disposition_id !== "all") ||
+      (typeof params.min_score === "number" && params.min_score > 0) ||
+      params.assigned_to === "unassigned"
+    );
+
+    const csJoin = hasLeadLevelFilter
+      ? "INNER JOIN leads l ON cs.lead_id = l.id"
+      : "LEFT JOIN leads l ON cs.lead_id = l.id";
+    const csConditions: string[] = [];
+    const csParams: Record<string, any> = {
+      min_sec: MIN_CONNECTED_SEC,
+      short_max: MIN_CONNECTED_SEC - 1,
+    };
+
     if (userScope && !userScope.canViewAllLeads) {
-      callActivitySql += " AND (performed_by_id = @c_uid OR performed_by_name = @c_uname)";
-      callParams.c_uid = userScope.userId;
-      callParams.c_uname = userScope.name;
+      csConditions.push("cs.user_id = @cs_uid");
+      csParams.cs_uid = userScope.userId;
     } else if (params.assigned_to && params.assigned_to !== "all") {
-      callActivitySql += " AND (performed_by_id = @c_uid OR performed_by_name = @c_uname)";
-      callParams.c_uid = params.assigned_to;
-      const targetUser = db.prepare("SELECT name FROM users WHERE id = ?").get(params.assigned_to) as any;
-      callParams.c_uname = targetUser?.name || params.assigned_to;
+      if (params.assigned_to === "unassigned") {
+        csConditions.push("l.assigned_to IS NULL");
+      } else {
+        csConditions.push("cs.user_id = @cs_uid");
+        csParams.cs_uid = params.assigned_to;
+      }
+    }
+
+    if (params.campaign_id && params.campaign_id !== "all") {
+      csConditions.push("l.campaign_id = @cs_campaign_id");
+      csParams.cs_campaign_id = params.campaign_id;
+    }
+    if (params.status && params.status !== "all") {
+      csConditions.push("l.status = @cs_status");
+      csParams.cs_status = params.status;
+    }
+    if (params.disposition_id && params.disposition_id !== "all") {
+      csConditions.push("l.disposition_id = @cs_disposition_id");
+      csParams.cs_disposition_id = params.disposition_id;
+    }
+    if (params.stream && params.stream !== "all") {
+      csConditions.push("json_extract(l.raw_attributes, '$.stream') = @cs_stream");
+      csParams.cs_stream = params.stream;
+    }
+    if (typeof params.min_score === "number" && params.min_score > 0) {
+      csConditions.push("CAST(json_extract(l.raw_attributes, '$.score') AS INTEGER) >= @cs_min_score");
+      csParams.cs_min_score = params.min_score;
     }
     if (dateFrom) {
-      callActivitySql += " AND created_at >= @c_from";
-      callParams.c_from = dateFrom;
+      csConditions.push("cs.call_timestamp >= @cs_from");
+      csParams.cs_from = dateFrom;
     }
     if (dateTo) {
-      callActivitySql += " AND created_at <= @c_to";
-      callParams.c_to = dateTo;
+      csConditions.push("cs.call_timestamp <= @cs_to");
+      csParams.cs_to = dateTo;
     }
-    const callAggRow = db.prepare(callActivitySql).get(callParams) as any;
-    const callsLogged = callAggRow?.total_calls || 0;
-    const connectedCalls = callAggRow?.connected_calls || 0;
-    const unreachableCalls = callAggRow?.unreachable_calls || 0;
+
+    const csWhere = csConditions.length > 0 ? `WHERE ${csConditions.join(" AND ")}` : "";
+    const filteredCallsCte = `
+      WITH filtered_calls AS (
+        SELECT
+          cs.*,
+          (${SQL_CALL_DIRECTION_CASE}) AS dir
+        FROM callsync_logs cs
+        ${csJoin}
+        ${csWhere}
+      )
+    `;
+
+    const csAggRow = db.prepare(`
+      ${filteredCallsCte}
+      SELECT
+        COUNT(*) AS totalCalls,
+        SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
+        SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
+        SUM(CASE WHEN dir = 'missed' THEN 1 ELSE 0 END) AS totalMissed,
+        SUM(CASE WHEN dir = 'rejected' THEN 1 ELSE 0 END) AS totalRejected,
+        SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
+        SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
+        SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
+        SUM(CASE WHEN dir = 'outbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS outboundConnected,
+        SUM(CASE WHEN dir = 'outbound' AND duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS outboundShortDrop,
+        SUM(CASE WHEN dir = 'outbound' AND duration_sec = 0 THEN 1 ELSE 0 END) AS outboundUnanswered,
+        SUM(CASE WHEN dir = 'inbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS inboundConnected,
+        SUM(CASE WHEN COALESCE(never_attended, 0) = 1 THEN 1 ELSE 0 END) AS neverAttendedCount,
+        COUNT(DISTINCT phone_digits) AS totalUniqueCalls,
+        COUNT(DISTINCT CASE WHEN dir = 'outbound' THEN phone_digits END) AS totalUniqueDialled,
+        COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS totalUniqueConnected,
+        COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
+        COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
+        COALESCE(SUM(CASE WHEN dir = 'outbound' THEN duration_sec ELSE 0 END), 0) AS outboundDurationSec,
+        COALESCE(SUM(CASE WHEN dir = 'inbound' THEN duration_sec ELSE 0 END), 0) AS inboundDurationSec,
+        COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
+        SUM(CASE WHEN ring_sec IS NOT NULL THEN 1 ELSE 0 END) AS ringCount,
+        SUM(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END) AS matchedCallsCount,
+        SUM(CASE WHEN lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCallsCount
+      FROM filtered_calls
+    `).get(csParams) as any;
+
+    // Verification tally in same IST window
+    const actConditions: string[] = ["la.activity_type IN ('disposition', 'call_attempt')"];
+    const actParams: Record<string, any> = {};
+    if (userScope && !userScope.canViewAllLeads) {
+      actConditions.push("la.performed_by_id = @act_uid");
+      actParams.act_uid = userScope.userId;
+    } else if (params.assigned_to && params.assigned_to !== "all" && params.assigned_to !== "unassigned") {
+      actConditions.push("la.performed_by_id = @act_uid");
+      actParams.act_uid = params.assigned_to;
+    }
+    if (sqlDateFrom) {
+      actConditions.push("REPLACE(SUBSTR(la.created_at, 1, 19), 'T', ' ') >= @act_from");
+      actParams.act_from = sqlDateFrom;
+    }
+    if (sqlDateTo) {
+      actConditions.push("REPLACE(SUBSTR(la.created_at, 1, 19), 'T', ' ') <= @act_to");
+      actParams.act_to = sqlDateTo;
+    }
+
+    const actJoin = hasLeadLevelFilter ? "INNER JOIN leads l ON la.lead_id = l.id" : "LEFT JOIN leads l ON la.lead_id = l.id";
+    if (params.assigned_to === "unassigned") actConditions.push("l.assigned_to IS NULL");
+    if (params.campaign_id && params.campaign_id !== "all") {
+      actConditions.push("l.campaign_id = @act_campaign_id");
+      actParams.act_campaign_id = params.campaign_id;
+    }
+    if (params.status && params.status !== "all") {
+      actConditions.push("l.status = @act_status");
+      actParams.act_status = params.status;
+    }
+    if (params.disposition_id && params.disposition_id !== "all") {
+      actConditions.push("l.disposition_id = @act_disp_id");
+      actParams.act_disp_id = params.disposition_id;
+    }
+    if (params.stream && params.stream !== "all") {
+      actConditions.push("json_extract(l.raw_attributes, '$.stream') = @act_stream");
+      actParams.act_stream = params.stream;
+    }
+    if (typeof params.min_score === "number" && params.min_score > 0) {
+      actConditions.push("CAST(json_extract(l.raw_attributes, '$.score') AS INTEGER) >= @act_min_score");
+      actParams.act_min_score = params.min_score;
+    }
+
+    const actWhere = `WHERE ${actConditions.join(" AND ")}`;
+    const verifyAggRow = db.prepare(`
+      SELECT
+        SUM(CASE WHEN la.metadata LIKE '%"call_verified":true%' AND COALESCE(la.metadata, '') NOT LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS verifiedDispositions,
+        SUM(CASE WHEN COALESCE(la.metadata, '') NOT LIKE '%"call_verified":"exempt"%' AND (la.metadata IS NULL OR la.metadata LIKE '%"call_verified":false%' OR la.metadata LIKE '%"call_verified":"pending"%' OR la.metadata NOT LIKE '%"call_verified":%') THEN 1 ELSE 0 END) AS unverifiedDispositions,
+        SUM(CASE WHEN la.metadata LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS mismatchCount
+      FROM lead_activities la
+      ${actJoin}
+      ${actWhere}
+    `).get(actParams) as any;
+
+    const unloggedRow = db.prepare(`
+      ${filteredCallsCte}
+      SELECT COUNT(*) AS cnt
+      FROM filtered_calls fc
+      WHERE fc.duration_sec >= @min_sec
+        AND fc.lead_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM lead_activities la
+          WHERE la.lead_id = fc.lead_id
+            AND la.activity_type IN ('disposition', 'call_attempt')
+            AND json_extract(la.metadata, '$.call_log_id') = fc.id
+        )
+    `).get(csParams) as { cnt: number } | undefined;
+
+    const csTotalCalls = csAggRow?.totalCalls || 0;
+    const csConnectedCalls = csAggRow?.connectedCalls || 0;
+    const csTotalUniqueCalls = csAggRow?.totalUniqueCalls || 0;
+    const csTotalUniqueConnected = csAggRow?.totalUniqueConnected || 0;
+    const csTotalDurationSec = csAggRow?.totalDurationSec || 0;
+    const csConnectedDurationSec = csAggRow?.connectedDurationSec || 0;
+    const csTotalRingSec = csAggRow?.totalRingSec || 0;
+    const csRingCount = csAggRow?.ringCount || 0;
+
+    const callSync: CallSyncSummaryMetrics = {
+      totalCalls: csTotalCalls,
+      totalDialled: csAggRow?.totalDialled || 0,
+      totalInbound: csAggRow?.totalInbound || 0,
+      totalMissed: csAggRow?.totalMissed || 0,
+      totalRejected: csAggRow?.totalRejected || 0,
+      connectedCalls: csConnectedCalls,
+      shortDropCalls: csAggRow?.shortDropCalls || 0,
+      unansweredCalls: csAggRow?.unansweredCalls || 0,
+      outboundConnected: csAggRow?.outboundConnected || 0,
+      outboundShortDrop: csAggRow?.outboundShortDrop || 0,
+      outboundUnanswered: csAggRow?.outboundUnanswered || 0,
+      inboundConnected: csAggRow?.inboundConnected || 0,
+      neverAttendedCount: csAggRow?.neverAttendedCount || 0,
+      totalUniqueCalls: csTotalUniqueCalls,
+      totalUniqueDialled: csAggRow?.totalUniqueDialled || 0,
+      totalUniqueConnected: csTotalUniqueConnected,
+      totalDurationSec: csTotalDurationSec,
+      connectedDurationSec: csConnectedDurationSec,
+      outboundDurationSec: csAggRow?.outboundDurationSec || 0,
+      inboundDurationSec: csAggRow?.inboundDurationSec || 0,
+      totalRingSec: csTotalRingSec,
+      avgRingSec: csRingCount > 0 ? Math.round(csTotalRingSec / csRingCount) : 0,
+      avgCallDurationSec: csTotalCalls > 0 ? Math.round(csTotalDurationSec / csTotalCalls) : 0,
+      avgConnectedDurationSec: csConnectedCalls > 0 ? Math.round(csConnectedDurationSec / csConnectedCalls) : 0,
+      connectRate: csTotalCalls > 0 ? Math.round((csConnectedCalls / csTotalCalls) * 100) : 0,
+      uniqueConnectRate: csTotalUniqueCalls > 0 ? Math.round((csTotalUniqueConnected / csTotalUniqueCalls) * 100) : 0,
+      matchedCallsCount: csAggRow?.matchedCallsCount || 0,
+      unmatchedCallsCount: csAggRow?.unmatchedCallsCount || 0,
+      verifiedDispositions: verifyAggRow?.verifiedDispositions || 0,
+      unverifiedDispositions: verifyAggRow?.unverifiedDispositions || 0,
+      mismatchCount: verifyAggRow?.mismatchCount || 0,
+      unloggedConnectedCount: unloggedRow?.cnt || 0,
+    };
+
+    const callsLogged = callSync.totalCalls;
+    const connectedCalls = callSync.connectedCalls;
+    const unreachableCalls = callSync.unansweredCalls + callSync.shortDropCalls;
 
     // 4. Conversion Funnel calculation (strictly constrained by filters)
     const engagedCount = (db.prepare(`
@@ -4886,8 +5058,82 @@ export class LeadsService {
       category: r.category || "neutral",
     }));
 
-    // 9. Counselor Leaderboard Breakdown
+    // 9. Counselor Leaderboard Breakdown (tallies to callSync.totalCalls & callSync.totalDurationSec)
     const counselors = db.prepare("SELECT id, name, avatar_color, status FROM users WHERE status = 'active'").all() as any[];
+    const activeCounselorIds = new Set(counselors.map((c) => c.id));
+
+    const csPerUserRows = db.prepare(`
+      ${filteredCallsCte}
+      SELECT
+        COALESCE(user_id, '__unmapped__') AS uid,
+        COUNT(*) AS totalCalls,
+        SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
+        SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
+        SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS totalMissed,
+        SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
+        SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
+        SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
+        COUNT(DISTINCT phone_digits) AS uniqueNumbers,
+        COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS uniqueConnected,
+        COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
+        COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec
+      FROM filtered_calls
+      GROUP BY uid
+    `).all(csParams) as any[];
+
+    const csUserMap = new Map<string, any>();
+    const unmappedBucket = {
+      totalCalls: 0,
+      totalDialled: 0,
+      totalInbound: 0,
+      totalMissed: 0,
+      connectedCalls: 0,
+      shortDropCalls: 0,
+      unansweredCalls: 0,
+      uniqueNumbers: 0,
+      uniqueConnected: 0,
+      totalDurationSec: 0,
+      connectedDurationSec: 0,
+    };
+
+    for (const row of csPerUserRows) {
+      if (row.uid !== "__unmapped__" && activeCounselorIds.has(row.uid)) {
+        csUserMap.set(row.uid, row);
+      } else {
+        unmappedBucket.totalCalls += row.totalCalls || 0;
+        unmappedBucket.totalDialled += row.totalDialled || 0;
+        unmappedBucket.totalInbound += row.totalInbound || 0;
+        unmappedBucket.totalMissed += row.totalMissed || 0;
+        unmappedBucket.connectedCalls += row.connectedCalls || 0;
+        unmappedBucket.shortDropCalls += row.shortDropCalls || 0;
+        unmappedBucket.unansweredCalls += row.unansweredCalls || 0;
+        unmappedBucket.uniqueNumbers += row.uniqueNumbers || 0;
+        unmappedBucket.uniqueConnected += row.uniqueConnected || 0;
+        unmappedBucket.totalDurationSec += row.totalDurationSec || 0;
+        unmappedBucket.connectedDurationSec += row.connectedDurationSec || 0;
+      }
+    }
+
+    const verifyPerUserRows = db.prepare(`
+      SELECT
+        la.performed_by_id AS uid,
+        SUM(CASE WHEN la.metadata LIKE '%"call_verified":true%' AND COALESCE(la.metadata, '') NOT LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS verifiedCount,
+        SUM(CASE WHEN la.metadata LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS mismatchCount
+      FROM lead_activities la
+      ${actJoin}
+      ${actWhere}
+      GROUP BY la.performed_by_id
+    `).all(actParams) as any[];
+    const verifyUserMap = new Map<string, { verifiedCount: number; mismatchCount: number }>();
+    for (const vr of verifyPerUserRows) {
+      if (vr.uid) {
+        verifyUserMap.set(vr.uid, {
+          verifiedCount: vr.verifiedCount || 0,
+          mismatchCount: vr.mismatchCount || 0,
+        });
+      }
+    }
+
     const counselorBreakdown = counselors.map((c) => {
       const counselorParams = { ...queryParams, c_user_id: c.id };
       const cWhere = whereClause ? `${whereClause} AND leads.assigned_to = @c_user_id` : "WHERE leads.assigned_to = @c_user_id";
@@ -4902,28 +5148,21 @@ export class LeadsService {
         ${cWhere}
       `).get(counselorParams) as any;
 
-      let cCallsSql = `
-        SELECT 
-          COUNT(*) as total,
-          SUM(CASE WHEN activity_type = 'disposition' THEN 1 ELSE 0 END) as connected,
-          SUM(CASE WHEN activity_type = 'call_attempt' THEN 1 ELSE 0 END) as unreachable
-        FROM lead_activities 
-        WHERE (performed_by_id = ? OR performed_by_name = ?) 
-        AND activity_type IN ('disposition', 'call_attempt')
-      `;
-      const cCallParams: any[] = [c.id, c.name];
-      if (dateFrom) {
-        cCallsSql += " AND created_at >= ?";
-        cCallParams.push(dateFrom);
-      }
-      if (dateTo) {
-        cCallsSql += " AND created_at <= ?";
-        cCallParams.push(dateTo);
-      }
-      const cCallRow = db.prepare(cCallsSql).get(...cCallParams) as any;
-      const cCalls = cCallRow?.total || 0;
-      const cConnected = cCallRow?.connected || 0;
-      const cUnreachable = cCallRow?.unreachable || 0;
+      const csRow = csUserMap.get(c.id);
+      const vRow = verifyUserMap.get(c.id);
+
+      const totalCalls = csRow?.totalCalls || 0;
+      const totalDialled = csRow?.totalDialled || 0;
+      const totalInbound = csRow?.totalInbound || 0;
+      const totalMissed = csRow?.totalMissed || 0;
+      const cConnected = csRow?.connectedCalls || 0;
+      const shortDropCalls = csRow?.shortDropCalls || 0;
+      const unansweredCalls = csRow?.unansweredCalls || 0;
+      const uniqueNumbers = csRow?.uniqueNumbers || 0;
+      const uniqueConnected = csRow?.uniqueConnected || 0;
+      const totalDurationSec = csRow?.totalDurationSec || 0;
+      const connectedDurationSec = csRow?.connectedDurationSec || 0;
+      const avgConnectedDurationSec = cConnected > 0 ? Math.round(connectedDurationSec / cConnected) : 0;
 
       const cTotal = cLeadRow?.total || 0;
       const cContacted = cLeadRow?.contacted || 0;
@@ -4937,19 +5176,71 @@ export class LeadsService {
         name: c.name,
         avatar_color: c.avatar_color || "#3b82f6",
         total_assigned: cTotal,
-        calls_in_period: cCalls,
+        calls_in_period: totalCalls,
         connected_calls: cConnected,
-        unreachable_calls: cUnreachable,
+        unreachable_calls: unansweredCalls + shortDropCalls,
         contact_rate: cContactRate,
         admissions_count: cAdmitted,
         conversion_rate: cConvRate,
         avg_score: cAvgScore,
+        totalCalls,
+        totalDialled,
+        totalInbound,
+        totalMissed,
+        connectedCalls: cConnected,
+        shortDropCalls,
+        unansweredCalls,
+        uniqueNumbers,
+        uniqueConnected,
+        totalDurationSec,
+        avgConnectedDurationSec,
+        verifiedCount: vRow?.verifiedCount || 0,
+        mismatchCount: vRow?.mismatchCount || 0,
       };
     });
 
+    if (unmappedBucket.totalCalls > 0) {
+      counselorBreakdown.push({
+        counselor_id: "__unmapped__",
+        name: "Unmapped / Inactive Callers",
+        avatar_color: "#64748b",
+        total_assigned: 0,
+        calls_in_period: unmappedBucket.totalCalls,
+        connected_calls: unmappedBucket.connectedCalls,
+        unreachable_calls: unmappedBucket.unansweredCalls + unmappedBucket.shortDropCalls,
+        contact_rate: 0,
+        admissions_count: 0,
+        conversion_rate: 0,
+        avg_score: 0,
+        totalCalls: unmappedBucket.totalCalls,
+        totalDialled: unmappedBucket.totalDialled,
+        totalInbound: unmappedBucket.totalInbound,
+        totalMissed: unmappedBucket.totalMissed,
+        connectedCalls: unmappedBucket.connectedCalls,
+        shortDropCalls: unmappedBucket.shortDropCalls,
+        unansweredCalls: unmappedBucket.unansweredCalls,
+        uniqueNumbers: unmappedBucket.uniqueNumbers,
+        uniqueConnected: unmappedBucket.uniqueConnected,
+        totalDurationSec: unmappedBucket.totalDurationSec,
+        avgConnectedDurationSec:
+          unmappedBucket.connectedCalls > 0
+            ? Math.round(unmappedBucket.connectedDurationSec / unmappedBucket.connectedCalls)
+            : 0,
+        verifiedCount: 0,
+        mismatchCount: 0,
+      });
+    }
+
     counselorBreakdown.sort((a, b) => b.admissions_count - a.admissions_count || b.calls_in_period - a.calls_in_period);
 
-    // 10. Daily / Timeline Calling & Outreach Velocity Trend
+    // 10. Call Sync Trend (24 IST hours for single-day presets; IST YYYY-MM-DD for multi-day) & Daily Intake Trend
+    const isSingleDay = Boolean(
+      preset === "today" ||
+      preset === "yesterday" ||
+      (startIstDate && endIstDate && startIstDate === endIstDate)
+    );
+
+    let callSyncTrend: CallSyncTrendPoint[] = [];
     let dailyCallingTrend: {
       date: string;
       total_calls: number;
@@ -4960,146 +5251,216 @@ export class LeadsService {
     }[] = [];
 
     try {
-      let callTrendSql = `
-        SELECT 
-          SUBSTR(lead_activities.created_at, 1, 10) as date,
-          COUNT(*) as total_calls,
-          SUM(CASE WHEN lead_activities.activity_type = 'disposition' THEN 1 ELSE 0 END) as connected_calls,
-          SUM(CASE WHEN lead_activities.activity_type = 'call_attempt' THEN 1 ELSE 0 END) as unreachable_calls
-        FROM lead_activities
-        WHERE lead_activities.activity_type IN ('disposition', 'call_attempt')
-      `;
-      const callTrendParams: any[] = [];
-      if (userScope && !userScope.canViewAllLeads) {
-        callTrendSql += " AND (lead_activities.performed_by_id = ? OR lead_activities.performed_by_name = ?)";
-        callTrendParams.push(userScope.userId, userScope.name);
-      } else if (params.assigned_to && params.assigned_to !== "all") {
-        const counselorObj = counselors.find((u) => u.id === params.assigned_to);
-        callTrendSql += " AND (lead_activities.performed_by_id = ? OR lead_activities.performed_by_name = ?)";
-        callTrendParams.push(params.assigned_to, counselorObj?.name || params.assigned_to);
-      }
+      if (isSingleDay) {
+        const hourlyRows = db.prepare(`
+          ${filteredCallsCte}
+          SELECT
+            strftime('%H:00', datetime(call_timestamp, '+330 minutes')) AS label,
+            COUNT(*) AS totalCalls,
+            SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS dialled,
+            SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS inbound,
+            SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS missed,
+            SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connected,
+            COALESCE(SUM(duration_sec), 0) AS durationSec
+          FROM filtered_calls
+          GROUP BY label
+          ORDER BY label ASC
+        `).all(csParams) as CallSyncTrendPoint[];
 
-      if (params.campaign_id && params.campaign_id !== "all") {
-        callTrendSql += " AND lead_activities.lead_id IN (SELECT id FROM leads WHERE campaign_id = ?)";
-        callTrendParams.push(params.campaign_id);
-      }
-
-      if (dateFrom) {
-        callTrendSql += " AND lead_activities.created_at >= ?";
-        callTrendParams.push(dateFrom);
-      }
-      if (dateTo) {
-        callTrendSql += " AND lead_activities.created_at <= ?";
-        callTrendParams.push(dateTo);
-      }
-
-      callTrendSql += " GROUP BY date ORDER BY date ASC LIMIT 30";
-      const callRows = db.prepare(callTrendSql).all(...callTrendParams) as {
-        date: string;
-        total_calls: number;
-        connected_calls: number;
-        unreachable_calls: number;
-      }[];
-
-      // Query admissions by date from lead_activities
-      let admittedTrendSql = `
-        SELECT 
-          SUBSTR(created_at, 1, 10) as date,
-          COUNT(*) as count
-        FROM lead_activities
-        WHERE (activity_type = 'stage_change' AND new_value = 'Admitted')
-           OR (activity_type = 'disposition' AND (title LIKE '%Admitted%' OR new_value LIKE '%Admitted%'))
-      `;
-      const admittedParams: any[] = [];
-      if (userScope && !userScope.canViewAllLeads) {
-        admittedTrendSql += " AND (performed_by_id = ? OR performed_by_name = ?)";
-        admittedParams.push(userScope.userId, userScope.name);
-      } else if (params.assigned_to && params.assigned_to !== "all") {
-        const counselorObj = counselors.find((u) => u.id === params.assigned_to);
-        admittedTrendSql += " AND (performed_by_id = ? OR performed_by_name = ?)";
-        admittedParams.push(params.assigned_to, counselorObj?.name || params.assigned_to);
-      }
-      if (dateFrom) {
-        admittedTrendSql += " AND created_at >= ?";
-        admittedParams.push(dateFrom);
-      }
-      if (dateTo) {
-        admittedTrendSql += " AND created_at <= ?";
-        admittedParams.push(dateTo);
-      }
-      admittedTrendSql += " GROUP BY date";
-      const admittedRows = db.prepare(admittedTrendSql).all(...admittedParams) as { date: string; count: number }[];
-      const admittedMap: Record<string, number> = {};
-      admittedRows.forEach((ar) => { admittedMap[ar.date] = ar.count; });
-
-      const isSingleDay = (preset === "today" || preset === "yesterday" || (callRows.length <= 1 && dateFrom && dateTo && dateFrom.slice(0, 10) === dateTo.slice(0, 10)));
-      if (isSingleDay && callRows.length > 0) {
-        const targetDate = callRows[0].date;
-        let hourlySql = `
-          SELECT 
-            SUBSTR(created_at, 12, 2) || ':00' as hour_slot,
-            COUNT(*) as total_calls,
-            SUM(CASE WHEN activity_type = 'disposition' THEN 1 ELSE 0 END) as connected_calls,
-            SUM(CASE WHEN activity_type = 'call_attempt' THEN 1 ELSE 0 END) as unreachable_calls
-          FROM lead_activities
-          WHERE activity_type IN ('disposition', 'call_attempt')
-            AND SUBSTR(created_at, 1, 10) = ?
-        `;
-        const hourlyParams: any[] = [targetDate];
-        if (userScope && !userScope.canViewAllLeads) {
-          hourlySql += " AND (performed_by_id = ? OR performed_by_name = ?)";
-          hourlyParams.push(userScope.userId, userScope.name);
-        } else if (params.assigned_to && params.assigned_to !== "all") {
-          const counselorObj = counselors.find((u) => u.id === params.assigned_to);
-          hourlySql += " AND (performed_by_id = ? OR performed_by_name = ?)";
-          hourlyParams.push(params.assigned_to, counselorObj?.name || params.assigned_to);
-        }
-        hourlySql += " GROUP BY hour_slot ORDER BY hour_slot ASC";
-        const hourlyRows = db.prepare(hourlySql).all(...hourlyParams) as {
-          hour_slot: string;
-          total_calls: number;
-          connected_calls: number;
-          unreachable_calls: number;
-        }[];
-
-        const hourSlots = ["09:00", "10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
-        const hourMap: Record<string, { total: number; connected: number; unreachable: number }> = {};
-        hourlyRows.forEach((hr) => {
-          hourMap[hr.hour_slot] = {
-            total: hr.total_calls,
-            connected: hr.connected_calls,
-            unreachable: hr.unreachable_calls,
-          };
+        const hourMap = new Map(hourlyRows.map((r) => [r.label, r]));
+        const all24Hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
+        callSyncTrend = all24Hours.map((slot) => {
+          const hit = hourMap.get(slot);
+          return hit || { label: slot, totalCalls: 0, dialled: 0, inbound: 0, missed: 0, connected: 0, durationSec: 0 };
         });
-        dailyCallingTrend = hourSlots.map((slot) => ({
-          date: slot,
-          total_calls: hourMap[slot]?.total || 0,
-          connected_calls: hourMap[slot]?.connected || 0,
-          unreachable_calls: hourMap[slot]?.unreachable || 0,
+
+        dailyCallingTrend = callSyncTrend.map((pt) => ({
+          date: pt.label,
+          total_calls: pt.totalCalls,
+          connected_calls: pt.connected,
+          unreachable_calls: pt.totalCalls - pt.connected,
           admitted_count: 0,
-          time_label: slot,
+          time_label: pt.label,
         }));
       } else {
-        dailyCallingTrend = callRows.map((cr) => ({
-          date: cr.date,
-          total_calls: cr.total_calls || 0,
-          connected_calls: cr.connected_calls || 0,
-          unreachable_calls: cr.unreachable_calls || 0,
-          admitted_count: admittedMap[cr.date] || 0,
+        callSyncTrend = db.prepare(`
+          ${filteredCallsCte}
+          SELECT
+            strftime('%Y-%m-%d', datetime(call_timestamp, '+330 minutes')) AS label,
+            COUNT(*) AS totalCalls,
+            SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS dialled,
+            SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS inbound,
+            SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS missed,
+            SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connected,
+            COALESCE(SUM(duration_sec), 0) AS durationSec
+          FROM filtered_calls
+          GROUP BY label
+          ORDER BY label ASC
+        `).all(csParams) as CallSyncTrendPoint[];
+
+        dailyCallingTrend = callSyncTrend.map((pt) => ({
+          date: pt.label,
+          total_calls: pt.totalCalls,
+          connected_calls: pt.connected,
+          unreachable_calls: pt.totalCalls - pt.connected,
+          admitted_count: 0,
         }));
       }
     } catch (e) {
-      console.error("Failed to aggregate daily calling velocity trend:", e);
+      console.error("Failed to aggregate callSyncTrend:", e);
     }
 
-    const dailyIntakeTrend = dailyCallingTrend.map((t) => ({
-      date: t.date,
-      leads: t.total_calls,
-      calls: t.total_calls,
-      connected: t.connected_calls,
-      unreachable: t.unreachable_calls,
-      admitted: t.admitted_count,
-    }));
+    // Lead intake trend from leads.created_at (IST calendar date)
+    const leadIntakeRows = db.prepare(`
+      SELECT
+        strftime('%Y-%m-%d', datetime(REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' '), '+330 minutes')) AS ist_date,
+        COUNT(*) AS leads_count,
+        SUM(CASE WHEN leads.status = 'Admitted' THEN 1 ELSE 0 END) AS admitted_count
+      FROM leads
+      ${whereClause}
+      GROUP BY ist_date
+      ORDER BY ist_date ASC
+    `).all(queryParams) as { ist_date: string; leads_count: number; admitted_count: number }[];
+    const intakeMap = new Map(leadIntakeRows.map((r) => [r.ist_date, r]));
+
+    const dailyIntakeTrend = isSingleDay
+      ? dailyCallingTrend.map((t) => ({
+          date: t.date,
+          leads: startIstDate && t.date === "00:00" ? intakeMap.get(startIstDate)?.leads_count || 0 : 0,
+          calls: t.total_calls,
+          connected: t.connected_calls,
+          unreachable: t.unreachable_calls,
+          admitted: startIstDate && t.date === "00:00" ? intakeMap.get(startIstDate)?.admitted_count || 0 : 0,
+        }))
+      : Array.from(new Set([...callSyncTrend.map((c) => c.label), ...leadIntakeRows.map((l) => l.ist_date)]))
+          .filter(Boolean)
+          .sort()
+          .map((dt) => {
+            const c = callSyncTrend.find((x) => x.label === dt);
+            const l = intakeMap.get(dt);
+            return {
+              date: dt,
+              leads: l?.leads_count || 0,
+              calls: c?.totalCalls || 0,
+              connected: c?.connected || 0,
+              unreachable: c ? c.totalCalls - c.connected : 0,
+              admitted: l?.admitted_count || 0,
+            };
+          });
+
+    // 10b. Numbers Called Drill-Down (grouped by phone_digits)
+    const groupedNumbersRows = db.prepare(`
+      ${filteredCallsCte}
+      , grouped AS (
+        SELECT
+          phone_digits AS phoneDigits,
+          MAX(contact_number) AS displayNumber,
+          MAX(lead_id) AS leadId,
+          GROUP_CONCAT(DISTINCT NULLIF(TRIM(COALESCE(caller_name, '')), '')) AS callerNamesRaw,
+          COUNT(*) AS totalCalls,
+          SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS dialledCount,
+          SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS inboundCount,
+          SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS missedCount,
+          SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCount,
+          SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCount,
+          SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCount,
+          COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
+          COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
+          MAX(call_timestamp) AS lastCallAt,
+          MAX(printf('%s|%s|%d', call_timestamp, COALESCE(call_type, 'outgoing'), duration_sec)) AS lastCallComposite
+        FROM filtered_calls
+        GROUP BY phone_digits
+      )
+      SELECT
+        g.*,
+        l.lead_code AS leadCode,
+        l.name AS leadName,
+        l.status AS leadStatus,
+        c.name AS campaignName,
+        d.name AS lastDisposition
+      FROM grouped g
+      LEFT JOIN leads l ON g.leadId = l.id
+      LEFT JOIN campaigns c ON l.campaign_id = c.id
+      LEFT JOIN dispositions d ON l.disposition_id = d.id
+    `).all(csParams) as any[];
+
+    let mappedNumbers: NumberCalledRow[] = groupedNumbersRows.map((r) => {
+      const parts = String(r.lastCallComposite || "").split("|");
+      const lastCallType = parts[1] || "outgoing";
+      const lastDurationSec = parseInt(parts[2] || "0", 10) || 0;
+      const totalCallsNum = r.totalCalls || 0;
+      const totalDurNum = r.totalDurationSec || 0;
+      return {
+        phoneDigits: r.phoneDigits || "",
+        displayNumber: r.displayNumber || r.phoneDigits || "",
+        leadId: r.leadId || null,
+        leadCode: r.leadCode || null,
+        leadName: r.leadName || null,
+        leadStatus: r.leadStatus || null,
+        campaignName: r.campaignName || null,
+        callerNames: r.callerNamesRaw
+          ? String(r.callerNamesRaw).split(",").map((s) => s.trim()).filter(Boolean)
+          : [],
+        totalCalls: totalCallsNum,
+        dialledCount: r.dialledCount || 0,
+        inboundCount: r.inboundCount || 0,
+        missedCount: r.missedCount || 0,
+        connectedCount: r.connectedCount || 0,
+        shortDropCount: r.shortDropCount || 0,
+        unansweredCount: r.unansweredCount || 0,
+        totalDurationSec: totalDurNum,
+        avgDurationSec: totalCallsNum > 0 ? Math.round(totalDurNum / totalCallsNum) : 0,
+        totalRingSec: r.totalRingSec || 0,
+        lastCallAt: r.lastCallAt || "",
+        lastCallType,
+        lastDurationSec,
+        lastDisposition: r.lastDisposition || null,
+      };
+    });
+
+    if (params.numbers_search && params.numbers_search.trim()) {
+      const q = params.numbers_search.trim().toLowerCase();
+      mappedNumbers = mappedNumbers.filter(
+        (n) =>
+          n.phoneDigits.toLowerCase().includes(q) ||
+          n.displayNumber.toLowerCase().includes(q) ||
+          (n.leadName && n.leadName.toLowerCase().includes(q)) ||
+          (n.leadCode && n.leadCode.toLowerCase().includes(q)) ||
+          n.callerNames.some((cn) => cn.toLowerCase().includes(q))
+      );
+    }
+
+    if (params.numbers_direction && params.numbers_direction !== "all") {
+      if (params.numbers_direction === "outbound") {
+        mappedNumbers = mappedNumbers.filter((n) => n.dialledCount > 0);
+      } else if (params.numbers_direction === "inbound") {
+        mappedNumbers = mappedNumbers.filter((n) => n.inboundCount > 0);
+      } else if (params.numbers_direction === "missed") {
+        mappedNumbers = mappedNumbers.filter((n) => n.missedCount > 0);
+      }
+    }
+
+    if (params.numbers_connected && params.numbers_connected !== "all") {
+      if (params.numbers_connected === "connected") {
+        mappedNumbers = mappedNumbers.filter((n) => n.connectedCount > 0);
+      } else if (params.numbers_connected === "unconnected") {
+        mappedNumbers = mappedNumbers.filter((n) => n.connectedCount === 0);
+      }
+    }
+
+    const numbersSort = params.numbers_sort || "lastCallAt";
+    mappedNumbers.sort((a, b) => {
+      if (numbersSort === "totalCalls") return b.totalCalls - a.totalCalls;
+      if (numbersSort === "totalDurationSec") return b.totalDurationSec - a.totalDurationSec;
+      if (numbersSort === "connectedCount") return b.connectedCount - a.connectedCount;
+      return String(b.lastCallAt).localeCompare(String(a.lastCallAt));
+    });
+
+    const numbersTotal = mappedNumbers.length;
+    const numbersPageSize = params.numbers_page_size && params.numbers_page_size > 0 ? params.numbers_page_size : 25;
+    const numbersPage = params.numbers_page && params.numbers_page > 0 ? params.numbers_page : 1;
+    const startIdx = (numbersPage - 1) * numbersPageSize;
+    const pagedNumbers = mappedNumbers.slice(startIdx, startIdx + numbersPageSize);
 
     // 11. Sample Filtered Leads (for detailed report table)
     const sampleRows = db.prepare(`
@@ -5170,6 +5531,14 @@ export class LeadsService {
       campaignBreakdown,
       dispositionBreakdown,
       counselorBreakdown,
+      callSync,
+      numbersCalled: {
+        rows: pagedNumbers,
+        total: numbersTotal,
+        page: numbersPage,
+        pageSize: numbersPageSize,
+      },
+      callSyncTrend,
       dailyIntakeTrend,
       dailyCallingTrend,
       sampleLeads,

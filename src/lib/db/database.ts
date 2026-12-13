@@ -661,7 +661,32 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_callsync_logs_lead ON callsync_logs(lead_id, call_timestamp DESC);
     CREATE INDEX IF NOT EXISTS idx_callsync_logs_digits ON callsync_logs(phone_digits);
     CREATE INDEX IF NOT EXISTS idx_callsync_logs_user ON callsync_logs(user_id, call_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_ts ON callsync_logs(call_timestamp DESC);
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_type_ts ON callsync_logs(call_type, call_timestamp);
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_digits_ts ON callsync_logs(phone_digits, call_timestamp);
+
+    CREATE TABLE IF NOT EXISTS callsync_dismissed_calls (
+      call_log_id INTEGER PRIMARY KEY,
+      dismissed_by TEXT,
+      dismissed_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
   `);
+
+  const callSyncCols = db.prepare("PRAGMA table_info(callsync_logs)").all() as { name: string }[];
+  const callSyncColNames = new Set(callSyncCols.map((c) => c.name));
+  const callSyncMigrations: [string, string][] = [
+    ["remote_call_id", "INTEGER"],
+    ["contact_name", "TEXT"],
+    ["sim_label", "TEXT"],
+    ["attempts_after_missed", "INTEGER"],
+    ["never_attended", "INTEGER DEFAULT 0"],
+    ["callback_after_sec", "INTEGER"],
+  ];
+  for (const [col, def] of callSyncMigrations) {
+    if (!callSyncColNames.has(col)) {
+      db.exec(`ALTER TABLE callsync_logs ADD COLUMN ${col} ${def};`);
+    }
+  }
 
   // 12. Operational & Team Work Tasks (One-time, Recurring, Timed, Linked)
   db.exec(`

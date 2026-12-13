@@ -1,6 +1,7 @@
 import { getDatabase } from "@/lib/db/database";
 import { SyncService } from "@/lib/services/syncService";
 import { WorkTasksService } from "@/lib/services/workTasksService";
+import { MIN_CONNECTED_SEC, getIstTodayBounds } from "@/lib/utils/callAnalytics";
 import {
   DailyAutoStats,
   DailyCheckin,
@@ -54,42 +55,34 @@ export class DailyOpsService {
   static getTodayAutoStats(userId: string, dateStr = getTodayDateStr()): DailyAutoStats {
     const db = getDatabase();
     const { startSql, endSql, startIso, endIso } = getIstDayUtcBounds(dateStr);
+    const todayBounds = getIstTodayBounds();
+    const csStartIso = dateStr === todayBounds.dateStr ? todayBounds.startUtcIso : startIso;
+    const csEndIso = dateStr === todayBounds.dateStr ? todayBounds.endUtcIso : endIso;
 
-    const actRows = db
+    const csRow = db
       .prepare(
         `
-        SELECT activity_type, COUNT(*) AS cnt
-        FROM lead_activities
-        WHERE performed_by_id = ?
-          AND ((created_at >= ? AND created_at < ?) OR (created_at >= ? AND created_at < ?))
-        GROUP BY activity_type
+        SELECT
+          COUNT(*) AS callsMade,
+          SUM(CASE WHEN duration_sec >= ? THEN 1 ELSE 0 END) AS connectedCalls,
+          COALESCE(SUM(duration_sec), 0) AS totalDurationSec
+        FROM callsync_logs
+        WHERE user_id = ?
+          AND call_timestamp >= ? AND call_timestamp <= ?
       `
       )
-      .all(userId, startSql, endSql, startIso, endIso) as { activity_type: string; cnt: number }[];
+      .get(MIN_CONNECTED_SEC, userId, csStartIso, csEndIso) as
+      | { callsMade: number; connectedCalls: number; totalDurationSec: number }
+      | undefined;
 
-    let callsMade = 0;
-    let whatsappSent = 0;
-    for (const r of actRows) {
-      if (
-        r.activity_type === "call" ||
-        r.activity_type === "call_outcome" ||
-        r.activity_type === "call_attempt" ||
-        r.activity_type === "disposition"
-      ) {
-        callsMade += r.cnt;
-      } else if (r.activity_type === "whatsapp") {
-        whatsappSent += r.cnt;
-      }
-    }
-
-    const connectedRow = db
+    const waRow = db
       .prepare(
         `
         SELECT COUNT(*) AS cnt
-        FROM leads
-        WHERE assigned_to = ?
-          AND call_outcome = 'connected'
-          AND ((last_attempt_at >= ? AND last_attempt_at < ?) OR (last_attempt_at >= ? AND last_attempt_at < ?))
+        FROM lead_activities
+        WHERE performed_by_id = ?
+          AND activity_type = 'whatsapp'
+          AND ((created_at >= ? AND created_at < ?) OR (created_at >= ? AND created_at < ?))
       `
       )
       .get(userId, startSql, endSql, startIso, endIso) as { cnt: number } | undefined;
@@ -117,12 +110,13 @@ export class DailyOpsService {
       .get(userId, dateStr) as { cnt: number } | undefined;
 
     return {
-      callsMade,
-      connectedCalls: connectedRow?.cnt || 0,
-      whatsappSent,
+      callsMade: csRow?.callsMade || 0,
+      connectedCalls: csRow?.connectedCalls || 0,
+      whatsappSent: waRow?.cnt || 0,
       tasksCompleted: taskRow?.cnt || 0,
       conversions: convRow?.cnt || 0,
-    };
+      totalDurationSec: csRow?.totalDurationSec || 0,
+    } as DailyAutoStats;
   }
 
   static getEffectiveTarget(userId: string): DailyTarget {

@@ -43,6 +43,14 @@ import {
   X,
   AlertCircle,
   Eye,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
+  Search,
+  ChevronLeft,
+  ChevronRight,
+  ShieldCheck,
+  Timer,
 } from "lucide-react";
 import {
   BarChart,
@@ -93,6 +101,16 @@ const STREAM_COLORS = [
   "#4f46e5",
 ];
 
+function formatDuration(sec?: number | null): string {
+  const total = Math.max(0, Math.round(Number(sec || 0)));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m ${s}s`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
 export function AnalyticsDashboard({
   totalCount: initialTotal,
   unassignedCount: initialUnassigned,
@@ -122,17 +140,34 @@ export function AnalyticsDashboard({
   // Active Report Tab: counselor, campaigns, sample
   const [activeReportTab, setActiveReportTab] = useState<"counselors" | "campaigns" | "drilldown">("counselors");
 
+  // Call Sync Trend & Numbers Called Drill-Down States
+  const [callSyncTrendMode, setCallSyncTrendMode] = useState<"volume" | "duration">("volume");
+  const [numbersSearch, setNumbersSearch] = useState<string>("");
+  const [debouncedNumbersSearch, setDebouncedNumbersSearch] = useState<string>("");
+  const [numbersDirection, setNumbersDirection] = useState<"all" | "outbound" | "inbound" | "missed">("all");
+  const [numbersConnected, setNumbersConnected] = useState<"all" | "connected" | "unconnected">("all");
+  const [numbersSort, setNumbersSort] = useState<string>("last_call");
+  const [numbersPage, setNumbersPage] = useState<number>(1);
+  const NUMBERS_PAGE_SIZE = 25;
+
   // Data fetching state
   const [reportData, setReportData] = useState<AnalyticsReportData | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
 
-  // Fetch report data whenever filters change
-  const fetchReport = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  // Debounce numbers search
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedNumbersSearch(numbersSearch.trim());
+      setNumbersPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [numbersSearch]);
+
+  // Build shared filter query params
+  const buildReportParams = useCallback(
+    (includeNumbersPagination = true) => {
       const params = new URLSearchParams();
       params.set("date_preset", datePreset);
 
@@ -157,6 +192,49 @@ export function AnalyticsDashboard({
         params.set("min_score", String(minScore));
       }
 
+      if (debouncedNumbersSearch) {
+        params.set("numbers_search", debouncedNumbersSearch);
+      }
+      if (numbersDirection !== "all") {
+        params.set("numbers_direction", numbersDirection);
+      }
+      if (numbersConnected !== "all") {
+        params.set("numbers_connected", numbersConnected);
+      }
+      if (numbersSort) {
+        params.set("numbers_sort", numbersSort);
+      }
+      if (includeNumbersPagination) {
+        params.set("numbers_page", String(numbersPage));
+        params.set("numbers_page_size", String(NUMBERS_PAGE_SIZE));
+      }
+      return params;
+    },
+    [
+      datePreset,
+      dateFrom,
+      timeFrom,
+      dateTo,
+      timeTo,
+      selectedCounselor,
+      selectedCampaign,
+      selectedStatus,
+      selectedStream,
+      minScore,
+      debouncedNumbersSearch,
+      numbersDirection,
+      numbersConnected,
+      numbersSort,
+      numbersPage,
+    ]
+  );
+
+  // Fetch report data whenever filters change
+  const fetchReport = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const params = buildReportParams(true);
       const res = await fetch(`/api/analytics/report?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to load filtered analytics report");
       const data: AnalyticsReportData = await res.json();
@@ -168,18 +246,19 @@ export function AnalyticsDashboard({
     } finally {
       setLoading(false);
     }
-  }, [
-    datePreset,
-    dateFrom,
-    timeFrom,
-    dateTo,
-    timeTo,
-    selectedCounselor,
-    selectedCampaign,
-    selectedStatus,
-    selectedStream,
-    minScore,
-  ]);
+  }, [buildReportParams]);
+
+  const handleExportNumbersCSV = () => {
+    const params = buildReportParams(false);
+    params.set("export", "numbers_csv");
+    const url = `/api/analytics/report?${params.toString()}`;
+    const anchor = document.createElement("a");
+    anchor.setAttribute("href", url);
+    anchor.setAttribute("download", `DreamDesk_Numbers_Called_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+  };
 
   useEffect(() => {
     fetchReport();
@@ -224,6 +303,12 @@ export function AnalyticsDashboard({
     setSelectedStatus("all");
     setSelectedStream("all");
     setMinScore(0);
+    setNumbersSearch("");
+    setDebouncedNumbersSearch("");
+    setNumbersDirection("all");
+    setNumbersConnected("all");
+    setNumbersSort("last_call");
+    setNumbersPage(1);
   };
 
   // CSV Export Function
@@ -372,6 +457,61 @@ export function AnalyticsDashboard({
   }, [callingTrendData]);
 
   const dailyTrend = reportData?.dailyIntakeTrend || [];
+
+  const counselorCallTotals = useMemo(() => {
+    const rows = reportData?.counselorBreakdown || [];
+    let totalCalls = 0;
+    let totalDialled = 0;
+    let totalInbound = 0;
+    let totalMissed = 0;
+    let connectedCalls = 0;
+    let shortDropCalls = 0;
+    let unansweredCalls = 0;
+    let uniqueNumbers = 0;
+    let uniqueConnected = 0;
+    let totalDurationSec = 0;
+    let weightedConnDurationSec = 0;
+    let verifiedCount = 0;
+    let mismatchCount = 0;
+
+    for (const c of rows) {
+      const cTotal = c.totalCalls ?? c.calls_in_period ?? 0;
+      const cConn = c.connectedCalls ?? c.connected_calls ?? 0;
+      totalCalls += cTotal;
+      totalDialled += c.totalDialled ?? 0;
+      totalInbound += c.totalInbound ?? 0;
+      totalMissed += c.totalMissed ?? 0;
+      connectedCalls += cConn;
+      shortDropCalls += c.shortDropCalls ?? 0;
+      unansweredCalls += c.unansweredCalls ?? 0;
+      uniqueNumbers += c.uniqueNumbers ?? 0;
+      uniqueConnected += c.uniqueConnected ?? 0;
+      totalDurationSec += c.totalDurationSec ?? 0;
+      weightedConnDurationSec += (c.avgConnectedDurationSec ?? 0) * cConn;
+      verifiedCount += c.verifiedCount ?? 0;
+      mismatchCount += c.mismatchCount ?? 0;
+    }
+
+    const avgConnectedDurationSec = connectedCalls > 0 ? Math.round(weightedConnDurationSec / connectedCalls) : 0;
+    const connectPct = totalCalls > 0 ? Math.round((connectedCalls / totalCalls) * 100) : 0;
+
+    return {
+      totalCalls,
+      totalDialled,
+      totalInbound,
+      totalMissed,
+      connectedCalls,
+      shortDropCalls,
+      unansweredCalls,
+      uniqueNumbers,
+      uniqueConnected,
+      totalDurationSec,
+      avgConnectedDurationSec,
+      connectPct,
+      verifiedCount,
+      mismatchCount,
+    };
+  }, [reportData?.counselorBreakdown]);
 
   return (
     <div className="space-y-4 pb-8">
@@ -829,6 +969,643 @@ export function AnalyticsDashboard({
           </CardContent>
         </Card>
       </div>
+
+      {/* CALL SYNC & CALLING INTELLIGENCE SECTION */}
+      {reportData?.callSync && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400 font-semibold text-[11px] tracking-wider uppercase">
+                <PhoneCall className="w-3.5 h-3.5" />
+                <span>Call Sync &amp; Calling Intelligence</span>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Authoritative phone call logs, unique-number reach, talk duration, and disposition reconciliation health.
+              </p>
+            </div>
+          </div>
+
+          {/* 6 Call Sync KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2.5">
+            {/* 1. Total Calls */}
+            <Card className="rounded-xl shadow-2xs border-border/80">
+              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Total Calls
+                </span>
+                <div className="w-6 h-6 rounded-md bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
+                  <PhoneCall className="w-3 h-3" />
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="text-xl font-black text-foreground tabular-nums">
+                  {reportData.callSync.totalCalls.toLocaleString()}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                  Dialled <strong className="text-foreground">{reportData.callSync.totalDialled}</strong> · In{" "}
+                  <strong className="text-foreground">{reportData.callSync.totalInbound}</strong> · Missed{" "}
+                  <strong className="text-amber-600">{reportData.callSync.totalMissed}</strong> · Rej{" "}
+                  <strong className="text-rose-600">{reportData.callSync.totalRejected}</strong>
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* 2. Total Dialled */}
+            <Card className="rounded-xl shadow-2xs border-border/80">
+              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Total Dialled
+                </span>
+                <div className="w-6 h-6 rounded-md bg-blue-500/10 text-blue-600 flex items-center justify-center">
+                  <PhoneOutgoing className="w-3 h-3" />
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="text-xl font-black text-blue-600 dark:text-blue-400 tabular-nums">
+                  {reportData.callSync.totalDialled.toLocaleString()}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                  Conn &ge;5s <strong className="text-emerald-600">{reportData.callSync.outboundConnected}</strong> · Short 1–4s{" "}
+                  <strong className="text-amber-600">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
+                  <strong className="text-rose-600">{reportData.callSync.outboundUnanswered}</strong>
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* 3. Total Unique Calls */}
+            <Card className="rounded-xl shadow-2xs border-border/80">
+              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Total Unique Calls
+                </span>
+                <div className="w-6 h-6 rounded-md bg-purple-500/10 text-purple-600 flex items-center justify-center">
+                  <Users className="w-3 h-3" />
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="text-xl font-black text-purple-600 dark:text-purple-400 tabular-nums">
+                  {reportData.callSync.totalUniqueCalls.toLocaleString()}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                  Matched <strong className="text-emerald-600">{reportData.callSync.matchedCallsCount}</strong> · Unmatched{" "}
+                  <strong className="text-amber-600">{reportData.callSync.unmatchedCallsCount}</strong>
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* 4. Total Unique Connected */}
+            <Card className="rounded-xl shadow-2xs border-border/80">
+              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Unique Connected
+                </span>
+                <div className="w-6 h-6 rounded-md bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                  <CheckCircle2 className="w-3 h-3" />
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+                  {reportData.callSync.totalUniqueConnected.toLocaleString()}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                  Unique Connect Rate{" "}
+                  <strong className="text-emerald-600">{reportData.callSync.uniqueConnectRate}%</strong>
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* 5. Total Talk Duration */}
+            <Card className="rounded-xl shadow-2xs border-border/80">
+              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Total Talk Duration
+                </span>
+                <div className="w-6 h-6 rounded-md bg-violet-500/10 text-violet-600 flex items-center justify-center">
+                  <Timer className="w-3 h-3" />
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="text-xl font-black text-violet-600 dark:text-violet-400 tabular-nums">
+                  {formatDuration(reportData.callSync.totalDurationSec)}
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                  Conn <strong className="text-foreground">{formatDuration(reportData.callSync.connectedDurationSec)}</strong> · Avg Conn{" "}
+                  <strong className="text-foreground">{formatDuration(reportData.callSync.avgConnectedDurationSec)}</strong> · Avg Ring{" "}
+                  <strong className="text-foreground">{formatDuration(reportData.callSync.avgRingSec)}</strong>
+                </p>
+              </CardContent>
+            </Card>
+
+            {/* 6. Verification & Tally Health */}
+            <Card className="rounded-xl shadow-2xs border-border/80">
+              <CardHeader className="p-3 pb-1 space-y-0 flex flex-row items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Verification Health
+                </span>
+                <div className="w-6 h-6 rounded-md bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                  <ShieldCheck className="w-3 h-3" />
+                </div>
+              </CardHeader>
+              <CardContent className="p-3 pt-0">
+                <div className="text-xl font-black text-foreground tabular-nums">
+                  {reportData.callSync.verifiedDispositions.toLocaleString()}{" "}
+                  <span className="text-xs font-semibold text-emerald-600">Verified</span>
+                </div>
+                <p className="text-[10px] text-muted-foreground mt-1 leading-relaxed">
+                  Mismatches <strong className="text-rose-600">{reportData.callSync.mismatchCount}</strong> · Unlogged Conn{" "}
+                  <strong className="text-amber-600">{reportData.callSync.unloggedConnectedCount}</strong>
+                </p>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Call Sync Trend Chart */}
+          {reportData.callSyncTrend && reportData.callSyncTrend.length > 0 && (
+            <Card className="shadow-xs border-border/80">
+              <CardHeader className="pb-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <CardTitle className="text-sm font-bold flex items-center gap-2">
+                      <TrendingUp className="w-4 h-4 text-indigo-500" />
+                      <span>Call Sync Trend ({callSyncTrendMode === "volume" ? "Call Volume" : "Talk Duration"})</span>
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Synced phone activity across IST hours or dates
+                    </CardDescription>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setCallSyncTrendMode("volume")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                        callSyncTrendMode === "volume"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Volume
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCallSyncTrendMode("duration")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-colors ${
+                        callSyncTrendMode === "duration"
+                          ? "bg-card text-foreground shadow-2xs"
+                          : "text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      Talk Duration
+                    </button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="h-60">
+                  <ResponsiveContainer width="100%" height="100%">
+                    {callSyncTrendMode === "volume" ? (
+                      <AreaChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
+                        <defs>
+                          <linearGradient id="csDialledGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.25} />
+                            <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                          </linearGradient>
+                          <linearGradient id="csConnectedGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#10b981" stopOpacity={0.35} />
+                            <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
+                          </linearGradient>
+                          <linearGradient id="csInboundGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#8b5cf6" stopOpacity={0.25} />
+                            <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0.0} />
+                          </linearGradient>
+                          <linearGradient id="csMissedGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#f59e0b" stopOpacity={0.25} />
+                            <stop offset="95%" stopColor="#f59e0b" stopOpacity={0.0} />
+                          </linearGradient>
+                        </defs>
+                        <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                        <YAxis tick={{ fontSize: 10 }} />
+                        <Tooltip
+                          content={({ active, payload, label }) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const p = payload[0]?.payload;
+                            return (
+                              <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-xl shadow-lg text-xs space-y-1 min-w-[190px]">
+                                <div className="font-bold text-foreground border-b border-border/60 pb-1">
+                                  {label}
+                                </div>
+                                <div className="flex justify-between text-blue-600 dark:text-blue-400">
+                                  <span>Dialled:</span>
+                                  <span className="font-mono font-bold">{p.dialled}</span>
+                                </div>
+                                <div className="flex justify-between text-violet-600 dark:text-violet-400">
+                                  <span>Inbound:</span>
+                                  <span className="font-mono font-bold">{p.inbound}</span>
+                                </div>
+                                <div className="flex justify-between text-amber-600 dark:text-amber-400">
+                                  <span>Missed / Rejected:</span>
+                                  <span className="font-mono font-bold">{p.missed}</span>
+                                </div>
+                                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                                  <span>Connected (&ge;5s):</span>
+                                  <span className="font-mono font-bold">{p.connected}</span>
+                                </div>
+                                <div className="flex justify-between text-muted-foreground pt-1 border-t border-border/60">
+                                  <span>Talk Duration:</span>
+                                  <span className="font-mono font-bold text-foreground">{formatDuration(p.durationSec)}</span>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend verticalAlign="bottom" iconType="circle" wrapperStyle={{ fontSize: "11px" }} />
+                        <Area type="monotone" dataKey="dialled" name="Dialled" stroke="#3b82f6" strokeWidth={2} fill="url(#csDialledGrad)" />
+                        <Area type="monotone" dataKey="inbound" name="Inbound" stroke="#8b5cf6" strokeWidth={2} fill="url(#csInboundGrad)" />
+                        <Area type="monotone" dataKey="missed" name="Missed/Rejected" stroke="#f59e0b" strokeWidth={2} fill="url(#csMissedGrad)" />
+                        <Area type="monotone" dataKey="connected" name="Connected" stroke="#10b981" strokeWidth={2} fill="url(#csConnectedGrad)" />
+                      </AreaChart>
+                    ) : (
+                      <BarChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
+                        <XAxis dataKey="label" tick={{ fontSize: 10 }} />
+                        <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => formatDuration(Number(v))} />
+                        <Tooltip
+                          formatter={(val: any) => [formatDuration(Number(val)), "Talk Duration"]}
+                          contentStyle={{ borderRadius: "8px", fontSize: "12px" }}
+                        />
+                        <Bar dataKey="durationSec" name="Talk Duration" fill="#7c3aed" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    )}
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Counselor Call Tally Table */}
+          {reportData.counselorBreakdown && reportData.counselorBreakdown.length > 0 && (
+            <Card className="shadow-xs border-border/80 overflow-hidden">
+              <CardHeader className="p-4 bg-muted/20 border-b">
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <Users className="w-4 h-4 text-indigo-500" />
+                  <span>Counselor Call Tally (Synced Phone Logs &amp; Verification)</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Per-counselor outbound/inbound volume, unique reach, talk duration, and disposition verification tally
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-muted/40 text-muted-foreground uppercase text-[10px] font-semibold border-b tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3">Counselor</th>
+                        <th className="py-2.5 px-2.5 text-right">Total Calls</th>
+                        <th className="py-2.5 px-2.5 text-right">Dialled</th>
+                        <th className="py-2.5 px-2.5 text-right">Inbound</th>
+                        <th className="py-2.5 px-2.5 text-right">Missed</th>
+                        <th className="py-2.5 px-2.5 text-right">Connected</th>
+                        <th className="py-2.5 px-2.5 text-right">Short Drop</th>
+                        <th className="py-2.5 px-2.5 text-right">Unanswered</th>
+                        <th className="py-2.5 px-2.5 text-right">Unique Nos.</th>
+                        <th className="py-2.5 px-2.5 text-right">Unique Conn.</th>
+                        <th className="py-2.5 px-2.5 text-right">Total Dur.</th>
+                        <th className="py-2.5 px-2.5 text-right">Avg Conn.</th>
+                        <th className="py-2.5 px-2.5 text-right">Connect %</th>
+                        <th className="py-2.5 px-3 text-right">Verified / Mismatch</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {reportData.counselorBreakdown.map((c) => {
+                        const cTotal = c.totalCalls ?? c.calls_in_period ?? 0;
+                        const cConn = c.connectedCalls ?? c.connected_calls ?? 0;
+                        const cConnectPct = cTotal > 0 ? Math.round((cConn / cTotal) * 100) : 0;
+                        return (
+                          <tr key={c.counselor_id} className="hover:bg-muted/30 transition-colors">
+                            <td className="py-2.5 px-3 font-medium">
+                              <div className="flex items-center gap-2">
+                                <div
+                                  className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
+                                  style={{ backgroundColor: c.avatar_color }}
+                                >
+                                  {c.name.charAt(0)}
+                                </div>
+                                <span className="font-semibold text-foreground whitespace-nowrap">{c.name}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono font-bold tabular-nums">{cTotal.toLocaleString()}</td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                              {(c.totalDialled ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-violet-600 dark:text-violet-400">
+                              {(c.totalInbound ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                              {(c.totalMissed ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                              {cConn.toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-amber-600">
+                              {(c.shortDropCalls ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                              {(c.unansweredCalls ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                              {(c.uniqueNumbers ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-emerald-600">
+                              {(c.uniqueConnected ?? 0).toLocaleString()}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatDuration(c.totalDurationSec)}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              {formatDuration(c.avgConnectedDurationSec)}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono font-bold tabular-nums text-primary">
+                              {cConnectPct}%
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                              <span className="text-emerald-600 font-semibold">{c.verifiedCount ?? 0}</span>
+                              {" / "}
+                              <span className={(c.mismatchCount ?? 0) > 0 ? "text-rose-600 font-bold" : "text-muted-foreground"}>
+                                {c.mismatchCount ?? 0}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot className="bg-muted/60 border-t-2 border-border font-bold text-foreground">
+                      <tr>
+                        <td className="py-2.5 px-3 text-xs uppercase tracking-wider">Total ({reportData.counselorBreakdown.length})</td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">{counselorCallTotals.totalCalls.toLocaleString()}</td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                          {counselorCallTotals.totalDialled.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-violet-600 dark:text-violet-400">
+                          {counselorCallTotals.totalInbound.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                          {counselorCallTotals.totalMissed.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                          {counselorCallTotals.connectedCalls.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-amber-600">
+                          {counselorCallTotals.shortDropCalls.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-muted-foreground">
+                          {counselorCallTotals.unansweredCalls.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums">
+                          {counselorCallTotals.uniqueNumbers.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-emerald-600">
+                          {counselorCallTotals.uniqueConnected.toLocaleString()}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatDuration(counselorCallTotals.totalDurationSec)}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                          {formatDuration(counselorCallTotals.avgConnectedDurationSec)}
+                        </td>
+                        <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-primary">
+                          {counselorCallTotals.connectPct}%
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <span className="text-emerald-600">{counselorCallTotals.verifiedCount}</span>
+                          {" / "}
+                          <span className={counselorCallTotals.mismatchCount > 0 ? "text-rose-600" : "text-muted-foreground"}>
+                            {counselorCallTotals.mismatchCount}
+                          </span>
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Numbers Called Drill-Down Table */}
+          {reportData.numbersCalled && (
+            <Card className="shadow-xs border-border/80 overflow-hidden">
+              <CardHeader className="p-4 bg-muted/20 border-b space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div>
+                    <CardTitle className="text-sm font-bold flex items-center gap-2">
+                      <PhoneOutgoing className="w-4 h-4 text-primary" />
+                      <span>Numbers Called Drill-Down</span>
+                      <Badge variant="secondary" className="text-[10px] font-mono">
+                        {reportData.numbersCalled.total.toLocaleString()} unique
+                      </Badge>
+                    </CardTitle>
+                    <CardDescription className="text-xs">
+                      Per-phone-number call frequency, outcomes, talk time, and matched CRM lead details
+                    </CardDescription>
+                  </div>
+
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={handleExportNumbersCSV}
+                    disabled={reportData.numbersCalled.total === 0}
+                    className="h-8 text-xs font-semibold gap-1.5 self-start sm:self-auto cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Export CSV</span>
+                  </Button>
+                </div>
+
+                {/* Drill-down Filters */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Input
+                      value={numbersSearch}
+                      onChange={(e) => setNumbersSearch(e.target.value)}
+                      placeholder="Search phone, lead name, or code..."
+                      className="h-8 pl-8 text-xs bg-background"
+                    />
+                  </div>
+
+                  <select
+                    value={numbersDirection}
+                    onChange={(e) => {
+                      setNumbersDirection(e.target.value as "all" | "outbound" | "inbound" | "missed");
+                      setNumbersPage(1);
+                    }}
+                    className="h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground cursor-pointer"
+                  >
+                    <option value="all">Direction: All</option>
+                    <option value="outbound">Outbound (Dialled)</option>
+                    <option value="inbound">Inbound</option>
+                    <option value="missed">Missed / Rejected</option>
+                  </select>
+
+                  <select
+                    value={numbersConnected}
+                    onChange={(e) => {
+                      setNumbersConnected(e.target.value as "all" | "connected" | "unconnected");
+                      setNumbersPage(1);
+                    }}
+                    className="h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground cursor-pointer"
+                  >
+                    <option value="all">Connection: All</option>
+                    <option value="connected">Connected (&ge;5s)</option>
+                    <option value="unconnected">Unconnected (0–4s)</option>
+                  </select>
+
+                  <select
+                    value={numbersSort}
+                    onChange={(e) => {
+                      setNumbersSort(e.target.value);
+                      setNumbersPage(1);
+                    }}
+                    className="h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs text-foreground cursor-pointer"
+                  >
+                    <option value="last_call">Sort: Most Recent Call</option>
+                    <option value="total_calls">Sort: Most Calls</option>
+                    <option value="duration">Sort: Longest Talk Time</option>
+                    <option value="connected">Sort: Most Connected</option>
+                  </select>
+                </div>
+              </CardHeader>
+
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-muted/40 text-muted-foreground uppercase text-[10px] font-semibold border-b tracking-wider">
+                      <tr>
+                        <th className="py-2.5 px-3">Number &amp; Lead</th>
+                        <th className="py-2.5 px-3">Callers</th>
+                        <th className="py-2.5 px-2.5 text-right">Calls</th>
+                        <th className="py-2.5 px-2.5 text-right">Dial / In / Miss</th>
+                        <th className="py-2.5 px-2.5 text-right">Conn / Short / 0s</th>
+                        <th className="py-2.5 px-2.5 text-right">Duration (Avg)</th>
+                        <th className="py-2.5 px-3 text-right">Last Call &amp; Disposition</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/60">
+                      {reportData.numbersCalled.rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-muted-foreground text-xs">
+                            No called numbers match the current filters.
+                          </td>
+                        </tr>
+                      ) : (
+                        reportData.numbersCalled.rows.map((row) => (
+                          <tr key={row.phoneDigits} className="hover:bg-muted/30 transition-colors">
+                            <td className="py-2.5 px-3">
+                              <div className="font-mono font-bold text-foreground">{row.displayNumber}</div>
+                              {row.leadName ? (
+                                <div className="text-[11px] text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-medium text-foreground/90">{row.leadName}</span>
+                                  {row.leadCode && <span className="font-mono text-[10px]">({row.leadCode})</span>}
+                                  {row.leadStatus && (
+                                    <Badge variant="outline" className="text-[9px] px-1.5 py-0">
+                                      {row.leadStatus}
+                                    </Badge>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="text-[10px] italic text-amber-600">Unmatched number</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 max-w-[160px]">
+                              <div className="truncate text-foreground/90" title={row.callerNames.join(", ")}>
+                                {row.callerNames.length > 0 ? row.callerNames.join(", ") : "—"}
+                              </div>
+                              {row.campaignName && (
+                                <div className="text-[10px] text-muted-foreground truncate">{row.campaignName}</div>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono font-bold tabular-nums">
+                              {row.totalCalls}
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              <span className="text-blue-600 dark:text-blue-400">{row.dialledCount}</span>
+                              {" / "}
+                              <span className="text-violet-600 dark:text-violet-400">{row.inboundCount}</span>
+                              {" / "}
+                              <span className="text-amber-600 dark:text-amber-400">{row.missedCount}</span>
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              <span className="text-emerald-600 font-semibold">{row.connectedCount}</span>
+                              {" / "}
+                              <span className="text-amber-600">{row.shortDropCount}</span>
+                              {" / "}
+                              <span className="text-muted-foreground">{row.unansweredCount}</span>
+                            </td>
+                            <td className="py-2.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                              <div className="font-semibold text-foreground">{formatDuration(row.totalDurationSec)}</div>
+                              <div className="text-[10px] text-muted-foreground">avg {formatDuration(row.avgDurationSec)}</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                              <div className="font-mono text-[11px] text-foreground">
+                                {row.lastCallAt} · {formatDuration(row.lastDurationSec)}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground">
+                                {row.lastCallType}
+                                {row.lastDisposition ? ` · ${row.lastDisposition}` : ""}
+                              </div>
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Pagination Footer */}
+                {(() => {
+                  const total = reportData.numbersCalled.total;
+                  const page = reportData.numbersCalled.page || numbersPage;
+                  const pageSize = reportData.numbersCalled.pageSize || NUMBERS_PAGE_SIZE;
+                  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+                  const startIdx = total === 0 ? 0 : (page - 1) * pageSize + 1;
+                  const endIdx = Math.min(total, page * pageSize);
+
+                  return (
+                    <div className="px-4 py-3 border-t border-border/60 bg-muted/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">
+                        Showing <strong className="text-foreground font-mono">{startIdx}-{endIdx}</strong> of{" "}
+                        <strong className="text-foreground font-mono">{total.toLocaleString()}</strong> Total Unique Calls
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={page <= 1 || loading}
+                          onClick={() => setNumbersPage((p) => Math.max(1, p - 1))}
+                          className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                        >
+                          <ChevronLeft className="w-3.5 h-3.5" />
+                          <span>Prev</span>
+                        </Button>
+                        <span className="px-2 font-mono text-[11px] text-muted-foreground">
+                          Page {page} / {totalPages}
+                        </span>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={page >= totalPages || loading}
+                          onClick={() => setNumbersPage((p) => Math.min(totalPages, p + 1))}
+                          className="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                        >
+                          <span>Next</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
       {/* DAILY CALLING & OUTREACH VELOCITY TREND */}
       {callingTrendData.length > 0 && (

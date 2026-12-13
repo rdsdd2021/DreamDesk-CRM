@@ -4,6 +4,7 @@ import { PushNotificationService } from "@/lib/services/pushNotificationService"
 import { SyncService } from "@/lib/services/syncService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
+import { classifyCallDirection, MIN_CONNECTED_SEC } from "@/lib/utils/callAnalytics";
 import { User } from "@/types/crm";
 
 export interface CallSyncSettings {
@@ -118,12 +119,13 @@ function formatDurationHuman(sec: number): string {
 }
 
 function buildCallTitle(callType: string, durationSec: number, ringSec?: number | null): string {
+  const direction = classifyCallDirection(callType);
   const dir =
-    callType.toLowerCase().includes("in")
+    direction === "inbound"
       ? "Incoming Call"
-      : callType.toLowerCase().includes("miss")
+      : direction === "missed"
       ? "Missed Call"
-      : callType.toLowerCase().includes("reject")
+      : direction === "rejected"
       ? "Rejected Call"
       : "Outgoing Call";
 
@@ -137,7 +139,7 @@ function buildCallTitle(callType: string, durationSec: number, ringSec?: number 
 }
 
 export class CallSyncService {
-  static readonly MIN_CONNECTED_SEC = 5;
+  static readonly MIN_CONNECTED_SEC = MIN_CONNECTED_SEC;
   static readonly SYNC_GRACE_MS = 15 * 60 * 1000;
   static readonly MATCH_WINDOW_MS = 20 * 60 * 1000;
   private static isAutoProcessing = false;
@@ -662,6 +664,25 @@ export class CallSyncService {
         const note = String(call?.note || "").trim();
         const attemptSummary = String(call?.attempt_summary || "").trim();
         const recordingUrl = call?.recording_url ? String(call.recording_url).trim() : null;
+        const remoteCallId =
+          call?.id !== null && call?.id !== undefined && Number.isFinite(Number(call.id))
+            ? Number(call.id)
+            : null;
+        const contactName = call?.contact_name ? String(call.contact_name).trim() : null;
+        const simLabel = call?.sim ? String(call.sim).trim() : null;
+        const attemptsAfterMissed =
+          call?.attempts_after_missed !== null &&
+          call?.attempts_after_missed !== undefined &&
+          Number.isFinite(Number(call.attempts_after_missed))
+            ? Number(call.attempts_after_missed)
+            : null;
+        const neverAttended = call?.never_attended ? 1 : 0;
+        const callbackAfterSec =
+          call?.callback_after_sec !== null &&
+          call?.callback_after_sec !== undefined &&
+          Number.isFinite(Number(call.callback_after_sec))
+            ? Number(call.callback_after_sec)
+            : null;
         const callTimestampIso = parseIstToIso(callTimeIst);
 
         const hash = crypto
@@ -679,8 +700,9 @@ export class CallSyncService {
             `INSERT OR IGNORE INTO callsync_logs (
               call_hash, caller_id, caller_name, user_id, lead_id, matched_label,
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
-              duration_sec, ring_sec, note, attempt_summary, recording_url
-            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              duration_sec, ring_sec, note, attempt_summary, recording_url,
+              remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec
+            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           ).run(
             hash,
             callerId,
@@ -695,7 +717,13 @@ export class CallSyncService {
             ringSec,
             note || null,
             attemptSummary || null,
-            recordingUrl
+            recordingUrl,
+            remoteCallId,
+            contactName,
+            simLabel,
+            attemptsAfterMissed,
+            neverAttended,
+            callbackAfterSec
           );
           synced++;
           unmatched++;
@@ -705,8 +733,9 @@ export class CallSyncService {
             `INSERT OR IGNORE INTO callsync_logs (
               call_hash, caller_id, caller_name, user_id, lead_id, matched_label,
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
-              duration_sec, ring_sec, note, attempt_summary, recording_url
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              duration_sec, ring_sec, note, attempt_summary, recording_url,
+              remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           ).run(
             hash,
             callerId,
@@ -723,7 +752,13 @@ export class CallSyncService {
             ringSec,
             note || null,
             attemptSummary || null,
-            recordingUrl
+            recordingUrl,
+            remoteCallId,
+            contactName,
+            simLabel,
+            attemptsAfterMissed,
+            neverAttended,
+            callbackAfterSec
           );
           const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
 
