@@ -12,6 +12,7 @@ import { PlaybookOutcomeModal } from "@/components/crm/PlaybookOutcomeModal";
 import { VisualSalesFunnel } from "@/components/crm/VisualSalesFunnel";
 import { getFunnelIcon } from "@/lib/utils/funnelTheme";
 import { StatusDotBadge, type StatusDotTone } from "@/components/ui/StatusDotBadge";
+import { InfoTip } from "@/components/ui/InfoTip";
 import {
   Sparkles,
   Plus,
@@ -488,7 +489,16 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                 <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
                   <th className="py-1.5 px-3 border-r border-border">Outcome Recipe</th>
                   <th className="py-1.5 px-3 border-r border-border">Stage / Tray</th>
-                  <th className="py-1.5 px-3 border-r border-border text-right">Score</th>
+                  <th className="py-1.5 px-3 border-r border-border text-right">
+                    <span className="inline-flex items-center gap-1 justify-end">
+                      <span>Score</span>
+                      <InfoTip
+                        label="Outcome Recipe Score"
+                        formula="Lead Priority = Profile Weight + Outcome Score − Attempt Penalty"
+                        description="Points (+pts) contributed by this disposition when a counselor logs a call outcome. Higher values push the lead up the priority queue; 90+ with a positive stage marks Converted."
+                      />
+                    </span>
+                  </th>
                   <th className="py-1.5 px-3 border-r border-border">Automation</th>
                   <th className="py-1.5 px-3 border-r border-border">Sub-Reason Chips</th>
                   <th className="py-1.5 px-3 text-right">Actions</th>
@@ -638,8 +648,12 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
                         Stage {idx + 1} · {cat.label}
                       </h3>
                       {scoreRange && (
-                        <span className="hidden md:inline-flex items-center text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-muted/60 border border-border text-muted-foreground shrink-0">
-                          {scoreRange} pts
+                        <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-muted/60 border border-border text-muted-foreground shrink-0">
+                          <span>{scoreRange} pts</span>
+                          <InfoTip
+                            label="Stage Score Range"
+                            description="Min-to-max outcome recipe points (+pts) configured across dispositions in this stage."
+                          />
                         </span>
                       )}
                       {/* Collapsed Preview Pills OR Expanded Subtitle */}
@@ -712,9 +726,17 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
 
       {/* LEAD SCORING & RANKING ENGINE (POWER-USER DRAWER) */}
       <div className="border border-border rounded-lg bg-card overflow-hidden shadow-none">
-        <button
-          type="button"
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => setIsScoringExpanded((prev) => !prev)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              setIsScoringExpanded((prev) => !prev);
+            }
+          }}
+          aria-expanded={isScoringExpanded}
           className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
         >
           <div className="flex items-center gap-2.5">
@@ -722,8 +744,13 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
               <Sliders className="w-3.5 h-3.5" />
             </div>
             <div>
-              <div className="text-xs font-bold text-foreground">
-                Lead Priority & Scoring Engine (Under the Hood)
+              <div className="text-xs font-bold text-foreground inline-flex items-center gap-1.5">
+                <span>Lead Priority & Scoring Engine (Under the Hood)</span>
+                <InfoTip
+                  label="Lead Priority Scoring Engine"
+                  formula="Score (0–100) = Primary/Academic Weight + Call Outcome Weight − Attempt Penalty"
+                  description="Combines profile baseline completeness (Primary/Academic Weight) with disposition outcome points (Call Outcome Weight), minus Attempt Penalty per unanswered dial. Leads at or above the High-Intent Threshold are flagged as high priority."
+                />
               </div>
               <p className="text-[11px] text-muted-foreground">
                 How contact intent temperatures and profile baseline weights automatically rank your leads (0 - 100 points).
@@ -735,7 +762,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
             <span>{isScoringExpanded ? "Hide Engine Settings" : "Configure Engine"}</span>
             {isScoringExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </div>
-        </button>
+        </div>
 
         {isScoringExpanded && (
           <div className="p-4 pt-3 border-t border-border/70 bg-muted/10">

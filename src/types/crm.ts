@@ -788,10 +788,67 @@ export interface DispositionCategory {
   icon: string;
   display_order: number;
   is_funnel_stage: number; // 1 | 0
+  is_won?: number; // 1 | 0
   target_status?: string | null;
   department?: string;
   recipe_count?: number;
   lead_count?: number;
+}
+
+export interface WorkspaceConfig {
+  workspace_name: string;
+  domain_preset: string; // 'general' | 'b2b_sales' | 'real_estate' | 'healthcare' | 'admissions'
+  entity_singular: string;
+  entity_plural: string;
+  agent_singular: string;
+  agent_plural: string;
+  won_label: string;
+  timezone: string;
+  currency: string;
+}
+
+export type AnalyticsDrilldownType =
+  | "all_calls"
+  | "connected_calls"
+  | "short_drop_calls"
+  | "missed_inbound"
+  | "unmatched_calls"
+  | "duration_leads"
+  | "won_leads"
+  | "unlogged_leads"
+  | "leads_dialled"
+  | "disp_without_log"
+  | "log_without_disp"
+  | "mismatch_dials"
+  | "disposition_dialled"
+  | "funnel_moves"
+  | "stage_won_moves";
+
+export interface FunnelMovementCallerRow {
+  callerId: string;
+  callerName: string;
+  avatarColor: string;
+  totalMovedLeads: number;
+  progressedCount: number;
+  wonMovesCount: number;
+  lostMovesCount: number;
+  dispositionUpdatesCount: number;
+}
+
+export interface FunnelTransitionRow {
+  fromStage: string;
+  toStage: string;
+  count: number;
+  callers: { name: string; count: number }[];
+}
+
+export interface AnalyticsInsightItem {
+  id: string;
+  severity: "info" | "warning" | "success";
+  title: string;
+  detail: string;
+  drilldownType: AnalyticsDrilldownType;
+  callerId?: string;
 }
 
 export interface AnalyticsReportParams {
@@ -837,6 +894,8 @@ export interface AnalyticsReportData {
     avgScore: number;
   };
   funnel: FunnelStage[];
+  funnelCategories?: DispositionCategory[];
+  unloggedLeads?: number;
   statusBreakdown: { name: string; value: number; color: string }[];
   streamBreakdown: { name: string; fullName: string; count: number; color: string }[];
   campaignBreakdown: {
@@ -848,11 +907,18 @@ export interface AnalyticsReportData {
     conversionRate: number;
   }[];
   dispositionBreakdown: {
+    id?: string;
     name: string;
     fullName: string;
     count: number;
     color: string;
     category: string;
+    callers?: { name: string; count: number }[];
+    leadsDialled?: number;
+    totalDials?: number;
+    connectedCalls?: number;
+    totalDurationSec?: number;
+    wonCount?: number;
   }[];
   counselorBreakdown: {
     counselor_id: string;
@@ -877,9 +943,21 @@ export interface AnalyticsReportData {
     uniqueConnected?: number;
     totalDurationSec?: number;
     avgConnectedDurationSec?: number;
+    avgRingSec?: number;
+    unmatchedCallsCount?: number;
     verifiedCount?: number;
     mismatchCount?: number;
+    dispWithoutLogCount?: number;
+    logWithoutDispCount?: number;
+    leadsDialled?: number;
   }[];
+  funnelMovement?: {
+    totalMovedLeads: number;
+    totalTransitions: number;
+    byCaller: FunnelMovementCallerRow[];
+    topTransitions: FunnelTransitionRow[];
+  };
+  insights?: AnalyticsInsightItem[];
   callSync?: CallSyncSummaryMetrics;
   numbersCalled?: {
     rows: NumberCalledRow[];

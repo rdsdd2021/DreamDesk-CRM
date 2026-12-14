@@ -452,10 +452,30 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
   "/api/leads/{id}/activities": {
     get: {
       tag: "Lead Actions & Timeline",
-      summary: "Get chronological lead timeline activities",
+      summary: "Get unified chronological lead timeline",
+      description:
+        "Merges lead_activities, linked callsync_logs, and whatsapp_messages into a single chronological feed while excluding legacy 'Outbound Call Initiated' dial-intent noise.",
       parameters: [p("id", "integer")],
       responseExample: [
-        { id: 12, lead_id: 4, activity_type: "call", title: "Outgoing (Talk 24s)", performed_by_name: "Super Admin" },
+        {
+          id: 12,
+          lead_id: 4,
+          activity_type: "call",
+          title: "outgoing Call",
+          new_value: "24s",
+          performed_by_name: "Super Admin",
+          created_at: "2026-12-15 01:30:00",
+        },
+        {
+          id: -2000001,
+          lead_id: 4,
+          activity_type: "whatsapp",
+          title: "WhatsApp Sent",
+          description: "Hi, sharing the brochure.",
+          new_value: "sent",
+          performed_by_name: "Super Admin",
+          created_at: "2026-12-15 01:25:00",
+        },
       ],
     },
     post: {
@@ -477,8 +497,35 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     get: {
       tag: "Lead Actions & Timeline",
       summary: "List recent Linkmy CallSync calls for this lead",
+      description:
+        "Returns up to 10 recent CallSync logs for the lead with resolved recording_url, duration_tier, and call metadata.",
       parameters: [p("id", "integer")],
-      responseExample: { calls: [] },
+      responseExample: {
+        calls: [
+          {
+            id: 42,
+            call_type: "outgoing",
+            duration_sec: 64,
+            duration_tier: "connected",
+            ring_sec: 8,
+            contact_number: "+919876543210",
+            matched_label: "Primary",
+            caller_name: "Super Admin",
+            user_id: "usr_admin",
+            call_timestamp: "2026-12-15 01:30:00",
+            call_time_ist: "2026-12-15 07:00:00",
+            recording_url: "https://callsync.example.com/play.php?id=42",
+            sim_label: "SIM 1",
+            contact_name: "Aarav Sharma",
+            attempts_after_missed: 1,
+            never_attended: false,
+            callback_after_sec: 120,
+            note: "Discussed fee structure",
+            attempt_summary: "Answered on 1st attempt",
+            is_already_logged: true,
+          },
+        ],
+      },
     },
   },
   "/api/leads/{id}/disposition": {
@@ -534,9 +581,16 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
   "/api/leads/{id}/call-intent": {
     post: {
       tag: "Lead Actions & Timeline",
-      summary: "Record click-to-call intent",
+      summary: "Resolve click-to-call dial URI without logging activity noise",
+      description:
+        "Validates counselor access and formats the tel: dialUri using the configured default country code without writing an 'Outbound Call Initiated' activity entry.",
       parameters: [p("id", "integer")],
       requestBody: jsonBody({ contactId: { type: "string" } }),
+      responseExample: {
+        success: true,
+        dialUri: "tel:+919876543210",
+        maskedPhone: "******3210",
+      },
     },
   },
   "/api/leads/{id}/contacts": {
@@ -696,7 +750,19 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     },
   },
   "/api/callsync/unmatched": {
-    get: { tag: "CallSync", summary: "List unmatched CallSync phone numbers" },
+    get: {
+      tag: "CallSync",
+      summary: "List unmatched CallSync phone numbers",
+      description:
+        "Lists unmatched CallSync calls. Pass scope=mine_24h to restrict to the last 24 hours for the current user (or target userId for Admin / Team Lead / canViewAllLeads).",
+      parameters: [
+        q("scope", "string", false, { enum: ["mine_24h"] }),
+        q("userId", "string", false, {
+          description: "Optional user ID to inspect when scope=mine_24h (Admin / Team Lead only)",
+        }),
+      ],
+      responseExample: { calls: [] },
+    },
     post: {
       tag: "CallSync",
       summary: "Link unmatched call to existing lead or create new lead",
@@ -1305,6 +1371,8 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     get: {
       tag: "Analytics, Users & System",
       summary: "Get comprehensive analytics report, Numbers Called drill-down, or CSV export",
+      description:
+        "Returns summary KPIs, live-filtered funnel & funnelCategories, unloggedLeads, funnelMovement (byCaller & topTransitions), actionable insights, enhanced dispositionBreakdown & counselorBreakdown (audit, unique numbers, ring, and unmatched metrics), CallSync trends, and Numbers Called pagination or CSV export.",
       parameters: [
         q("date_preset"),
         q("date_from"),
@@ -1319,10 +1387,118 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
         q("numbers_page", "integer"),
         q("numbers_page_size", "integer"),
         q("numbers_sort"),
-        q("numbers_direction", "string", false, { enum: ["asc", "desc"] }),
+        q("numbers_direction", "string", false, { enum: ["all", "outbound", "inbound", "missed"] }),
         q("numbers_connected", "string", false, { enum: ["all", "connected", "unconnected"] }),
         q("export", "string", false, { enum: ["numbers_csv"] }),
       ],
+      responseExample: {
+        summary: { totalLeads: 120, callsLogged: 85, connectedCalls: 48, conversionRate: "12.5%" },
+        funnelCategories: [],
+        unloggedLeads: 14,
+        dispositionBreakdown: [
+          {
+            id: "disp_1",
+            name: "Interested",
+            fullName: "Interested",
+            count: 22,
+            color: "#10b981",
+            category: "positive",
+            callers: [{ name: "Super Admin", count: 12 }],
+            leadsDialled: 20,
+            totalDials: 28,
+            connectedCalls: 19,
+            totalDurationSec: 1840,
+            wonCount: 5,
+          },
+        ],
+        counselorBreakdown: [
+          {
+            counselor_id: "usr_admin",
+            name: "Super Admin",
+            totalCalls: 42,
+            totalDialled: 35,
+            totalInbound: 5,
+            totalMissed: 2,
+            connectedCalls: 26,
+            shortDropCalls: 4,
+            unansweredCalls: 12,
+            uniqueNumbers: 29,
+            uniqueConnected: 21,
+            totalDurationSec: 2400,
+            avgConnectedDurationSec: 92,
+            avgRingSec: 7,
+            unmatchedCallsCount: 1,
+            verifiedCount: 18,
+            mismatchCount: 1,
+            dispWithoutLogCount: 2,
+            logWithoutDispCount: 3,
+            leadsDialled: 29,
+          },
+        ],
+        funnelMovement: {
+          totalMovedLeads: 18,
+          totalTransitions: 24,
+          byCaller: [],
+          topTransitions: [],
+        },
+        insights: [
+          {
+            id: "ins_1",
+            severity: "warning",
+            title: "Unlogged Leads",
+            detail: "14 leads have no logged calls in this period.",
+            drilldownType: "unlogged_leads",
+          },
+        ],
+      },
+    },
+  },
+  "/api/analytics/drilldown": {
+    get: {
+      tag: "Analytics, Users & System",
+      summary: "Get paginated drill-down rows for an analytics KPI, audit metric, or funnel movement",
+      parameters: [
+        q("type", "string", true, {
+          enum: [
+            "all_calls",
+            "connected_calls",
+            "short_drop_calls",
+            "missed_inbound",
+            "unmatched_calls",
+            "duration_leads",
+            "won_leads",
+            "unlogged_leads",
+            "leads_dialled",
+            "disp_without_log",
+            "log_without_disp",
+            "mismatch_dials",
+            "disposition_dialled",
+            "funnel_moves",
+            "stage_won_moves",
+          ],
+        }),
+        q("caller_id"),
+        q("disposition_id"),
+        q("search"),
+        q("page", "integer", false, { default: 1 }),
+        q("page_size", "integer", false, { default: 25 }),
+        q("date_preset"),
+        q("date_from"),
+        q("date_to"),
+        q("assigned_to"),
+        q("campaign_id"),
+        q("status"),
+        q("stream"),
+        q("min_score", "integer"),
+      ],
+      responseExample: {
+        type: "connected_calls",
+        title: "Connected Calls",
+        total: 48,
+        page: 1,
+        pageSize: 25,
+        rows: [],
+      },
     },
   },
   "/api/assignments/report": {
@@ -1405,6 +1581,70 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       tag: "Analytics, Users & System",
       summary: "Unregister push token",
       requestBody: jsonBody({ token: { type: "string" } }),
+    },
+  },
+  "/api/workspace/config": {
+    get: {
+      tag: "Analytics, Users & System",
+      summary: "Get workspace domain terminology config and industry starter templates",
+      responseExample: {
+        config: {
+          workspace_name: "DreamDesk CRM",
+          domain_preset: "general",
+          entity_singular: "Lead",
+          entity_plural: "Leads",
+          agent_singular: "Agent",
+          agent_plural: "Agents",
+          won_label: "Won",
+          timezone: "Asia/Kolkata",
+          currency: "INR",
+        },
+        templates: [
+          {
+            id: "general",
+            name: "General CRM",
+            description: "Clean, domain-neutral pipeline for any sales or service team.",
+            config: { domain_preset: "general", entity_singular: "Lead", entity_plural: "Leads" },
+          },
+        ],
+      },
+    },
+    patch: {
+      tag: "Analytics, Users & System",
+      summary: "Update workspace terminology config or apply an industry starter template (Admin only)",
+      requestBody: jsonBody({
+        applyTemplateId: {
+          type: "string",
+          enum: ["general", "b2b_sales", "real_estate", "healthcare", "admissions"],
+          description: "If provided, applies the matching industry starter template (config, stages, and starter fields)",
+        },
+        workspace_name: { type: "string" },
+        domain_preset: {
+          type: "string",
+          enum: ["general", "b2b_sales", "real_estate", "healthcare", "admissions"],
+        },
+        entity_singular: { type: "string" },
+        entity_plural: { type: "string" },
+        agent_singular: { type: "string" },
+        agent_plural: { type: "string" },
+        won_label: { type: "string" },
+        timezone: { type: "string" },
+        currency: { type: "string" },
+      }),
+      responseExample: {
+        success: true,
+        config: {
+          workspace_name: "DreamDesk CRM",
+          domain_preset: "b2b_sales",
+          entity_singular: "Deal",
+          entity_plural: "Deals",
+          agent_singular: "Rep",
+          agent_plural: "Reps",
+          won_label: "Closed Won",
+          timezone: "Asia/Kolkata",
+          currency: "INR",
+        },
+      },
     },
   },
   "/api/policies": {

@@ -171,6 +171,9 @@ CREATE TABLE users (
 - **External API Keys (`GET / POST / DELETE /api/api-keys`, `ApiKeysDialog.tsx`)**: Super Admins can issue and revoke `dd_live_*` API keys (inheriting a target CRM user's role/permissions) for `Authorization: Bearer` or `X-API-Key` integrations.
 - **View & Search Access Enforcement**: `CommandCenter.tsx` and `src/app/page.tsx` enforce `canAccessView` and role-filtered search results so callers cannot jump to restricted admin views or unowned leads.
 - **Caller Task Guardrails**: Callers cannot create, deploy SOP playbooks, or archive/delete work tasks in `WorkTasksBoard.tsx` — only Admins and Team Leads control task creation and playbook deployment.
+- **Admin-Only Workspace Config (`PATCH /api/workspace/config`)**: Only `admin` users can update workspace terminology (`WorkspaceConfig`) or apply industry starter packs (`403` otherwise).
+- **Supervisor Unmatched-Call Inspection (`GET /api/callsync/unmatched?scope=mine_24h`)**: Admins, Team Leads, and users with `canViewAllLeads` can pass `?userId=<id>` to inspect another counselor's last 24h unmatched CallSync calls; other roles are locked to `session.user.id`.
+- **Team KPIs & RBAC `<InfoTip />` Tooltips (`TeamWorkspace.tsx`)**: Interactive tooltips explain **Active Counselors**, **Assigned Leads**, **Unassigned Pool**, **Average Workload**, **Role & Reporting**, **Lead Capacity**, **Last Activity**, and **Active Leads Capacity**.
 
 ### `sessions` Table
 ```sql

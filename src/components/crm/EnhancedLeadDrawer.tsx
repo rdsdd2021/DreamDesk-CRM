@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Phone,
+  Play,
   Mail,
   Calendar,
   UserCheck,
@@ -218,6 +220,7 @@ export function EnhancedLeadDrawer({
   const [selectedCallLogId, setSelectedCallLogId] = useState<string>("auto");
   const [refreshingCalls, setRefreshingCalls] = useState(false);
   const [showCallSwitcher, setShowCallSwitcher] = useState(false);
+  const [playingCallId, setPlayingCallId] = useState<number | null>(null);
   const [callSource, setCallSource] = useState<"callsync" | "other_phone">("callsync");
   const [otherPhoneChannel, setOtherPhoneChannel] = useState<
     "personal_sim" | "whatsapp" | "alternate_number" | "in_person"
@@ -259,9 +262,12 @@ export function EnhancedLeadDrawer({
     if (!id) return;
     setRefreshingCalls(true);
     try {
+      const targetUserParam = lead?.assigned_to
+        ? `&userId=${encodeURIComponent(lead.assigned_to)}`
+        : "";
       const [res, unlinkedRes] = await Promise.all([
         fetch(`/api/leads/${id}/calls`),
-        fetch(`/api/callsync/unmatched?scope=mine_24h`),
+        fetch(`/api/callsync/unmatched?scope=mine_24h${targetUserParam}`),
       ]);
       if (res.ok) {
         const data = await res.json();
@@ -594,7 +600,7 @@ export function EnhancedLeadDrawer({
         })
         .catch(() => {});
     }
-  }, [lead?.id, lead?.campaign_id, lead?.disposition_id, lead?.sub_disposition_id, lead?.tags]);
+  }, [lead?.id, lead?.assigned_to, lead?.campaign_id, lead?.disposition_id, lead?.sub_disposition_id, lead?.tags]);
 
   // Campaign Attribution Handler
   const handleCampaignChange = async (newCampId: string) => {
@@ -878,8 +884,25 @@ export function EnhancedLeadDrawer({
   };
 
   const isCallInbound = (c: any) => {
-    const ct = String(c?.call_type || "").toLowerCase();
-    return ct.includes("in") || ct.includes("miss") || ct.includes("reject");
+    const ct = String(c?.call_type || "").trim().toLowerCase();
+    return (
+      ct === "incoming" ||
+      ct === "inbound" ||
+      ct === "in" ||
+      ct.includes("incoming") ||
+      ct.includes("inbound")
+    );
+  };
+
+  const getCallLabel = (c: any) => {
+    const ct = String(c?.call_type || "").trim().toLowerCase();
+    if (ct.includes("reject")) return "Rejected";
+    if (ct.includes("miss")) return "Missed";
+    if (isCallInbound(c)) return "Incoming";
+    const dur = Number(c?.duration_sec || 0);
+    if (dur <= 0) return "Not Picked";
+    if (dur < 5) return "Short Drop";
+    return "Outgoing";
   };
 
   const unloggedRecentCallsWithin20m = recentCalls
@@ -1206,7 +1229,6 @@ export function EnhancedLeadDrawer({
   };
 
   const noteActivities = activities.filter((a) => a.activity_type === "note");
-  const recentPreviewActivities = activities.slice(0, 3);
   const priorityScoreValue =
     lead.raw_attributes?.score !== undefined && lead.raw_attributes?.score !== null && String(lead.raw_attributes.score).trim() !== ""
       ? String(lead.raw_attributes.score)
@@ -1595,10 +1617,16 @@ export function EnhancedLeadDrawer({
                     ) : (
                       <Lock className="w-3 h-3 shrink-0 mt-0.5" />
                     )}
-                    <span>
-                      {isExemptRole
-                        ? `Locked ${leadLockInfo.daysRemaining}d (${leadLockInfo.counselorName}) — override active.`
-                        : `Locked ${leadLockInfo.daysRemaining}d under 7-day policy (${leadLockInfo.counselorName}).`}
+                    <span className="inline-flex items-center gap-1 flex-wrap">
+                      <span>
+                        {isExemptRole
+                          ? `Locked ${leadLockInfo.daysRemaining}d (${leadLockInfo.counselorName}) — override active.`
+                          : `Locked ${leadLockInfo.daysRemaining}d under 7-day policy (${leadLockInfo.counselorName}).`}
+                      </span>
+                      <InfoTip
+                        label="7-Day Ownership Lock"
+                        description="Locks this lead to its assigned counselor for 7 days after activity so other counselors cannot reassign it. Supervisors and admins can override the lock."
+                      />
                     </span>
                   </p>
                 )}
@@ -1934,7 +1962,14 @@ export function EnhancedLeadDrawer({
 
                   <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
                     <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">Priority Score</span>
+                      <span className="inline-flex items-center gap-1 min-w-0">
+                        <span className="truncate">Priority Score</span>
+                        <InfoTip
+                          label="Priority Score"
+                          formula="0–100 = Primary/Academic Weight + Call Outcome Weight − Attempt Penalty"
+                          description="Blends profile completeness & academic fit with recent call outcomes, minus a penalty for repeated unanswered attempts."
+                        />
+                      </span>
                       <Gauge className="w-3 h-3 text-muted-foreground/70 shrink-0" />
                     </div>
                     <div className="text-[13px] font-medium text-foreground tabular-nums truncate">
@@ -2066,6 +2101,11 @@ export function EnhancedLeadDrawer({
                           </span>
                         </>
                       )}
+                      <InfoTip
+                        label="Call Verification"
+                        formula=">=5s Connected · 1–4s Short Drop · 0s Unanswered"
+                        description="Matches your logged outcome against synced phone records within a 5-minute CallSync match window around the call."
+                      />
                     </div>
 
                     <div className="flex items-center gap-1 shrink-0">
@@ -2326,45 +2366,6 @@ export function EnhancedLeadDrawer({
                 </div>
               </div>
 
-              {/* Recent Activity Preview */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-medium text-muted-foreground">Recent Activity</span>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab("activity")}
-                    className="text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer flex items-center gap-1"
-                  >
-                    <span>View all</span>
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                </div>
-                <div className="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden">
-                  {loadingActivities && recentPreviewActivities.length === 0 ? (
-                    <div className="px-3 py-4 text-xs text-muted-foreground text-center">
-                      Loading recent activity...
-                    </div>
-                  ) : recentPreviewActivities.length === 0 ? (
-                    <div className="px-3 py-4 text-xs text-muted-foreground text-center">
-                      No activity logged yet.
-                    </div>
-                  ) : (
-                    recentPreviewActivities.map((act) => (
-                      <div key={act.id} className="px-3 py-2 flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <div className="text-[13px] font-medium text-foreground truncate">{act.title}</div>
-                          {act.description && (
-                            <p className="text-xs text-muted-foreground line-clamp-1 mt-0.5">{act.description}</p>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground tabular-nums shrink-0 pt-0.5">
-                          {formatTimeAgo(act.created_at)}
-                        </span>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
             </div>
             )}
 
@@ -2451,6 +2452,9 @@ export function EnhancedLeadDrawer({
                   recentCalls.map((c) => {
                     const tier = getCallDurationTier(c);
                     const isInbound = isCallInbound(c);
+                    const callLabel = getCallLabel(c);
+                    const isMissedOrRejected = callLabel === "Missed" || callLabel === "Rejected";
+                    const isPlaying = playingCallId === Number(c.id);
                     const isLinked =
                       callSource === "callsync" &&
                       (selectedCallLogId === String(c.id) ||
@@ -2459,61 +2463,132 @@ export function EnhancedLeadDrawer({
                       <div
                         key={c.id}
                         className={cn(
-                          "px-3 py-2.5 flex items-center justify-between gap-3 text-xs transition-colors",
+                          "px-3 py-2.5 space-y-2 text-xs transition-colors",
                           isLinked ? "bg-muted/40" : "hover:bg-muted/20"
                         )}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {isInbound ? (
-                            <PhoneIncoming className="w-4 h-4 text-muted-foreground shrink-0" />
-                          ) : (
-                            <PhoneOutgoing className="w-4 h-4 text-muted-foreground shrink-0" />
-                          )}
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[13px] font-medium text-foreground">
-                                {isInbound ? "Incoming" : "Outgoing"}
-                              </span>
-                              <StatusDotBadge
-                                tone={tier === "connected" ? "positive" : "warning"}
-                                className="h-5 px-1.5 text-[10px] tabular-nums"
-                              >
-                                {tier === "unanswered"
-                                  ? "No Answer · 0s"
-                                  : tier === "short_drop"
-                                  ? `Short Drop · ${c.duration_sec}s`
-                                  : formatCallDuration(Number(c.duration_sec || 0))}
-                              </StatusDotBadge>
-                              {c.is_already_logged && (
-                                <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-border text-muted-foreground">
-                                  Logged
-                                </Badge>
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {isMissedOrRejected ? (
+                              <PhoneMissed className="w-4 h-4 text-rose-500 shrink-0" />
+                            ) : isInbound ? (
+                              <PhoneIncoming className="w-4 h-4 text-sky-500 shrink-0" />
+                            ) : (
+                              <PhoneOutgoing className={cn("w-4 h-4 shrink-0", tier === "connected" ? "text-emerald-500" : "text-blue-500")} />
+                            )}
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="text-[13px] font-medium text-foreground">
+                                  {callLabel}
+                                </span>
+                                <StatusDotBadge
+                                  tone={tier === "connected" ? "positive" : "warning"}
+                                  className="h-5 px-1.5 text-[10px] tabular-nums"
+                                >
+                                  {tier === "unanswered"
+                                    ? "No Answer · 0s"
+                                    : tier === "short_drop"
+                                    ? `Short Drop · ${c.duration_sec}s`
+                                    : formatCallDuration(Number(c.duration_sec || 0))}
+                                </StatusDotBadge>
+                                {c.is_already_logged && (
+                                  <Badge variant="outline" className="h-4 px-1.5 text-[10px] border-border text-muted-foreground">
+                                    Logged
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums truncate">
+                                {c.caller_name || "Unknown"} · {formatTimeAgo(c.call_timestamp)}
+                                {c.call_timestamp && ` · ${new Date(c.call_timestamp).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`}
+                              </div>
+                              {(c.sim_label ||
+                                (c.ring_sec != null && Number(c.ring_sec) > 0) ||
+                                c.never_attended === 1 ||
+                                (c.callback_after_sec != null && Number(c.callback_after_sec) > 0) ||
+                                c.contact_name) && (
+                                <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                  {c.sim_label && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4 px-1.5 text-[10px] font-normal border-border/70 text-muted-foreground bg-muted/30"
+                                    >
+                                      {c.sim_label}
+                                    </Badge>
+                                  )}
+                                  {c.ring_sec != null && Number(c.ring_sec) > 0 && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4 px-1.5 text-[10px] font-normal border-border/70 text-muted-foreground bg-muted/30 tabular-nums"
+                                    >
+                                      Ring {c.ring_sec}s
+                                    </Badge>
+                                  )}
+                                  {c.never_attended === 1 && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4 px-1.5 text-[10px] font-normal border-amber-500/30 text-amber-600 dark:text-amber-400 bg-amber-500/10"
+                                    >
+                                      Never Attended
+                                    </Badge>
+                                  )}
+                                  {c.callback_after_sec != null && Number(c.callback_after_sec) > 0 && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4 px-1.5 text-[10px] font-normal border-border/70 text-muted-foreground bg-muted/30 tabular-nums"
+                                    >
+                                      Callback {c.callback_after_sec}s
+                                    </Badge>
+                                  )}
+                                  {c.contact_name && (
+                                    <Badge
+                                      variant="outline"
+                                      className="h-4 px-1.5 text-[10px] font-normal border-border/70 text-muted-foreground bg-muted/30"
+                                    >
+                                      {c.contact_name}
+                                    </Badge>
+                                  )}
+                                </div>
                               )}
                             </div>
-                            <div className="text-[11px] text-muted-foreground tabular-nums truncate">
-                              {c.caller_name || "Unknown"} · {formatTimeAgo(c.call_timestamp)}
-                              {c.call_timestamp && ` · ${new Date(c.call_timestamp).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}`}
-                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {c.recording_url && (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setPlayingCallId(isPlaying ? null : Number(c.id))}
+                                className="h-7 px-2 text-[11px] font-medium rounded-md border-border gap-1 shadow-none cursor-pointer"
+                              >
+                                <Play className="w-3 h-3" />
+                                <span>{isPlaying ? "Hide" : "Play"}</span>
+                              </Button>
+                            )}
+                            <Button
+                              type="button"
+                              variant={isLinked ? "default" : "outline"}
+                              size="sm"
+                              onClick={() => {
+                                setCallSource("callsync");
+                                setSelectedCallLogId(isLinked ? "auto" : String(c.id));
+                              }}
+                              className={cn(
+                                "h-7 px-2.5 text-[11px] font-medium rounded-md shrink-0 shadow-none cursor-pointer",
+                                isLinked
+                                  ? "bg-foreground text-background hover:bg-foreground/90"
+                                  : "border-border text-foreground hover:bg-muted"
+                              )}
+                            >
+                              {isLinked ? "Linked" : "Link"}
+                            </Button>
                           </div>
                         </div>
-
-                        <Button
-                          type="button"
-                          variant={isLinked ? "default" : "outline"}
-                          size="sm"
-                          onClick={() => {
-                            setCallSource("callsync");
-                            setSelectedCallLogId(isLinked ? "auto" : String(c.id));
-                          }}
-                          className={cn(
-                            "h-7 px-2.5 text-[11px] font-medium rounded-md shrink-0 shadow-none cursor-pointer",
-                            isLinked
-                              ? "bg-foreground text-background hover:bg-foreground/90"
-                              : "border-border text-foreground hover:bg-muted"
-                          )}
-                        >
-                          {isLinked ? "Linked" : "Link"}
-                        </Button>
+                        {c.recording_url && isPlaying && (
+                          <div className="pl-6">
+                            <audio controls autoPlay preload="none" src={c.recording_url} className="w-full h-8" />
+                          </div>
+                        )}
                       </div>
                     );
                   })

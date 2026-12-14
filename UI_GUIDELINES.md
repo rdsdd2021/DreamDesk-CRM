@@ -31,6 +31,12 @@ Reference screenshots saved locally at `C:\Users\Ramanuj Dey Sarkar\Desktop\atti
 ### Status & Category Tints (Low-Saturation Only)
 - **Inline Status Indicator (Preferred for Tables)**: Plain text + `6px` dot (`h-1.5 w-1.5 rounded-full`) — e.g. `emerald-500` (Very strong / Won), `sky-500` (Good), `rose-400` (Very weak), `slate-300` (No communication).
 - **Soft Category Chips (Kanban / Multi-Select Only)**: Ultra-soft pastel fills (`100` bg, `700`/`800` text, `0`–`1px` border): `rose-50`, `amber-50`, `emerald-50`, `sky-50`, `violet-50`, `slate-100`. Never saturate operational tables with loud solid pills.
+- **Subtle Call-Type Pill Tokens (`LeadTimeline.tsx`)**: Use translucent `/10` tint + `/20` border with semantic text (`dark:*-400` in dark mode):
+  - **Outgoing (Connected ≥5s)**: `bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20`
+  - **Incoming**: `bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20`
+  - **Short Drop (1–4s)**: `bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20`
+  - **Not Picked (0s)**: `bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20`
+  - **Missed / Rejected**: `bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20`
 
 ## 3. Typography Scale & Hierarchy
 - **Font Family**: Clean geometric sans (`Inter` / `Geist` / `Source Sans 3`) + `tabular-nums` on all counts, dates, currency, and durations.
@@ -43,6 +49,8 @@ Reference screenshots saved locally at `C:\Users\Ramanuj Dey Sarkar\Desktop\atti
 
 ## 4. Spacing, Density & Border Rules
 - **Table Row Height**: `36px`–`38px` (`py-1.5 px-3`), **full 1px grid** (`border-b border-r border-slate-200` on cells, `border-r-0` on last col).
+- **Table Selection Checkbox Column (`LeadsTable.tsx`)**: Use `w-12 min-w-[44px] !px-3 text-center` with an inner `flex items-center justify-center` wrapper across header, skeleton, and body cells so checkboxes stay centered and never clip.
+- **Calculation Tooltips (`<InfoTip />`, `src/components/ui/InfoTip.tsx`)**: Compact `12px` (`w-3 h-3`) `Info` icon trigger (`text-muted-foreground/70 hover:text-foreground cursor-help`, `onClick={(e) => e.stopPropagation()}`) opening a `max-w-[260px]` tooltip with optional bold `label`, monospace `formula` chip, and `description`. Use on analytics KPIs, audit headers, and derived metrics.
 - **Sticky Summary Footer**: `34px` height, `border-t border-slate-200`, `text-xs text-slate-500 tabular-nums` (`697 count` + `+ Add calculation`).
 - **Sidebar Nav Item**: `28px`–`30px` height (`py-1 px-2 rounded-md text-[13px]`), `16px` gap between groups (`Records`, `Lists`, `Chats`).
 - **Buttons & Inputs**: `28px`–`32px` height (`h-7` / `h-8`), `rounded-md`, `px-2.5 text-xs font-medium border border-slate-200`.

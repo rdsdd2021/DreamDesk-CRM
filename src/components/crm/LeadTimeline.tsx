@@ -5,6 +5,7 @@ import { Lead, LeadActivity, User } from "@/types/crm";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge, StatusDotTone } from "@/components/ui/StatusDotBadge";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { Input } from "@/components/ui/input";
 import {
   PhoneCall,
@@ -118,6 +119,73 @@ function formatDur(sec: number): string {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return r > 0 ? `${m}m ${r}s` : `${m}m`;
+}
+
+function getCallTypeVisual(callTypeRaw: string, durationSec: number) {
+  const ct = String(callTypeRaw || "outgoing").trim().toLowerCase();
+  if (ct.includes("reject")) {
+    return {
+      Icon: PhoneMissed,
+      label: "Rejected",
+      pillClass: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20",
+      iconClass: "text-rose-600 dark:text-rose-400",
+    };
+  }
+  if (ct.includes("miss")) {
+    return {
+      Icon: PhoneMissed,
+      label: "Missed",
+      pillClass: "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20",
+      iconClass: "text-rose-600 dark:text-rose-400",
+    };
+  }
+  if (ct === "incoming" || ct === "inbound" || ct === "in" || ct.includes("incoming") || ct.includes("inbound")) {
+    return {
+      Icon: PhoneIncoming,
+      label: "Incoming",
+      pillClass: "bg-sky-500/10 text-sky-700 dark:text-sky-400 border-sky-500/20",
+      iconClass: "text-sky-600 dark:text-sky-400",
+    };
+  }
+  if (durationSec >= 5) {
+    return {
+      Icon: PhoneOutgoing,
+      label: "Outgoing",
+      pillClass: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20",
+      iconClass: "text-emerald-600 dark:text-emerald-400",
+    };
+  }
+  if (durationSec >= 1 && durationSec < 5) {
+    return {
+      Icon: PhoneOutgoing,
+      label: "Short Drop",
+      pillClass: "bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20",
+      iconClass: "text-amber-600 dark:text-amber-400",
+    };
+  }
+  return {
+    Icon: PhoneOutgoing,
+    label: "Not Picked",
+    pillClass: "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20",
+    iconClass: "text-blue-600 dark:text-blue-400",
+  };
+}
+
+function getActivityValueLabel(act: LeadActivity): string | null {
+  if (act.new_value) {
+    return act.old_value ? `${act.old_value} → ${act.new_value}` : act.new_value;
+  }
+  const t = String(act.activity_type || "").toLowerCase();
+  if (t === "note") return "Note";
+  if (t === "whatsapp") return "WhatsApp";
+  if (t === "callback_scheduled") return "Scheduled";
+  if (t === "assigned") return "Assigned";
+  if (t === "created") return "New";
+  if (t === "stage_change") return "Stage";
+  if (t === "call_attempt") return "Attempt";
+  if (t === "disposition") return "Outcome";
+  if (t === "field_update") return "Updated";
+  return t ? t.replace(/_/g, " ") : null;
 }
 
 function isSystemNoise(act: LeadActivity): boolean {
@@ -399,13 +467,33 @@ function getVerificationState(status: any, meta?: Record<string, any> | null): {
   return null;
 }
 
+const VERIFICATION_DESCRIPTIONS: Record<string, string> = {
+  verified: "Verified: Matched a CallSync phone record whose duration agrees with the logged outcome.",
+  pending: "Verifying (5m): Waiting up to 5 minutes for CallSync to sync the phone call record.",
+  unverified: "Unverified — No Call Log: No matching CallSync record was found within the 5-minute window.",
+  mismatch_unanswered: "Mismatch: Call Not Answered (0s) in CallSync, but a connected outcome was logged.",
+  mismatch_short_call: "Mismatch: Short Drop (1–4s) in CallSync, but a connected outcome was logged.",
+  mismatch_connected_rnr: "Mismatch: Call Connected (>=5s) in CallSync, but an unreachable/RNR outcome was logged.",
+  other_phone: "Other Phone: Logged using an alternate/unlinked phone number outside the primary CallSync match.",
+  auto_rnr: "Auto-Synced RNR: Automatically logged from an unanswered CallSync call attempt.",
+};
+
 function VerificationPill({ status, meta }: { status: any; meta?: Record<string, any> | null }) {
   const state = getVerificationState(status, meta);
   if (!state) return null;
   return (
-    <StatusDotBadge tone={state.tone} className="text-[10px] h-4 px-1.5 py-0">
-      <span>{state.label}</span>
-    </StatusDotBadge>
+    <span className="inline-flex items-center gap-1">
+      <StatusDotBadge tone={state.tone} className="text-[10px] h-4 px-1.5 py-0">
+        <span>{state.label}</span>
+      </StatusDotBadge>
+      <InfoTip
+        label={state.label}
+        description={
+          VERIFICATION_DESCRIPTIONS[state.key] ||
+          "CallSync verification status: Verified, Verifying (5m), Unverified — No Call Log, Mismatch, or Other Phone."
+        }
+      />
+    </span>
   );
 }
 
@@ -608,18 +696,15 @@ export function LeadTimeline({
                     const ring = cMeta.ring_sec;
                     const isExpanded = expandedKeys.has(entry.key);
 
-                    const CallIcon = callType.includes("in")
-                      ? PhoneIncoming
-                      : callType.includes("miss") || callType.includes("reject")
-                      ? PhoneMissed
-                      : PhoneOutgoing;
+                    const callVisual = getCallTypeVisual(callType, dur);
+                    const CallIcon = callVisual.Icon;
 
                     const verState = dMeta ? getVerificationState(dMeta.call_verified, dMeta) : null;
                     const isCrossCaller = Boolean(cMeta.cross_caller || dMeta?.cross_caller);
                     const railDotClass = verState
                       ? verState.dotClass
                       : dur >= 5
-                      ? "bg-foreground/60"
+                      ? "bg-emerald-500/70"
                       : "bg-muted-foreground/40";
 
                     return (
@@ -633,22 +718,26 @@ export function LeadTimeline({
                             {!verState && (
                               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${railDotClass}`} />
                             )}
-                            <CallIcon
-                              className={`w-3.5 h-3.5 shrink-0 ${
-                                dur > 0 ? "text-foreground" : "text-muted-foreground"
-                              }`}
-                            />
-                            <span className="text-[13px] font-medium text-foreground capitalize">
-                              {callType}
+                            <span
+                              className={`inline-flex items-center gap-1 px-1.5 h-5 rounded-md border text-[11px] font-medium shrink-0 ${callVisual.pillClass}`}
+                            >
+                              <CallIcon className={`w-3 h-3 shrink-0 ${callVisual.iconClass}`} />
+                              <span>{callVisual.label}</span>
                             </span>
                             <Badge variant="outline" className="text-[11px] h-5 px-1.5 py-0 rounded-md border-border tabular-nums font-normal text-muted-foreground">
                               {dur > 0 ? `Talk ${formatDur(dur)}` : "No Answer"}
                               {ring ? ` · Ring ${ring}s` : ""}
                             </Badge>
                             {cMeta.matched_label && (
-                              <Badge variant="secondary" className="text-[11px] h-5 px-1.5 py-0 rounded-md font-medium">
-                                {cMeta.matched_label}
-                              </Badge>
+                              <span className="inline-flex items-center gap-1">
+                                <Badge variant="secondary" className="text-[11px] h-5 px-1.5 py-0 rounded-md font-medium">
+                                  {cMeta.matched_label} #
+                                </Badge>
+                                <InfoTip
+                                  label="Matched Phone Number"
+                                  description="Indicates which phone number on this lead (Primary, WhatsApp, or Alternate) matched the synced CallSync call."
+                                />
+                              </span>
                             )}
                             {dispAct?.new_value && (
                               <Badge variant="outline" className="text-[11px] h-5 px-2 py-0 rounded-md bg-muted/60 text-foreground border-border font-medium">
@@ -668,6 +757,14 @@ export function LeadTimeline({
                               </Badge>
                             )}
                             {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
+                            {cMeta.never_attended === 1 && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-5 px-1.5 py-0 rounded-md border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-400 font-medium"
+                              >
+                                Never Attended
+                              </Badge>
+                            )}
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
@@ -694,6 +791,33 @@ export function LeadTimeline({
                           </span>
                           {cMeta.contact_number && (
                             <span className="tabular-nums text-[11px]">· {cMeta.contact_number}</span>
+                          )}
+                          {cMeta.contact_name && (
+                            <span className="text-[11px] text-muted-foreground">({cMeta.contact_name})</span>
+                          )}
+                          {cMeta.sim_label && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] h-4 px-1.5 py-0 rounded-md border-border bg-muted/30 text-muted-foreground font-normal"
+                            >
+                              {cMeta.sim_label}
+                            </Badge>
+                          )}
+                          {Number(cMeta.callback_after_sec) > 0 && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] h-4 px-1.5 py-0 rounded-md border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 font-normal tabular-nums"
+                            >
+                              Callback in {formatDur(Number(cMeta.callback_after_sec))}
+                            </Badge>
+                          )}
+                          {Number(cMeta.attempts_after_missed) > 0 && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] h-4 px-1.5 py-0 rounded-md border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400 font-normal tabular-nums"
+                            >
+                              {cMeta.attempts_after_missed}x retry
+                            </Badge>
                           )}
                           {dispAct?.performed_by_name &&
                             dispAct.performed_by_name !== callAct.performed_by_name && (
@@ -893,6 +1017,7 @@ export function LeadTimeline({
                       ? "bg-foreground/60"
                       : "bg-muted-foreground/40";
 
+                  const actValueLabel = getActivityValueLabel(act);
                   return (
                     <div
                       key={entry.key}
@@ -906,17 +1031,16 @@ export function LeadTimeline({
                           {!singleVerState && (
                             <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
                           )}
-                          {act.activity_type === "whatsapp" && <MessageSquare className="w-3 h-3 text-muted-foreground shrink-0" />}
-                          {act.activity_type === "note" && <FileText className="w-3 h-3 text-muted-foreground shrink-0" />}
-                          {act.activity_type === "callback_scheduled" && <CalendarClock className="w-3 h-3 text-muted-foreground shrink-0" />}
-                          {act.activity_type === "assigned" && <UserCheck className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {act.activity_type === "whatsapp" && <MessageSquare className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+                          {act.activity_type === "note" && <FileText className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0" />}
+                          {act.activity_type === "callback_scheduled" && <CalendarClock className="w-3 h-3 text-blue-600 dark:text-blue-400 shrink-0" />}
+                          {act.activity_type === "assigned" && <UserCheck className="w-3 h-3 text-violet-600 dark:text-violet-400 shrink-0" />}
                           {String(act.activity_type) === "tag" && <Tag className="w-3 h-3 text-muted-foreground shrink-0" />}
-                          {act.activity_type === "disposition" && <Sparkles className="w-3 h-3 text-muted-foreground shrink-0" />}
+                          {act.activity_type === "disposition" && <Sparkles className="w-3 h-3 text-primary shrink-0" />}
                           <span className="text-[13px] font-medium text-foreground truncate">{act.title}</span>
-                          {act.new_value && (
-                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 rounded-md border-border font-normal tabular-nums">
-                              {act.old_value ? `${act.old_value} → ` : ""}
-                              {act.new_value}
+                          {actValueLabel && (
+                            <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 rounded-md border-border font-normal tabular-nums capitalize">
+                              {actValueLabel}
                             </Badge>
                           )}
                           {(act.activity_type === "disposition" || String(act.activity_type) === "call_attempt") && meta && (

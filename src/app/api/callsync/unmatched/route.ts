@@ -12,7 +12,13 @@ export async function GET(request: NextRequest) {
 
   const scope = request.nextUrl.searchParams.get("scope");
   if (scope === "mine_24h") {
-    const calls = CallSyncService.listUserRecentUnmatchedCalls(session.user.id, 24);
+    const requestedUserId = request.nextUrl.searchParams.get("userId")?.trim();
+    const canInspectOthers =
+      session.user.role === "admin" ||
+      session.user.role === "team_lead" ||
+      session.permissions.canViewAllLeads;
+    const targetUserId = requestedUserId && canInspectOthers ? requestedUserId : session.user.id;
+    const calls = CallSyncService.listUserRecentUnmatchedCalls(targetUserId, 24);
     return NextResponse.json({ calls });
   }
 

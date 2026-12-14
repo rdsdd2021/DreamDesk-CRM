@@ -47,7 +47,7 @@ flowchart TD
 
 Instead of hardcoded trays, both the **Admissions Playbook Studio** (`PlaybookStudioWorkspace.tsx`) and the **Telecaller Call Drawer** (`EnhancedLeadDrawer.tsx`) render categories dynamically from the `disposition_categories` SQLite table (`/api/dispositions/categories`):
 
-- **Customizable Stage & Tray Metadata**: Each category defines `id`, `label`, `subtitle`, `behavior` (`positive` | `neutral` | `unreachable` | `negative`), `color`, `icon`, `display_order`, and `is_funnel_stage` (`1` or `0`).
+- **Customizable Stage & Tray Metadata**: Each category defines `id`, `label`, `subtitle`, `behavior` (`positive` | `neutral` | `unreachable` | `negative`), `color`, `icon`, `display_order`, `is_funnel_stage` (`1` or `0`), and **`is_won`** (`1` or `0`, marking conversion/won stages for analytics parity across domains).
 - **Pre-Seeded Default Categories**:
   - `positive` (**Progressing** — *High intent & applied*, `emerald`, `flame`, `is_funnel_stage = 1`)
   - `neutral` (**Follow-up** — *Needs another call*, `amber`, `clock`, `is_funnel_stage = 1`)
@@ -79,13 +79,15 @@ Admins can customize existing outcomes or add new recipes in seconds through a m
 
 ---
 
-## 4. 1-Click Starter Playbook Packs
+## 4. 1-Click Starter Playbook Packs & `WorkspaceConfig` Industry Packs
 
-The Admissions Playbook includes 3 pre-built institutional templates ready for 1-click deployment:
+The Playbook & Workspace Settings support 5 `WorkspaceConfig` industry starter packs (`general`, `b2b_sales`, `real_estate`, `healthcare`, `admissions`) in `workspaceConfigService.ts` (plus 3 admissions playbook templates in `PlaybookStudioWorkspace.tsx`):
 
-1. 🎓 **Undergrad & College Admissions**: Standard admissions cycle (Campus visits, parent consultations, scholarship queries, mark sheet verification).
-2. ⚙️ **Engineering & STEM Admissions**: Tailored for JEE Mains/Advanced ranks, branch selection (CSE, AI/ML, ECE), and hostel availability.
-3. 💼 **MBA & Post-Graduate Admissions**: Tailored for CAT/MAT/GMAT percentiles, GD/PI interview rounds, and corporate sponsorship.
+1. **General CRM (`general`)**: Domain-neutral pipeline (`Lead` / `Agent` / `Won`).
+2. **B2B Sales & SaaS (`b2b_sales`)**: `Deal` / `Rep` / `Closed Won`, with `Demo & Proposal` (`is_won = 1`).
+3. **Real Estate (`real_estate`)**: `Inquiry` / `Advisor` / `Booked`, with `Site Visit & Booking` (`is_won = 1`).
+4. **Healthcare & Clinics (`healthcare`)**: `Patient` / `Coordinator` / `Booked`, with `Consultation Booked` (`is_won = 1`).
+5. **Education & Admissions (`admissions`)**: `Student` / `Counselor` / `Admitted`, with `Progressing` (`is_won = 1`), alongside Undergrad, Engineering/STEM, and MBA playbook packs.
 
 ---
 
@@ -181,7 +183,10 @@ DreamDesk CRM structures every consultation according to this exact operational 
 
 ## 3. The 2-Zone Outcome Controller
 
-Both the **Speed Dialer Workspace** (`SpeedDialerWorkspace.tsx`) and the **Student Profile Drawer** (`EnhancedLeadDrawer.tsx`) feature the 2-Zone Outcome Controller:
+Both the **Speed Dialer Workspace** (`SpeedDialerWorkspace.tsx`) and the **Student Profile Drawer** (`EnhancedLeadDrawer.tsx`) feature the 2-Zone Outcome Controller, while selecting an outcome from the **Leads Table** (`LeadsTable.tsx`) dropdown opens the full **Log Call Outcome** confirmation modal (replacing instant submit) with:
+- **CallSync Verification & Call Switcher**: Auto-links the most recent synced call (showing `Talk <dur>`, `Short Drop`, or `No Answer · 0s`) with a **Change** switcher and refresh button.
+- **Other Phone**: Toggle to link an unlinked call from the caller's last 24h CallSync log (`scope=mine_24h`).
+- **Sub-dispositions, Callback Datetime & Notes**: Progressive sub-disposition chips, conditional callback datetime picker, and consultation notes before saving.
 
 ### Zone 1: Unreachable / Did Not Connect (1-Click Instant Retry)
 - **Target Velocity**: < 0.5 seconds per logged attempt.
@@ -293,6 +298,7 @@ CREATE TABLE IF NOT EXISTS disposition_categories (
   icon TEXT NOT NULL DEFAULT 'flame',
   display_order INTEGER NOT NULL DEFAULT 0,
   is_funnel_stage INTEGER NOT NULL DEFAULT 1,
+  is_won INTEGER NOT NULL DEFAULT 0,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

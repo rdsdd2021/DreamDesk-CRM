@@ -27,9 +27,10 @@ import {
   Megaphone,
   KeyRound,
   BookOpen,
+  Building2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { User } from "@/types/crm";
+import { User, WorkspaceConfig } from "@/types/crm";
 
 interface AppSidebarProps {
   currentView: string;
@@ -44,6 +45,8 @@ interface AppSidebarProps {
   onLogout?: () => void;
   onOpenDiagnostics?: () => void;
   onOpenApiKeys?: () => void;
+  onOpenWorkspaceSettings?: () => void;
+  workspaceConfig?: WorkspaceConfig;
   isMobileDrawer?: boolean;
   onCloseMobileDrawer?: () => void;
   orgName?: string;
@@ -62,6 +65,8 @@ export function AppSidebar({
   onLogout,
   onOpenDiagnostics,
   onOpenApiKeys,
+  onOpenWorkspaceSettings,
+  workspaceConfig,
   isMobileDrawer = false,
   onCloseMobileDrawer,
   orgName,
@@ -74,10 +79,12 @@ export function AppSidebar({
       onCloseMobileDrawer();
     }
   };
+  const entityPlural = workspaceConfig?.entity_plural || "Leads";
+  const agentPlural = workspaceConfig?.agent_plural || "Agents";
   const navItems = [
     {
       id: "leads",
-      label: "Leads Workspace",
+      label: `${entityPlural} Workspace`,
       icon: GraduationCap,
       badge: totalLeadsCount > 0 ? totalLeadsCount.toLocaleString() : undefined,
     },
@@ -98,7 +105,7 @@ export function AppSidebar({
     },
     {
       id: "dispositions",
-      label: "Admissions Playbook",
+      label: "Funnel & Outcomes",
       icon: Sparkles,
     },
     {
@@ -113,7 +120,7 @@ export function AppSidebar({
     },
     {
       id: "team",
-      label: "Counselors & Team",
+      label: `${agentPlural} & Team`,
       icon: Users,
       badge: counselorsCount > 0 ? String(counselorsCount) : undefined,
     },
@@ -267,28 +274,42 @@ export function AppSidebar({
       {/* Bottom User Profile & Performance Widget */}
       <div className="p-3 border-t border-border/60 bg-muted/20 space-y-2">
         {currentUser?.role === "admin" && !isCollapsed && (
-          <div className="flex items-center gap-1.5">
-            {onOpenApiKeys && (
+          <div className="space-y-1.5">
+            {onOpenWorkspaceSettings && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={onOpenApiKeys}
-                className="flex-1 h-7 px-2 text-[11px] gap-1 justify-center bg-card"
+                onClick={onOpenWorkspaceSettings}
+                className="w-full h-7 px-2 text-[11px] gap-1.5 justify-center bg-card"
               >
-                <KeyRound className="w-3 h-3 text-primary" />
-                <span>API &amp; Hooks</span>
+                <Building2 className="w-3 h-3 text-primary" />
+                <span>Domain &amp; Terminology</span>
               </Button>
             )}
-            <a
-              href="/api/docs"
-              target="_blank"
-              rel="noreferrer"
-              className="flex-1 h-7 px-2 text-[11px] gap-1 inline-flex items-center justify-center rounded-md border border-border bg-card hover:bg-accent hover:text-accent-foreground font-medium transition-colors"
-            >
-              <BookOpen className="w-3 h-3 text-primary" />
-              <span>API Docs</span>
-            </a>
+            <div className="flex items-center gap-1.5">
+              {onOpenApiKeys && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenApiKeys}
+                  className="flex-1 h-7 px-2 text-[11px] gap-1 justify-center bg-card"
+                >
+                  <KeyRound className="w-3 h-3 text-primary" />
+                  <span>API &amp; Hooks</span>
+                </Button>
+              )}
+              <a
+                href="/api/docs"
+                target="_blank"
+                rel="noreferrer"
+                className="flex-1 h-7 px-2 text-[11px] gap-1 inline-flex items-center justify-center rounded-md border border-border bg-card hover:bg-accent hover:text-accent-foreground font-medium transition-colors"
+              >
+                <BookOpen className="w-3 h-3 text-primary" />
+                <span>API Docs</span>
+              </a>
+            </div>
           </div>
         )}
         {currentUser && (

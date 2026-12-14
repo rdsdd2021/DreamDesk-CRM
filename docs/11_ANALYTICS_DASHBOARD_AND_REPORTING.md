@@ -34,9 +34,9 @@ graph TD
 
 The dashboard features multi-dimensional filtering, allowing management to slice analytics datasets:
 
-### A. Date Presets & Custom Date Ranges
-- 📅 **Today** • **Yesterday** • **Last 7 Days** • **Last 30 Days** • **This Quarter** • **This Year**
-- 📆 **Custom Date Picker**: Precise start and end date boundaries down to the day.
+### A. Date Presets, Custom Date Ranges & Outcome Filters
+- 📅 **Presets**: `All`, `Today`, `Yesterday`, `Last 7D`, `Last 30D`, `This Month`, `Last Month`, and **Custom** (date + time range picker).
+- 🎯 **Call Outcome (`disposition_id`) Filter**: Supported in `/api/analytics/report` and `/api/analytics/drilldown` alongside counselor, campaign, stage, stream, and minimum score filters.
 
 ### B. Counselor Workload Scope
 - Filter by individual counselors or compare team cohorts against each other.
@@ -51,13 +51,13 @@ The dashboard features multi-dimensional filtering, allowing management to slice
 
 ## 3. Core Analytics Visualizations & 3-Tab Dashboard Layout
 
-The Analytics Dashboard (`AnalyticsWorkspace.tsx` / `AnalyticsDashboard.tsx`) is organized into a **3-Tab Layout** (**Overview & Funnel**, **Visual Presentation**, and **Numbers Called Drill-Down**):
+The Analytics Dashboard (`AnalyticsWorkspace.tsx` / `AnalyticsDashboard.tsx`) features an **Actionable Insights Strip** (severity-coded cards linking directly to drill-downs), `<InfoTip />` metric/formula tooltips across all tables and cards, **`AnalyticsDrilldownDrawer`** (`GET /api/analytics/drilldown` supporting 15 `AnalyticsDrilldownType` modes), and a **3-Tab Layout** (**Visual Presentation**, **Call Sync & Numbers**, and **Data Breakdowns**):
 
 ### 1. Executive KPI Metrics Cards & Unified CallSync Metrics (`IST +05:30`)
-- **Unified CallSync & CRM Tallying (`callsync_logs`, `src/lib/utils/callAnalytics.ts`)**: Combines Linkmy CallSync phone logs with CRM dispositions using consistent **IST (`+05:30`)** day boundaries.
+- **Unified CallSync & CRM Tallying (`callsync_logs`, `src/lib/utils/callAnalytics.ts`)**: Joins `callsync_caller_map` via `COALESCE(cs.user_id, ccm.user_id)` so synced calls always resolve to their mapped CRM user, using consistent **IST (`+05:30`)** day boundaries and **`is_won` parity** (`leads.status IN ('Admitted', 'Converted', 'Won') OR wdc.is_won = 1`).
 - **Total Outreach**: Total calls and contact attempts logged within the selected period.
-- **Connection Rate**: Percentage of dialed calls that connected with students or parents.
-- **Conversion Velocity**: Percentage of inquiries successfully converted to `Admitted` status.
+- **Connection Rate**: Percentage of dialed calls that connected (`>= 5s`) with leads.
+- **Conversion Velocity**: Percentage of inquiries successfully converted to Won / Admitted status.
 - **Active Pipeline**: Total leads currently in `Interested` or `Follow-up` stages.
 - **Average Response Latency**: Time elapsed between lead generation and first logged call.
 
@@ -70,13 +70,16 @@ The Analytics Dashboard (`AnalyticsWorkspace.tsx` / `AnalyticsDashboard.tsx`) is
   - Visualizes daily call throughput, connected conversations, and positive outcome progression across 7-day and 30-day windows.
 - **Disposition Mix**: Real-time breakdown of Progressing vs Follow-up vs Unreachable vs Dropped outcomes.
 
-### 3. Custom Outcome Funnel & Admissions Pipeline
-Interactive funnel chart (`VisualSalesFunnel.tsx`) backed by customizable `disposition_categories` tracking candidate progression across admissions milestones:
-1. `New Inquiry` (100%)
-2. `Contacted` (78%)
-3. `Interested - High Intent` (42%)
-4. `Application Submitted` (26%)
-5. `Admitted / Fee Paid` (18%)
+### 3. Live-Filtered Visual Sales Funnel & Funnel Movement
+- **Live-Filtered `VisualSalesFunnel.tsx`**: Renders `funnelCategories` (`is_funnel_stage = 1`) and `unloggedLeads` computed dynamically under active dashboard filters.
+- **Funnel Movement (by Caller) & Top Stage Transitions**: Tracks `Moved Leads`, `Progressed`, `Won Moves`, `Lost Moves`, and `Disp. Updates` per caller alongside top `from → to` stage transitions.
+
+### 3a. Dialling vs. Call Log Audit Matrix (by Caller)
+14-metric per-caller reconciliation table (clicking any cell opens `AnalyticsDrilldownDrawer`):
+- `Calls`, `Dialled`, `Connected >=5s`, `Unique Clients`, `Unique Conn.`, `Total Duration`, `Avg Ring`, `Missed In`, `Leads Dialled`, `Verified OK`, `Disp w/o Log`, `Log w/o Disp`, `Mismatch`, `Unmatched`.
+
+### 3b. Leads Dialled by Disposition (with Callers)
+Breaks down `Disposition`, `Callers`, `Leads Dialled`, `Total Dials`, `Connected (>=5s)`, `Talk Duration`, and `Won` (clickable rows opening `disposition_dialled` in `AnalyticsDrilldownDrawer`).
 
 ### 6. Numbers Called Drill-Down (`GET /api/analytics/report`)
 Paginated per-phone-number call audit table supporting server-side search, sorting, and connection filtering:

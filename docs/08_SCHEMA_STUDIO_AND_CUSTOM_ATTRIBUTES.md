@@ -35,6 +35,14 @@ graph TD
 
 ---
 
+## 1a. Phase 1: Workspace Domain & Terminology (`WorkspaceConfig`)
+
+*Components & Service*: [`WorkspaceSettingsModal.tsx`](file:///C:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20%282%29/DreamDesk%20CRM/src/components/crm/WorkspaceSettingsModal.tsx) | [`workspaceConfigService.ts`](file:///C:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20%282%29/DreamDesk%20CRM/src/lib/services/workspaceConfigService.ts) | API: `GET / PATCH /api/workspace/config`
+
+Administrators can customize workspace terminology (`workspace_name`, `entity_singular`/`entity_plural`, `agent_singular`/`agent_plural`, `won_label`, `timezone`, `currency`) stored in **`crm_policies.id = 'workspace_settings'`** (`WorkspaceConfig`), or apply **1-Click Industry Starter Packs** (`general`, `b2b_sales`, `real_estate`, `healthcare`, `admissions`) that atomically update `WorkspaceConfig`, upsert the 4 core `disposition_categories` (including `is_won` and `target_status`), and seed domain-specific `lead_schema_meta` fields.
+
+---
+
 ## 2. Managing Custom Fields in Schema Studio
 
 *Component*: [`SchemaStudioWorkspace.tsx`](file:///C:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20%282%29/DreamDesk%20CRM/src/components/crm/SchemaStudioWorkspace.tsx) | API: `GET / POST / PATCH /api/schema`

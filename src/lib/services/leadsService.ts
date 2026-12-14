@@ -14,6 +14,7 @@ import {
   ActivityLog,
   LeadActivity,
   Disposition,
+  DispositionCategory,
   Campaign,
   SubDisposition,
   SavedView,
@@ -26,6 +27,10 @@ import {
   UserScope,
   AnalyticsReportParams,
   AnalyticsReportData,
+  AnalyticsDrilldownType,
+  FunnelMovementCallerRow,
+  FunnelTransitionRow,
+  AnalyticsInsightItem,
   CallSyncSummaryMetrics,
   NumberCalledRow,
   CallSyncTrendPoint,
@@ -1792,6 +1797,13 @@ export class LeadsService {
     });
 
     batchInsert(records);
+    if (importedCount > 0 || mergedCount > 0) {
+      try {
+        CallSyncService.relinkUnmatchedCalls();
+      } catch {
+        // non-blocking
+      }
+    }
     this.invalidateCache();
     return {
       importedCount,
@@ -2241,11 +2253,118 @@ export class LeadsService {
    */
   static getLeadActivities(leadId: number): LeadActivity[] {
     const db = getDatabase();
-    return db.prepare(`
+    const baseRows = db.prepare(`
       SELECT * FROM lead_activities 
-      WHERE lead_id = ? 
+      WHERE lead_id = ?
+        AND (title IS NULL OR title NOT LIKE 'Outbound Call Initiated%')
       ORDER BY datetime(created_at) DESC, id DESC
     `).all(leadId) as LeadActivity[];
+
+    // Track call_log_id values already represented as explicit 'call' activities
+    const existingCallIds = new Set<number>();
+    for (const r of baseRows) {
+      if (String(r.activity_type) === "call" && r.metadata) {
+        try {
+          const m = typeof r.metadata === "string" ? JSON.parse(r.metadata) : r.metadata;
+          if (m?.call_log_id) existingCallIds.add(Number(m.call_log_id));
+        } catch {}
+      }
+    }
+
+    // Merge CallSync logs linked to this lead
+    const callRows = db.prepare(`
+      SELECT cs.*, COALESCE(u.name, cs.caller_name, 'Caller') AS resolved_caller_name,
+             COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id
+      FROM callsync_logs cs
+      LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
+      LEFT JOIN users u ON u.id = COALESCE(cs.user_id, ccm.user_id)
+      WHERE cs.lead_id = ?
+      ORDER BY datetime(cs.call_timestamp) DESC, cs.id DESC
+    `).all(leadId) as any[];
+
+    const syntheticCalls: LeadActivity[] = [];
+    for (const cs of callRows) {
+      if (existingCallIds.has(Number(cs.id))) continue;
+      const dur = Number(cs.duration_sec || 0);
+      const callType = String(cs.call_type || "outgoing");
+      syntheticCalls.push({
+        id: -1000000 - Number(cs.id),
+        lead_id: leadId,
+        activity_type: "call" as any,
+        title: `${callType} Call`,
+        description: cs.note || null,
+        old_value: null,
+        new_value: dur > 0 ? `${dur}s` : "No Answer",
+        metadata: JSON.stringify({
+          call_log_id: cs.id,
+          call_type: callType,
+          duration_sec: dur,
+          ring_sec: cs.ring_sec ?? null,
+          contact_number: cs.contact_number,
+          matched_label: cs.matched_label || null,
+          caller_name: cs.resolved_caller_name || cs.caller_name || null,
+          recording_url: CallSyncService.resolveRecordingUrl(cs.recording_url),
+          note: cs.note || null,
+          attempt_summary: cs.attempt_summary || null,
+          sim_label: cs.sim_label || null,
+          contact_name: cs.contact_name || null,
+          attempts_after_missed: cs.attempts_after_missed ?? null,
+          never_attended: Boolean(cs.never_attended),
+          callback_after_sec: cs.callback_after_sec ?? null,
+        }),
+        performed_by_id: cs.resolved_user_id || null,
+        performed_by_name: cs.resolved_caller_name || cs.caller_name || "Caller",
+        performed_by_role: null,
+        created_at: cs.call_timestamp || cs.created_at,
+      });
+    }
+
+    // Merge WhatsApp messages linked to this lead's conversation(s)
+    const waRows = db.prepare(`
+      SELECT wm.*
+      FROM whatsapp_messages wm
+      JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
+      WHERE wc.lead_id = ?
+      ORDER BY datetime(wm.created_at) DESC, wm.id DESC
+      LIMIT 100
+    `).all(leadId) as any[];
+
+    const syntheticWa: LeadActivity[] = waRows.map((wm) => {
+      const isOut = wm.direction === "outbound";
+      const bodyPreview = wm.message_text || (wm.media_type ? `[${wm.media_type}]` : "WhatsApp message");
+      return {
+        id: -2000000 - Number(wm.id),
+        lead_id: leadId,
+        activity_type: "whatsapp" as any,
+        title: isOut ? "WhatsApp Sent" : "WhatsApp Received",
+        description: bodyPreview,
+        old_value: null,
+        new_value: isOut ? (wm.status || "Sent") : "Received",
+        metadata: JSON.stringify({
+          direction: wm.direction,
+          status: wm.status,
+          media_type: wm.media_type || null,
+          wa_message_id: wm.wa_message_id || null,
+        }),
+        performed_by_id: wm.sent_by_user_id || null,
+        performed_by_name: wm.sent_by_name || (isOut ? "Agent" : "Lead"),
+        performed_by_role: null,
+        created_at: wm.created_at,
+      };
+    });
+
+    const toMs = (iso: string) => {
+      const s = String(iso || "").trim();
+      if (!s) return 0;
+      const d = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(s)
+        ? new Date(s.replace(" ", "T") + "Z")
+        : new Date(s);
+      return Number.isNaN(d.getTime()) ? 0 : d.getTime();
+    };
+
+    return [...baseRows, ...syntheticCalls, ...syntheticWa].sort(
+      (a, b) => toMs(b.created_at) - toMs(a.created_at)
+    );
   }
 
   /**
@@ -4740,8 +4859,8 @@ export class LeadsService {
         SUM(CASE WHEN leads.assigned_to IS NOT NULL THEN 1 ELSE 0 END) as assigned_count,
         SUM(CASE WHEN leads.assigned_to IS NULL THEN 1 ELSE 0 END) as unassigned_count,
         SUM(CASE WHEN leads.status != 'New' THEN 1 ELSE 0 END) as contacted_count,
-        SUM(CASE WHEN leads.status IN ('Interested', 'Follow-up') THEN 1 ELSE 0 END) as interested_count,
-        SUM(CASE WHEN leads.status = 'Admitted' THEN 1 ELSE 0 END) as admitted_count,
+        SUM(CASE WHEN leads.status IN ('Interested', 'Follow-up') AND leads.status NOT IN ('Admitted', 'Converted', 'Won') THEN 1 ELSE 0 END) as interested_count,
+        SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1) THEN 1 ELSE 0 END) as admitted_count,
         AVG(CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER)) as avg_score
       FROM leads
       ${whereClause}
@@ -4777,13 +4896,13 @@ export class LeadsService {
     };
 
     if (userScope && !userScope.canViewAllLeads) {
-      csConditions.push("cs.user_id = @cs_uid");
+      csConditions.push("COALESCE(cs.user_id, ccm.user_id) = @cs_uid");
       csParams.cs_uid = userScope.userId;
     } else if (params.assigned_to && params.assigned_to !== "all") {
       if (params.assigned_to === "unassigned") {
         csConditions.push("l.assigned_to IS NULL");
       } else {
-        csConditions.push("cs.user_id = @cs_uid");
+        csConditions.push("COALESCE(cs.user_id, ccm.user_id) = @cs_uid");
         csParams.cs_uid = params.assigned_to;
       }
     }
@@ -4822,8 +4941,10 @@ export class LeadsService {
       WITH filtered_calls AS (
         SELECT
           cs.*,
+          COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id,
           (${SQL_CALL_DIRECTION_CASE}) AS dir
         FROM callsync_logs cs
+        LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
         ${csJoin}
         ${csWhere}
       )
@@ -4975,26 +5096,51 @@ export class LeadsService {
     const unreachableCalls = callSync.unansweredCalls + callSync.shortDropCalls;
 
     // 4. Dynamic Conversion Funnel built from disposition_categories (strictly constrained by filters)
-    const funnelCategories = db
-      .prepare("SELECT id, label FROM disposition_categories WHERE is_funnel_stage = 1 ORDER BY display_order ASC")
-      .all() as { id: string; label: string }[];
+    const allCategoriesMeta = db
+      .prepare(`
+        SELECT
+          dc.*,
+          (SELECT COUNT(*) FROM dispositions d WHERE d.category = dc.id AND d.is_active = 1) as recipe_count
+        FROM disposition_categories dc
+        ORDER BY dc.display_order ASC, dc.created_at ASC
+      `)
+      .all() as DispositionCategory[];
+
+    const catCountRows = db
+      .prepare(`
+        SELECT d.category as cat_id, COUNT(*) as count
+        FROM leads
+        JOIN dispositions d ON leads.disposition_id = d.id
+        ${whereClause}
+        GROUP BY d.category
+      `)
+      .all(queryParams) as { cat_id: string; count: number }[];
+    const catCountMap = new Map(catCountRows.map((r) => [r.cat_id, r.count || 0]));
+
+    const filteredFunnelCategories: DispositionCategory[] = allCategoriesMeta.map((cat) => ({
+      ...cat,
+      lead_count: catCountMap.get(cat.id) || 0,
+    }));
+
+    const filteredUnloggedLeads =
+      (
+        db
+          .prepare(
+            `SELECT COUNT(*) as cnt
+             FROM leads
+             ${whereClause ? `${whereClause} AND` : "WHERE"} leads.disposition_id IS NULL`
+          )
+          .get(queryParams) as { cnt: number } | undefined
+      )?.cnt || 0;
+
+    const funnelCategories = filteredFunnelCategories.filter((c) => c.is_funnel_stage === 1);
 
     const stagesRaw: { stage: string; count: number }[] = [
       { stage: "Total Leads", count: totalLeads },
-      ...funnelCategories.map((cat) => {
-        const count =
-          (
-            db
-              .prepare(
-                `SELECT COUNT(*) as count
-                 FROM leads
-                 JOIN dispositions d ON leads.disposition_id = d.id
-                 ${whereClause ? `${whereClause} AND` : "WHERE"} d.category = @cat_id`
-              )
-              .get({ ...queryParams, cat_id: cat.id }) as any
-          )?.count || 0;
-        return { stage: cat.label, count };
-      }),
+      ...funnelCategories.map((cat) => ({
+        stage: cat.label,
+        count: cat.lead_count || 0,
+      })),
     ];
 
     const funnel: FunnelStage[] = stagesRaw.map((s, idx) => {
@@ -5071,7 +5217,7 @@ export class LeadsService {
         campaigns.name,
         COUNT(leads.id) as total,
         SUM(CASE WHEN leads.status != 'New' THEN 1 ELSE 0 END) as contacted,
-        SUM(CASE WHEN leads.status = 'Admitted' THEN 1 ELSE 0 END) as admitted
+        SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1) THEN 1 ELSE 0 END) as admitted
       FROM leads
       JOIN campaigns ON leads.campaign_id = campaigns.id
       ${whereClause}
@@ -5089,37 +5235,95 @@ export class LeadsService {
       conversionRate: r.total > 0 ? Math.round(((r.admitted || 0) / r.total) * 100) : 0,
     }));
 
-    // 8. Disposition Breakdown
+    // 8. Disposition Breakdown (enriched with CallSync dial/duration/won/caller metrics)
+    const dispCallParams = { ...csParams, ...queryParams };
     const dispRows = db.prepare(`
+      ${filteredCallsCte}
+      , lead_call_stats AS (
+        SELECT
+          lead_id,
+          COUNT(*) AS totalDials,
+          SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
+          COALESCE(SUM(duration_sec), 0) AS totalDurationSec
+        FROM filtered_calls
+        WHERE lead_id IS NOT NULL
+        GROUP BY lead_id
+      )
       SELECT 
+        dispositions.id,
         dispositions.name,
         dispositions.color,
         dispositions.category,
-        COUNT(leads.id) as count
+        COUNT(leads.id) as count,
+        SUM(CASE WHEN COALESCE(lcs.totalDials, 0) > 0 THEN 1 ELSE 0 END) AS leadsDialled,
+        COALESCE(SUM(lcs.totalDials), 0) AS totalDials,
+        COALESCE(SUM(lcs.connectedCalls), 0) AS connectedCalls,
+        COALESCE(SUM(lcs.totalDurationSec), 0) AS totalDurationSec,
+        SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR COALESCE(wdc.is_won, 0) = 1 THEN 1 ELSE 0 END) AS wonCount
       FROM leads
       JOIN dispositions ON leads.disposition_id = dispositions.id
+      LEFT JOIN disposition_categories wdc ON dispositions.category = wdc.id
+      LEFT JOIN lead_call_stats lcs ON lcs.lead_id = leads.id
       ${whereClause}
       GROUP BY dispositions.id
       ORDER BY count DESC
       LIMIT 8
-    `).all(queryParams) as any[];
+    `).all(dispCallParams) as any[];
+
+    const dispCallerRows = db.prepare(`
+      ${filteredCallsCte}
+      SELECT
+        leads.disposition_id AS disp_id,
+        COALESCE(u.name, NULLIF(TRIM(fc.caller_name), ''), 'Unknown') AS caller_name,
+        COUNT(*) AS call_count
+      FROM filtered_calls fc
+      JOIN leads ON fc.lead_id = leads.id
+      LEFT JOIN users u ON u.id = fc.resolved_user_id
+      ${whereClause ? `${whereClause} AND leads.disposition_id IS NOT NULL` : "WHERE leads.disposition_id IS NOT NULL"}
+      GROUP BY leads.disposition_id, caller_name
+      ORDER BY call_count DESC
+    `).all(dispCallParams) as { disp_id: string; caller_name: string; call_count: number }[];
+
+    const dispCallersMap = new Map<string, { name: string; count: number }[]>();
+    for (const cr of dispCallerRows) {
+      const list = dispCallersMap.get(cr.disp_id) || [];
+      if (list.length < 4) {
+        list.push({ name: cr.caller_name, count: cr.call_count || 0 });
+        dispCallersMap.set(cr.disp_id, list);
+      }
+    }
 
     const dispositionBreakdown = dispRows.map((r) => ({
+      id: r.id,
       name: r.name.length > 20 ? r.name.slice(0, 18) + "..." : r.name,
       fullName: r.name,
       count: r.count,
       color: r.color || "#3b82f6",
       category: r.category || "neutral",
+      callers: dispCallersMap.get(r.id) || [],
+      leadsDialled: r.leadsDialled || 0,
+      totalDials: r.totalDials || 0,
+      connectedCalls: r.connectedCalls || 0,
+      totalDurationSec: r.totalDurationSec || 0,
+      wonCount: r.wonCount || 0,
     }));
 
     // 9. Counselor Leaderboard Breakdown (tallies to callSync.totalCalls & callSync.totalDurationSec)
-    const counselors = db.prepare("SELECT id, name, avatar_color, status FROM users WHERE status = 'active'").all() as any[];
-    const activeCounselorIds = new Set(counselors.map((c) => c.id));
+    const allActiveCounselors = db.prepare("SELECT id, name, avatar_color, status FROM users WHERE status = 'active'").all() as any[];
+    const counselors =
+      userScope && !userScope.canViewAllLeads
+        ? allActiveCounselors.filter((c) => c.id === userScope.userId)
+        : params.assigned_to && params.assigned_to !== "all"
+        ? params.assigned_to === "unassigned"
+          ? []
+          : allActiveCounselors.filter((c) => c.id === params.assigned_to)
+        : allActiveCounselors;
+    const activeCounselorIds = new Set(allActiveCounselors.map((c) => c.id));
 
     const csPerUserRows = db.prepare(`
       ${filteredCallsCte}
       SELECT
-        COALESCE(user_id, '__unmapped__') AS uid,
+        COALESCE(resolved_user_id, '__unmapped__') AS uid,
         COUNT(*) AS totalCalls,
         SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
         SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
@@ -5129,8 +5333,12 @@ export class LeadsService {
         SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
         COUNT(DISTINCT phone_digits) AS uniqueNumbers,
         COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS uniqueConnected,
+        COUNT(DISTINCT CASE WHEN dir = 'outbound' AND lead_id IS NOT NULL THEN lead_id END) AS leadsDialled,
         COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
-        COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec
+        COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
+        COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
+        SUM(CASE WHEN ring_sec IS NOT NULL THEN 1 ELSE 0 END) AS ringCount,
+        SUM(CASE WHEN lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCallsCount
       FROM filtered_calls
       GROUP BY uid
     `).all(csParams) as any[];
@@ -5146,8 +5354,12 @@ export class LeadsService {
       unansweredCalls: 0,
       uniqueNumbers: 0,
       uniqueConnected: 0,
+      leadsDialled: 0,
       totalDurationSec: 0,
       connectedDurationSec: 0,
+      totalRingSec: 0,
+      ringCount: 0,
+      unmatchedCallsCount: 0,
     };
 
     for (const row of csPerUserRows) {
@@ -5163,8 +5375,12 @@ export class LeadsService {
         unmappedBucket.unansweredCalls += row.unansweredCalls || 0;
         unmappedBucket.uniqueNumbers += row.uniqueNumbers || 0;
         unmappedBucket.uniqueConnected += row.uniqueConnected || 0;
+        unmappedBucket.leadsDialled += row.leadsDialled || 0;
         unmappedBucket.totalDurationSec += row.totalDurationSec || 0;
         unmappedBucket.connectedDurationSec += row.connectedDurationSec || 0;
+        unmappedBucket.totalRingSec += row.totalRingSec || 0;
+        unmappedBucket.ringCount += row.ringCount || 0;
+        unmappedBucket.unmatchedCallsCount += row.unmatchedCallsCount || 0;
       }
     }
 
@@ -5172,19 +5388,47 @@ export class LeadsService {
       SELECT
         la.performed_by_id AS uid,
         SUM(CASE WHEN la.metadata LIKE '%"call_verified":true%' AND COALESCE(la.metadata, '') NOT LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS verifiedCount,
-        SUM(CASE WHEN la.metadata LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS mismatchCount
+        SUM(CASE WHEN la.metadata LIKE '%"verification_flag":"mismatch_%' THEN 1 ELSE 0 END) AS mismatchCount,
+        SUM(CASE WHEN COALESCE(la.metadata, '') NOT LIKE '%"call_verified":"exempt"%' AND COALESCE(la.metadata, '') NOT LIKE '%"call_verified":true%' THEN 1 ELSE 0 END) AS dispWithoutLogCount
       FROM lead_activities la
       ${actJoin}
       ${actWhere}
       GROUP BY la.performed_by_id
     `).all(actParams) as any[];
-    const verifyUserMap = new Map<string, { verifiedCount: number; mismatchCount: number }>();
+    const verifyUserMap = new Map<string, { verifiedCount: number; mismatchCount: number; dispWithoutLogCount: number }>();
     for (const vr of verifyPerUserRows) {
       if (vr.uid) {
         verifyUserMap.set(vr.uid, {
           verifiedCount: vr.verifiedCount || 0,
           mismatchCount: vr.mismatchCount || 0,
+          dispWithoutLogCount: vr.dispWithoutLogCount || 0,
         });
+      }
+    }
+
+    const unloggedPerUserRows = db.prepare(`
+      ${filteredCallsCte}
+      SELECT
+        COALESCE(fc.resolved_user_id, '__unmapped__') AS uid,
+        COUNT(*) AS logWithoutDispCount
+      FROM filtered_calls fc
+      WHERE fc.duration_sec >= @min_sec
+        AND fc.lead_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM lead_activities la
+          WHERE la.lead_id = fc.lead_id
+            AND la.activity_type IN ('disposition', 'call_attempt')
+            AND json_extract(la.metadata, '$.call_log_id') = fc.id
+        )
+      GROUP BY uid
+    `).all(csParams) as { uid: string; logWithoutDispCount: number }[];
+    const unloggedUserMap = new Map<string, number>();
+    let unmappedLogWithoutDisp = 0;
+    for (const ur of unloggedPerUserRows) {
+      if (ur.uid !== "__unmapped__" && activeCounselorIds.has(ur.uid)) {
+        unloggedUserMap.set(ur.uid, ur.logWithoutDispCount || 0);
+      } else {
+        unmappedLogWithoutDisp += ur.logWithoutDispCount || 0;
       }
     }
 
@@ -5196,7 +5440,7 @@ export class LeadsService {
         SELECT 
           COUNT(*) as total,
           SUM(CASE WHEN leads.status != 'New' THEN 1 ELSE 0 END) as contacted,
-          SUM(CASE WHEN leads.status = 'Admitted' THEN 1 ELSE 0 END) as admitted,
+          SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1) THEN 1 ELSE 0 END) as admitted,
           AVG(CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER)) as avg_s
         FROM leads
         ${cWhere}
@@ -5217,6 +5461,8 @@ export class LeadsService {
       const totalDurationSec = csRow?.totalDurationSec || 0;
       const connectedDurationSec = csRow?.connectedDurationSec || 0;
       const avgConnectedDurationSec = cConnected > 0 ? Math.round(connectedDurationSec / cConnected) : 0;
+      const avgRingSec = (csRow?.ringCount || 0) > 0 ? Math.round((csRow?.totalRingSec || 0) / csRow.ringCount) : 0;
+      const unmatchedCallsCount = csRow?.unmatchedCallsCount || 0;
 
       const cTotal = cLeadRow?.total || 0;
       const cContacted = cLeadRow?.contacted || 0;
@@ -5248,12 +5494,21 @@ export class LeadsService {
         uniqueConnected,
         totalDurationSec,
         avgConnectedDurationSec,
+        avgRingSec,
+        unmatchedCallsCount,
         verifiedCount: vRow?.verifiedCount || 0,
         mismatchCount: vRow?.mismatchCount || 0,
+        dispWithoutLogCount: vRow?.dispWithoutLogCount || 0,
+        logWithoutDispCount: unloggedUserMap.get(c.id) || 0,
+        leadsDialled: csRow?.leadsDialled || 0,
       };
     });
 
-    if (unmappedBucket.totalCalls > 0) {
+    const isFilteredToSingleCounselor = Boolean(
+      (userScope && !userScope.canViewAllLeads) ||
+      (params.assigned_to && params.assigned_to !== "all")
+    );
+    if (unmappedBucket.totalCalls > 0 && !isFilteredToSingleCounselor) {
       counselorBreakdown.push({
         counselor_id: "__unmapped__",
         name: "Unmapped / Inactive Callers",
@@ -5280,8 +5535,16 @@ export class LeadsService {
           unmappedBucket.connectedCalls > 0
             ? Math.round(unmappedBucket.connectedDurationSec / unmappedBucket.connectedCalls)
             : 0,
+        avgRingSec:
+          unmappedBucket.ringCount > 0
+            ? Math.round(unmappedBucket.totalRingSec / unmappedBucket.ringCount)
+            : 0,
+        unmatchedCallsCount: unmappedBucket.unmatchedCallsCount,
         verifiedCount: 0,
         mismatchCount: 0,
+        dispWithoutLogCount: 0,
+        logWithoutDispCount: unmappedLogWithoutDisp,
+        leadsDialled: unmappedBucket.leadsDialled,
       });
     }
 
@@ -5369,7 +5632,7 @@ export class LeadsService {
       SELECT
         strftime('%Y-%m-%d', datetime(REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' '), '+330 minutes')) AS ist_date,
         COUNT(*) AS leads_count,
-        SUM(CASE WHEN leads.status = 'Admitted' THEN 1 ELSE 0 END) AS admitted_count
+        SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1) THEN 1 ELSE 0 END) AS admitted_count
       FROM leads
       ${whereClause}
       GROUP BY ist_date
@@ -5555,6 +5818,166 @@ export class LeadsService {
       created_at: r.created_at,
     }));
 
+    // 12. Funnel Movement (stage_change + disposition/call_attempt in active IST window)
+    const fmConditions = [
+      "la.activity_type IN ('stage_change', 'disposition', 'call_attempt')",
+      ...actConditions.slice(1),
+    ];
+    const fmWhere = `WHERE ${fmConditions.join(" AND ")}`;
+
+    const fmCallerRows = db.prepare(`
+      SELECT
+        COALESCE(la.performed_by_id, '__system__') AS callerId,
+        COALESCE(u.name, NULLIF(TRIM(la.performed_by_name), ''), 'System') AS callerName,
+        COALESCE(u.avatar_color, '#64748b') AS avatarColor,
+        COUNT(DISTINCT CASE WHEN la.activity_type = 'stage_change' THEN la.lead_id END) AS totalMovedLeads,
+        SUM(CASE WHEN la.activity_type = 'stage_change' AND COALESCE(la.new_value, '') NOT IN ('New', 'Not Interested', 'Invalid', 'Lost', 'Closed Lost', '') THEN 1 ELSE 0 END) AS progressedCount,
+        SUM(CASE WHEN la.activity_type = 'stage_change' AND la.new_value IN ('Admitted', 'Converted', 'Won') THEN 1 ELSE 0 END) AS wonMovesCount,
+        SUM(CASE WHEN la.activity_type = 'stage_change' AND la.new_value IN ('Not Interested', 'Invalid', 'Lost', 'Closed Lost') THEN 1 ELSE 0 END) AS lostMovesCount,
+        SUM(CASE WHEN la.activity_type IN ('disposition', 'call_attempt') THEN 1 ELSE 0 END) AS dispositionUpdatesCount
+      FROM lead_activities la
+      ${actJoin}
+      LEFT JOIN users u ON u.id = la.performed_by_id
+      ${fmWhere}
+      GROUP BY callerId
+      ORDER BY totalMovedLeads DESC, dispositionUpdatesCount DESC
+    `).all(actParams) as FunnelMovementCallerRow[];
+
+    const fmSummaryRow = db.prepare(`
+      SELECT
+        COUNT(DISTINCT la.lead_id) AS totalMovedLeads,
+        COUNT(*) AS totalTransitions
+      FROM lead_activities la
+      ${actJoin}
+      ${fmWhere}
+        AND la.activity_type = 'stage_change'
+    `).get(actParams) as { totalMovedLeads: number; totalTransitions: number } | undefined;
+
+    const fmTransitionRows = db.prepare(`
+      SELECT
+        COALESCE(NULLIF(TRIM(la.old_value), ''), 'Unknown') AS fromStage,
+        COALESCE(NULLIF(TRIM(la.new_value), ''), 'Unknown') AS toStage,
+        COALESCE(u.name, NULLIF(TRIM(la.performed_by_name), ''), 'System') AS callerName,
+        COUNT(*) AS cnt
+      FROM lead_activities la
+      ${actJoin}
+      LEFT JOIN users u ON u.id = la.performed_by_id
+      ${fmWhere}
+        AND la.activity_type = 'stage_change'
+      GROUP BY fromStage, toStage, callerName
+      ORDER BY cnt DESC
+    `).all(actParams) as { fromStage: string; toStage: string; callerName: string; cnt: number }[];
+
+    const transitionMap = new Map<string, FunnelTransitionRow>();
+    for (const tr of fmTransitionRows) {
+      const key = `${tr.fromStage}|||${tr.toStage}`;
+      const existing = transitionMap.get(key);
+      if (!existing) {
+        transitionMap.set(key, {
+          fromStage: tr.fromStage,
+          toStage: tr.toStage,
+          count: tr.cnt,
+          callers: [{ name: tr.callerName, count: tr.cnt }],
+        });
+      } else {
+        existing.count += tr.cnt;
+        existing.callers.push({ name: tr.callerName, count: tr.cnt });
+      }
+    }
+    const topTransitions = Array.from(transitionMap.values())
+      .map((t) => ({
+        ...t,
+        callers: t.callers.sort((a, b) => b.count - a.count).slice(0, 4),
+      }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12);
+
+    const funnelMovement = {
+      totalMovedLeads: fmSummaryRow?.totalMovedLeads || 0,
+      totalTransitions: fmSummaryRow?.totalTransitions || 0,
+      byCaller: fmCallerRows,
+      topTransitions,
+    };
+
+    // 13. Prioritized Insights
+    const insights: AnalyticsInsightItem[] = [];
+    if (callSync.unloggedConnectedCount > 0) {
+      const topUnlogged = [...counselorBreakdown]
+        .filter((c) => c.counselor_id !== "__unmapped__" && (c.logWithoutDispCount || 0) > 0)
+        .sort((a, b) => (b.logWithoutDispCount || 0) - (a.logWithoutDispCount || 0))[0];
+      insights.push({
+        id: "unlogged-connected-calls",
+        severity: "warning",
+        title: `${callSync.unloggedConnectedCount} connected call${callSync.unloggedConnectedCount === 1 ? "" : "s"} without CRM disposition`,
+        detail: topUnlogged
+          ? `Highest gap: ${topUnlogged.name} (${topUnlogged.logWithoutDispCount} unlogged). Connected calls (>=${MIN_CONNECTED_SEC}s) on matched leads lack a linked disposition.`
+          : `Connected calls (>=${MIN_CONNECTED_SEC}s) on matched leads have no linked disposition or call attempt log.`,
+        drilldownType: "log_without_disp",
+        callerId: topUnlogged?.counselor_id,
+      });
+    }
+
+    if (callSync.unverifiedDispositions > 0) {
+      const topDispNoLog = [...counselorBreakdown]
+        .filter((c) => c.counselor_id !== "__unmapped__" && (c.dispWithoutLogCount || 0) > 0)
+        .sort((a, b) => (b.dispWithoutLogCount || 0) - (a.dispWithoutLogCount || 0))[0];
+      insights.push({
+        id: "disp-without-log",
+        severity: "warning",
+        title: `${callSync.unverifiedDispositions} disposition${callSync.unverifiedDispositions === 1 ? "" : "s"} logged without verified call`,
+        detail: topDispNoLog
+          ? `Highest count: ${topDispNoLog.name} (${topDispNoLog.dispWithoutLogCount}). Dispositions were saved without a matching verified CallSync log.`
+          : `Dispositions were saved without a matching verified CallSync call log.`,
+        drilldownType: "disp_without_log",
+        callerId: topDispNoLog?.counselor_id,
+      });
+    }
+
+    if (callSync.mismatchCount > 0) {
+      const topMismatch = [...counselorBreakdown]
+        .filter((c) => c.counselor_id !== "__unmapped__" && (c.mismatchCount || 0) > 0)
+        .sort((a, b) => (b.mismatchCount || 0) - (a.mismatchCount || 0))[0];
+      insights.push({
+        id: "mismatch-dials",
+        severity: "warning",
+        title: `${callSync.mismatchCount} call verification mismatch${callSync.mismatchCount === 1 ? "" : "es"} detected`,
+        detail: topMismatch
+          ? `Top mismatch caller: ${topMismatch.name} (${topMismatch.mismatchCount}). Logged call outcomes did not match CallSync duration/direction.`
+          : `Logged dispositions were flagged with duration or verification mismatches against CallSync.`,
+        drilldownType: "mismatch_dials",
+        callerId: topMismatch?.counselor_id,
+      });
+    }
+
+    if (callSync.totalCalls >= 5) {
+      const dropAndUnanswered = callSync.shortDropCalls + callSync.unansweredCalls;
+      const dropRate = Math.round((dropAndUnanswered / callSync.totalCalls) * 100);
+      if (dropRate >= 40) {
+        insights.push({
+          id: "high-short-drop-rate",
+          severity: dropRate >= 65 ? "warning" : "info",
+          title: `${dropRate}% of calls were short-drop or unanswered`,
+          detail: `${callSync.shortDropCalls} short-drop (<${MIN_CONNECTED_SEC}s) and ${callSync.unansweredCalls} unanswered out of ${callSync.totalCalls} total calls.`,
+          drilldownType: callSync.shortDropCalls > 0 ? "short_drop_calls" : "all_calls",
+        });
+      }
+    }
+
+    if (funnelMovement.totalTransitions > 0) {
+      const topMover = funnelMovement.byCaller.find((c) => c.totalMovedLeads > 0);
+      const totalWonMoves = funnelMovement.byCaller.reduce((acc, c) => acc + c.wonMovesCount, 0);
+      insights.push({
+        id: "funnel-moves",
+        severity: "success",
+        title: `${funnelMovement.totalMovedLeads} lead${funnelMovement.totalMovedLeads === 1 ? "" : "s"} moved across ${funnelMovement.totalTransitions} stage transition${funnelMovement.totalTransitions === 1 ? "" : "s"}`,
+        detail: topMover
+          ? `Top mover: ${topMover.callerName} (${topMover.totalMovedLeads} leads moved${totalWonMoves > 0 ? `, ${totalWonMoves} total won moves` : ""}).`
+          : `${totalWonMoves} won stage transitions recorded in this period.`,
+        drilldownType: "funnel_moves",
+        callerId: topMover?.callerId && topMover.callerId !== "__system__" ? topMover.callerId : undefined,
+      });
+    }
+
     return {
       filters: {
         date_preset: preset,
@@ -5580,11 +6003,15 @@ export class LeadsService {
         avgScore,
       },
       funnel,
+      funnelCategories: filteredFunnelCategories,
+      unloggedLeads: filteredUnloggedLeads,
       statusBreakdown,
       streamBreakdown,
       campaignBreakdown,
       dispositionBreakdown,
       counselorBreakdown,
+      funnelMovement,
+      insights,
       callSync,
       numbersCalled: {
         rows: pagedNumbers,
@@ -5596,6 +6023,500 @@ export class LeadsService {
       dailyIntakeTrend,
       dailyCallingTrend,
       sampleLeads,
+    };
+  }
+
+  static getAnalyticsDrilldown(
+    params: AnalyticsReportParams,
+    drilldownType: AnalyticsDrilldownType,
+    extra: {
+      callerId?: string;
+      dispositionId?: string;
+      search?: string;
+      page?: number;
+      pageSize?: number;
+    } = {},
+    userScope?: UserScope
+  ): {
+    mode: "leads" | "calls";
+    title: string;
+    total: number;
+    page: number;
+    pageSize: number;
+    rows: any[];
+  } {
+    const db = getDatabase();
+    const preset = params.date_preset || "all";
+    const { startUtcIso: dateFrom, endUtcIso: dateTo } = resolveIstDateRange(
+      preset,
+      params.date_from,
+      params.date_to
+    );
+    const sqlDateFrom = dateFrom ? dateFrom.slice(0, 19).replace("T", " ") : null;
+    const sqlDateTo = dateTo ? dateTo.slice(0, 19).replace("T", " ") : null;
+
+    const page = extra.page && extra.page > 0 ? Math.floor(extra.page) : 1;
+    const pageSize =
+      extra.pageSize && extra.pageSize > 0 ? Math.min(Math.floor(extra.pageSize), 200) : 25;
+    const offset = (page - 1) * pageSize;
+
+    const hasLeadLevelFilter = Boolean(
+      (params.campaign_id && params.campaign_id !== "all") ||
+        (params.status && params.status !== "all") ||
+        (params.stream && params.stream !== "all") ||
+        (params.disposition_id && params.disposition_id !== "all") ||
+        (typeof params.min_score === "number" && params.min_score > 0) ||
+        params.assigned_to === "unassigned"
+    );
+
+    // Build shared CallSync CTE
+    const csJoin = hasLeadLevelFilter
+      ? "INNER JOIN leads l ON cs.lead_id = l.id"
+      : "LEFT JOIN leads l ON cs.lead_id = l.id";
+    const csConditions: string[] = [];
+    const csParams: Record<string, any> = {
+      min_sec: MIN_CONNECTED_SEC,
+      short_max: MIN_CONNECTED_SEC - 1,
+    };
+
+    if (userScope && !userScope.canViewAllLeads) {
+      csConditions.push("COALESCE(cs.user_id, ccm.user_id) = @cs_uid");
+      csParams.cs_uid = userScope.userId;
+    } else if (params.assigned_to && params.assigned_to !== "all") {
+      if (params.assigned_to === "unassigned") {
+        csConditions.push("l.assigned_to IS NULL");
+      } else {
+        csConditions.push("COALESCE(cs.user_id, ccm.user_id) = @cs_uid");
+        csParams.cs_uid = params.assigned_to;
+      }
+    }
+    if (params.campaign_id && params.campaign_id !== "all") {
+      csConditions.push("l.campaign_id = @cs_campaign_id");
+      csParams.cs_campaign_id = params.campaign_id;
+    }
+    if (params.status && params.status !== "all") {
+      csConditions.push("l.status = @cs_status");
+      csParams.cs_status = params.status;
+    }
+    if (params.disposition_id && params.disposition_id !== "all") {
+      csConditions.push("l.disposition_id = @cs_disposition_id");
+      csParams.cs_disposition_id = params.disposition_id;
+    }
+    if (params.stream && params.stream !== "all") {
+      csConditions.push("json_extract(l.raw_attributes, '$.stream') = @cs_stream");
+      csParams.cs_stream = params.stream;
+    }
+    if (typeof params.min_score === "number" && params.min_score > 0) {
+      csConditions.push("CAST(json_extract(l.raw_attributes, '$.score') AS INTEGER) >= @cs_min_score");
+      csParams.cs_min_score = params.min_score;
+    }
+    if (dateFrom) {
+      csConditions.push("cs.call_timestamp >= @cs_from");
+      csParams.cs_from = dateFrom;
+    }
+    if (dateTo) {
+      csConditions.push("cs.call_timestamp <= @cs_to");
+      csParams.cs_to = dateTo;
+    }
+
+    const csWhere = csConditions.length > 0 ? `WHERE ${csConditions.join(" AND ")}` : "";
+    const filteredCallsCte = `
+      WITH filtered_calls AS (
+        SELECT
+          cs.*,
+          COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id,
+          (${SQL_CALL_DIRECTION_CASE}) AS dir
+        FROM callsync_logs cs
+        LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
+        ${csJoin}
+        ${csWhere}
+      )
+    `;
+
+    const callModes: Record<string, string> = {
+      all_calls: "All Call Logs",
+      connected_calls: `Connected Calls (>= ${MIN_CONNECTED_SEC}s)`,
+      short_drop_calls: `Short Drop Calls (< ${MIN_CONNECTED_SEC}s)`,
+      missed_inbound: "Missed & Rejected Calls",
+      unmatched_calls: "Unmatched Call Logs",
+      log_without_disp: "Connected Calls Without CRM Disposition",
+    };
+
+    if (drilldownType in callModes) {
+      const drillConds: string[] = [];
+      const callParams: Record<string, any> = { ...csParams, limit: pageSize, offset };
+
+      if (drilldownType === "connected_calls") {
+        drillConds.push("fc.duration_sec >= @min_sec");
+      } else if (drilldownType === "short_drop_calls") {
+        drillConds.push("fc.duration_sec BETWEEN 1 AND @short_max");
+      } else if (drilldownType === "missed_inbound") {
+        drillConds.push("fc.dir IN ('missed', 'rejected')");
+      } else if (drilldownType === "unmatched_calls") {
+        drillConds.push("fc.lead_id IS NULL");
+      } else if (drilldownType === "log_without_disp") {
+        drillConds.push("fc.duration_sec >= @min_sec");
+        drillConds.push("fc.lead_id IS NOT NULL");
+        drillConds.push(`NOT EXISTS (
+          SELECT 1 FROM lead_activities la
+          WHERE la.lead_id = fc.lead_id
+            AND la.activity_type IN ('disposition', 'call_attempt')
+            AND json_extract(la.metadata, '$.call_log_id') = fc.id
+        )`);
+      }
+
+      if (extra.callerId && extra.callerId !== "all") {
+        if (extra.callerId === "__unmapped__") {
+          drillConds.push("fc.resolved_user_id IS NULL");
+        } else {
+          drillConds.push("fc.resolved_user_id = @extra_caller_id");
+          callParams.extra_caller_id = extra.callerId;
+        }
+      }
+
+      if (extra.search && extra.search.trim()) {
+        callParams.search_like = `%${extra.search.trim().toLowerCase()}%`;
+        drillConds.push(`(
+          LOWER(COALESCE(fc.contact_number, '')) LIKE @search_like
+          OR LOWER(COALESCE(fc.phone_digits, '')) LIKE @search_like
+          OR LOWER(COALESCE(u.name, fc.caller_name, '')) LIKE @search_like
+          OR LOWER(COALESCE(l.name, '')) LIKE @search_like
+          OR LOWER(COALESCE(l.lead_code, '')) LIKE @search_like
+        )`);
+      }
+
+      const drillWhere = drillConds.length > 0 ? `WHERE ${drillConds.join(" AND ")}` : "";
+      const totalRow = db
+        .prepare(`
+          ${filteredCallsCte}
+          SELECT COUNT(*) AS cnt
+          FROM filtered_calls fc
+          LEFT JOIN leads l ON fc.lead_id = l.id
+          LEFT JOIN users u ON fc.resolved_user_id = u.id
+          ${drillWhere}
+        `)
+        .get(callParams) as { cnt: number } | undefined;
+
+      const rawRows = db
+        .prepare(`
+          ${filteredCallsCte}
+          SELECT
+            fc.id,
+            fc.call_timestamp AS callTimestamp,
+            strftime('%Y-%m-%d %H:%M:%S', datetime(fc.call_timestamp, '+330 minutes')) AS callTimeIst,
+            fc.dir,
+            COALESCE(fc.contact_number, fc.phone_digits, '—') AS contactNumber,
+            COALESCE(u.name, NULLIF(TRIM(fc.caller_name), ''), 'Unmapped') AS callerName,
+            COALESCE(fc.duration_sec, 0) AS durationSec,
+            COALESCE(fc.ring_sec, 0) AS ringSec,
+            fc.lead_id AS leadId,
+            l.lead_code AS leadCode,
+            l.name AS leadName,
+            CASE
+              WHEN fc.lead_id IS NULL THEN 'unmatched'
+              WHEN fc.duration_sec = 0 THEN 'unanswered'
+              WHEN fc.duration_sec < @min_sec THEN 'short_drop'
+              WHEN EXISTS (
+                SELECT 1 FROM lead_activities la
+                WHERE la.lead_id = fc.lead_id
+                  AND la.activity_type IN ('disposition', 'call_attempt')
+                  AND json_extract(la.metadata, '$.call_log_id') = fc.id
+                  AND la.metadata LIKE '%"verification_flag":"mismatch_%'
+              ) THEN 'mismatch'
+              WHEN EXISTS (
+                SELECT 1 FROM lead_activities la
+                WHERE la.lead_id = fc.lead_id
+                  AND la.activity_type IN ('disposition', 'call_attempt')
+                  AND json_extract(la.metadata, '$.call_log_id') = fc.id
+              ) THEN 'verified'
+              ELSE 'unlogged'
+            END AS verificationStatus
+          FROM filtered_calls fc
+          LEFT JOIN leads l ON fc.lead_id = l.id
+          LEFT JOIN users u ON fc.resolved_user_id = u.id
+          ${drillWhere}
+          ORDER BY fc.call_timestamp DESC
+          LIMIT @limit OFFSET @offset
+        `)
+        .all(callParams) as any[];
+
+      return {
+        mode: "calls",
+        title: callModes[drilldownType],
+        total: totalRow?.cnt || 0,
+        page,
+        pageSize,
+        rows: rawRows,
+      };
+    }
+
+    // Leads mode
+    const leadTitles: Record<string, string> = {
+      duration_leads: "Leads by Call Duration",
+      won_leads: "Won / Admitted Leads",
+      unlogged_leads: "Unlogged Leads (No Disposition)",
+      leads_dialled: "Dialled Leads",
+      disp_without_log: "Dispositions Without Verified Call Log",
+      mismatch_dials: "Verification Mismatch Leads",
+      disposition_dialled: "Leads by Disposition",
+      funnel_moves: "Funnel Stage Movements",
+      stage_won_moves: "Won Stage Transitions",
+    };
+
+    const leadConds: string[] = [];
+    const leadParams: Record<string, any> = { ...csParams, limit: pageSize, offset };
+
+    if (userScope && !userScope.canViewAllLeads) {
+      leadConds.push("leads.assigned_to = @l_mandatory_uid");
+      leadParams.l_mandatory_uid = userScope.userId;
+    } else if (params.assigned_to && params.assigned_to !== "all") {
+      if (params.assigned_to === "unassigned") {
+        leadConds.push("leads.assigned_to IS NULL");
+      } else {
+        leadConds.push("leads.assigned_to = @l_assigned_to");
+        leadParams.l_assigned_to = params.assigned_to;
+      }
+    }
+    if (params.campaign_id && params.campaign_id !== "all") {
+      leadConds.push("leads.campaign_id = @l_campaign_id");
+      leadParams.l_campaign_id = params.campaign_id;
+    }
+    if (params.status && params.status !== "all") {
+      leadConds.push("leads.status = @l_status");
+      leadParams.l_status = params.status;
+    }
+    if (params.disposition_id && params.disposition_id !== "all") {
+      leadConds.push("leads.disposition_id = @l_disp_id");
+      leadParams.l_disp_id = params.disposition_id;
+    }
+    if (params.stream && params.stream !== "all") {
+      leadConds.push("json_extract(leads.raw_attributes, '$.stream') = @l_stream");
+      leadParams.l_stream = params.stream;
+    }
+    if (typeof params.min_score === "number" && params.min_score > 0) {
+      leadConds.push("CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER) >= @l_min_score");
+      leadParams.l_min_score = params.min_score;
+    }
+
+    // Activity date/user filters for activity-driven drilldowns
+    const actFilterConds: string[] = [];
+    if (userScope && !userScope.canViewAllLeads) {
+      actFilterConds.push("la.performed_by_id = @act_uid");
+      leadParams.act_uid = userScope.userId;
+    } else if (params.assigned_to && params.assigned_to !== "all" && params.assigned_to !== "unassigned") {
+      actFilterConds.push("la.performed_by_id = @act_uid");
+      leadParams.act_uid = params.assigned_to;
+    }
+    if (sqlDateFrom) {
+      actFilterConds.push("REPLACE(SUBSTR(la.created_at, 1, 19), 'T', ' ') >= @act_from");
+      leadParams.act_from = sqlDateFrom;
+    }
+    if (sqlDateTo) {
+      actFilterConds.push("REPLACE(SUBSTR(la.created_at, 1, 19), 'T', ' ') <= @act_to");
+      leadParams.act_to = sqlDateTo;
+    }
+    const hasSpecificCallerId = Boolean(
+      extra.callerId &&
+      extra.callerId !== "all" &&
+      extra.callerId !== "__unmapped__" &&
+      extra.callerId !== "__system__"
+    );
+    if (hasSpecificCallerId) {
+      leadParams.extra_caller_id = extra.callerId;
+    }
+
+    const isLeadTableDateDrill =
+      drilldownType === "won_leads" ||
+      drilldownType === "unlogged_leads" ||
+      drilldownType === "disposition_dialled";
+
+    if (isLeadTableDateDrill) {
+      if (sqlDateFrom) {
+        leadConds.push("REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' ') >= @l_date_from");
+        leadParams.l_date_from = sqlDateFrom;
+      }
+      if (sqlDateTo) {
+        leadConds.push("REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' ') <= @l_date_to");
+        leadParams.l_date_to = sqlDateTo;
+      }
+    }
+
+    if (extra.dispositionId && extra.dispositionId !== "all") {
+      leadConds.push("leads.disposition_id = @extra_disp_id");
+      leadParams.extra_disp_id = extra.dispositionId;
+    }
+
+    if (drilldownType === "won_leads") {
+      leadConds.push(
+        "(leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1))"
+      );
+      if (hasSpecificCallerId) {
+        leadConds.push("leads.assigned_to = @extra_caller_id");
+      } else if (extra.callerId === "__unmapped__") {
+        leadConds.push("leads.assigned_to IS NULL");
+      }
+    } else if (drilldownType === "unlogged_leads") {
+      leadConds.push("leads.disposition_id IS NULL");
+      if (hasSpecificCallerId) {
+        leadConds.push("leads.assigned_to = @extra_caller_id");
+      } else if (extra.callerId === "__unmapped__") {
+        leadConds.push("leads.assigned_to IS NULL");
+      }
+    } else if (drilldownType === "disposition_dialled") {
+      if (!extra.dispositionId || extra.dispositionId === "all") {
+        leadConds.push("leads.disposition_id IS NOT NULL");
+      }
+      if (hasSpecificCallerId) {
+        leadConds.push("leads.assigned_to = @extra_caller_id");
+      } else if (extra.callerId === "__unmapped__") {
+        leadConds.push("leads.assigned_to IS NULL");
+      }
+    } else if (drilldownType === "duration_leads") {
+      const callerSub =
+        extra.callerId && extra.callerId !== "all"
+          ? extra.callerId === "__unmapped__"
+            ? "AND fc.resolved_user_id IS NULL"
+            : "AND fc.resolved_user_id = @extra_caller_id"
+          : "";
+      leadConds.push(`EXISTS (SELECT 1 FROM filtered_calls fc WHERE fc.lead_id = leads.id AND fc.duration_sec > 0 ${callerSub})`);
+    } else if (drilldownType === "leads_dialled") {
+      const callerSub =
+        extra.callerId && extra.callerId !== "all"
+          ? extra.callerId === "__unmapped__"
+            ? "AND fc.resolved_user_id IS NULL"
+            : "AND fc.resolved_user_id = @extra_caller_id"
+          : "";
+      leadConds.push(`EXISTS (SELECT 1 FROM filtered_calls fc WHERE fc.lead_id = leads.id AND fc.dir = 'outbound' ${callerSub})`);
+    } else if (drilldownType === "disp_without_log") {
+      const callerSub =
+        extra.callerId && extra.callerId !== "all" && extra.callerId !== "__system__"
+          ? "AND la.performed_by_id = @extra_caller_id"
+          : "";
+      const actExtra = actFilterConds.length > 0 ? `AND ${actFilterConds.join(" AND ")}` : "";
+      leadConds.push(`EXISTS (
+        SELECT 1 FROM lead_activities la
+        WHERE la.lead_id = leads.id
+          AND la.activity_type IN ('disposition', 'call_attempt')
+          AND COALESCE(la.metadata, '') NOT LIKE '%"call_verified":"exempt"%'
+          AND COALESCE(la.metadata, '') NOT LIKE '%"call_verified":true%'
+          ${actExtra}
+          ${callerSub}
+      )`);
+    } else if (drilldownType === "mismatch_dials") {
+      const callerSub =
+        extra.callerId && extra.callerId !== "all" && extra.callerId !== "__system__"
+          ? "AND la.performed_by_id = @extra_caller_id"
+          : "";
+      const actExtra = actFilterConds.length > 0 ? `AND ${actFilterConds.join(" AND ")}` : "";
+      leadConds.push(`EXISTS (
+        SELECT 1 FROM lead_activities la
+        WHERE la.lead_id = leads.id
+          AND la.activity_type IN ('disposition', 'call_attempt')
+          AND la.metadata LIKE '%"verification_flag":"mismatch_%'
+          ${actExtra}
+          ${callerSub}
+      )`);
+    } else if (drilldownType === "funnel_moves" || drilldownType === "stage_won_moves") {
+      const callerSub =
+        extra.callerId && extra.callerId !== "all" && extra.callerId !== "__system__"
+          ? "AND la.performed_by_id = @extra_caller_id"
+          : "";
+      const wonSub =
+        drilldownType === "stage_won_moves"
+          ? "AND la.new_value IN ('Admitted', 'Converted', 'Won')"
+          : "";
+      const actExtra = actFilterConds.length > 0 ? `AND ${actFilterConds.join(" AND ")}` : "";
+      leadConds.push(`EXISTS (
+        SELECT 1 FROM lead_activities la
+        WHERE la.lead_id = leads.id
+          AND la.activity_type = 'stage_change'
+          ${wonSub}
+          ${actExtra}
+          ${callerSub}
+      )`);
+    }
+
+    if (extra.search && extra.search.trim()) {
+      leadParams.search_like = `%${extra.search.trim().toLowerCase()}%`;
+      leadConds.push(`(
+        LOWER(COALESCE(leads.name, '')) LIKE @search_like
+        OR LOWER(COALESCE(leads.phone, '')) LIKE @search_like
+        OR LOWER(COALESCE(leads.lead_code, '')) LIKE @search_like
+        OR LOWER(COALESCE(d.name, '')) LIKE @search_like
+        OR LOWER(COALESCE(u.name, '')) LIKE @search_like
+      )`);
+    }
+
+    const leadWhere = leadConds.length > 0 ? `WHERE ${leadConds.join(" AND ")}` : "";
+    const orderBy =
+      drilldownType === "duration_leads"
+        ? "totalDurationSec DESC, callsCount DESC, leads.id DESC"
+        : drilldownType === "leads_dialled" || drilldownType === "disposition_dialled"
+        ? "callsCount DESC, totalDurationSec DESC, leads.id DESC"
+        : "lastActivityAt DESC, leads.id DESC";
+
+    const totalRow = db
+      .prepare(`
+        ${filteredCallsCte}
+        SELECT COUNT(*) AS cnt
+        FROM leads
+        LEFT JOIN dispositions d ON leads.disposition_id = d.id
+        LEFT JOIN users u ON leads.assigned_to = u.id
+        ${leadWhere}
+      `)
+      .get(leadParams) as { cnt: number } | undefined;
+
+    const rows = db
+      .prepare(`
+        ${filteredCallsCte}
+        , lead_calls AS (
+          SELECT
+            lead_id,
+            COUNT(*) AS callsCount,
+            COALESCE(SUM(duration_sec), 0) AS totalDurationSec
+          FROM filtered_calls
+          WHERE lead_id IS NOT NULL
+          GROUP BY lead_id
+        )
+        SELECT
+          leads.id,
+          leads.lead_code AS leadCode,
+          COALESCE(leads.name, 'Student Applicant') AS name,
+          COALESCE(leads.phone, '—') AS phone,
+          leads.status,
+          d.name AS dispositionName,
+          u.name AS callerName,
+          COALESCE(lc.callsCount, 0) AS callsCount,
+          COALESCE(lc.totalDurationSec, 0) AS totalDurationSec,
+          (
+            SELECT COALESCE(NULLIF(TRIM(la.old_value), ''), 'Unknown') || ' -> ' || COALESCE(NULLIF(TRIM(la.new_value), ''), 'Unknown')
+            FROM lead_activities la
+            WHERE la.lead_id = leads.id AND la.activity_type = 'stage_change'
+            ORDER BY la.created_at DESC, la.id DESC
+            LIMIT 1
+          ) AS lastTransition,
+          COALESCE(
+            (SELECT MAX(la.created_at) FROM lead_activities la WHERE la.lead_id = leads.id),
+            leads.updated_at,
+            leads.created_at
+          ) AS lastActivityAt
+        FROM leads
+        LEFT JOIN dispositions d ON leads.disposition_id = d.id
+        LEFT JOIN users u ON leads.assigned_to = u.id
+        LEFT JOIN lead_calls lc ON lc.lead_id = leads.id
+        ${leadWhere}
+        ORDER BY ${orderBy}
+        LIMIT @limit OFFSET @offset
+      `)
+      .all(leadParams) as any[];
+
+    return {
+      mode: "leads",
+      title: leadTitles[drilldownType] || "Leads Drilldown",
+      total: totalRow?.cnt || 0,
+      page,
+      pageSize,
+      rows,
     };
   }
 
@@ -5837,6 +6758,11 @@ export class LeadsService {
       );
 
     const leadId = Number(res.lastInsertRowid);
+    try {
+      CallSyncService.relinkUnmatchedCalls([leadId]);
+    } catch {
+      // non-blocking
+    }
     this.logLeadActivity({
       lead_id: leadId,
       activity_type: "created",
@@ -5950,6 +6876,11 @@ export class LeadsService {
       performed_by_name: currentUser?.name || "API",
       performed_by_role: currentUser?.role || "admin",
     });
+    try {
+      CallSyncService.relinkUnmatchedCalls([targetId]);
+    } catch {
+      // non-blocking
+    }
 
     const updated = this.getLeadById(targetId);
     WebhookService.dispatch("lead.updated", { lead: updated, matched_label: existingMatches[0].matched_label });

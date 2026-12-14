@@ -303,22 +303,40 @@ export class CallSyncService {
          user_id = excluded.user_id,
          updated_at = CURRENT_TIMESTAMP`
     );
+    const backfillLogsStmt = db.prepare(
+      `UPDATE callsync_logs SET user_id = ? WHERE caller_id = ?`
+    );
     db.transaction(() => {
       for (const m of mappings) {
         if (!m.caller_id) continue;
-        stmt.run(Number(m.caller_id), m.caller_name || null, m.employee_id || null, m.user_id || null);
+        const callerId = Number(m.caller_id);
+        const targetUserId = m.user_id || null;
+        stmt.run(callerId, m.caller_name || null, m.employee_id || null, targetUserId);
+        backfillLogsStmt.run(targetUserId, callerId);
       }
     })();
   }
 
-  private static buildLeadNumberIndex(): Map<string, LeadNumberIndexEntry[]> {
+  private static buildLeadNumberIndex(leadIds?: number[]): Map<string, LeadNumberIndexEntry[]> {
     const db = getDatabase();
     const defaultCc = getDefaultCountryCode();
-    const rows = db
-      .prepare(
-        "SELECT id, phone, whatsapp_phone, alternate_contacts, raw_attributes, assigned_to, updated_at FROM leads"
-      )
-      .all() as any[];
+    const cleanIds = Array.isArray(leadIds)
+      ? leadIds.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+      : [];
+    const rows =
+      cleanIds.length > 0
+        ? (db
+            .prepare(
+              `SELECT id, phone, whatsapp_phone, alternate_contacts, raw_attributes, assigned_to, updated_at
+               FROM leads
+               WHERE id IN (${cleanIds.map(() => "?").join(",")})`
+            )
+            .all(...cleanIds) as any[])
+        : (db
+            .prepare(
+              "SELECT id, phone, whatsapp_phone, alternate_contacts, raw_attributes, assigned_to, updated_at FROM leads"
+            )
+            .all() as any[]);
 
     const index = new Map<string, LeadNumberIndexEntry[]>();
     const addEntry = (rawPhone: string | null | undefined, label: string, row: any) => {
@@ -787,6 +805,9 @@ export class CallSyncService {
       }
     }
 
+    const relinked = this.relinkUnmatchedCalls();
+    matched += relinked;
+
     db.prepare(
       `UPDATE callsync_settings
        SET last_synced_at = CURRENT_TIMESTAMP,
@@ -795,7 +816,7 @@ export class CallSyncService {
        WHERE id = 1`
     ).run(`Synced ${synced} (${matched} matched, ${unmatched} unmatched)`, synced);
 
-    if (synced > 0) {
+    if (synced > 0 || relinked > 0) {
       SyncService.publish("system", "callsync_updated");
     }
 
@@ -805,6 +826,63 @@ export class CallSyncService {
     }
 
     return { synced, matched, unmatched };
+  }
+
+  /**
+   * Matches any existing unmatched callsync_logs (lead_id IS NULL) against current leads.
+   * Safe and fast to call after lead uploads/imports, manual lead creation, or CallSync sync.
+   */
+  static relinkUnmatchedCalls(leadIds?: number[]): number {
+    const leadIndex = this.buildLeadNumberIndex(leadIds);
+    if (leadIndex.size === 0) return 0;
+
+    const db = getDatabase();
+    const defaultCc = getDefaultCountryCode();
+    const unmatchedRows = db
+      .prepare(
+        `SELECT cs.id, cs.contact_number, cs.phone_digits, cs.user_id, ccm.user_id AS mapped_user_id
+         FROM callsync_logs cs
+         LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
+         WHERE cs.lead_id IS NULL`
+      )
+      .all() as Array<{
+        id: number;
+        contact_number: string;
+        phone_digits: string;
+        user_id: string | null;
+        mapped_user_id: string | null;
+      }>;
+
+    if (unmatchedRows.length === 0) return 0;
+
+    const updateStmt = db.prepare(
+      `UPDATE callsync_logs
+       SET lead_id = ?, matched_label = ?, user_id = COALESCE(user_id, ?)
+       WHERE id = ?`
+    );
+
+    let relinked = 0;
+    db.transaction(() => {
+      for (const row of unmatchedRows) {
+        const raw = row.contact_number || row.phone_digits || "";
+        const norm = normalizeAndValidatePhone(raw, defaultCc);
+        const phoneKey = norm.valid ? norm.local10 : String(row.phone_digits || raw).replace(/[^0-9]/g, "").slice(-10);
+        if (phoneKey.length < 7) continue;
+
+        const effectiveUserId = row.user_id || row.mapped_user_id || null;
+        const targets = this.resolveMatchingLeads(leadIndex, phoneKey, effectiveUserId);
+        if (targets.length === 0) continue;
+
+        const primary = targets[0];
+        updateStmt.run(primary.leadId, primary.label, effectiveUserId, row.id);
+        relinked++;
+      }
+    })();
+
+    if (relinked > 0) {
+      SyncService.publish("system", "callsync_updated");
+    }
+    return relinked;
   }
 
   private static computeVerificationFlag(isUnreachable: boolean, durationSec: number):
@@ -1933,12 +2011,28 @@ export class CallSyncService {
     return { leadId, leadCode, linkedCalls: linked.linkedCalls };
   }
 
+  static resolveRecordingUrl(rawUrl?: string | null, apiUrl?: string | null): string | null {
+    const raw = String(rawUrl || "").trim();
+    if (!raw) return null;
+    if (/^https?:\/\//i.test(raw)) return raw;
+    try {
+      const base = apiUrl || this.getRawSettings().api_url || "";
+      if (!base) return raw;
+      return new URL(raw, base).toString();
+    } catch {
+      return raw;
+    }
+  }
+
   static getRecentCallsForLead(leadId: number, limit = 10) {
     const db = getDatabase();
+    const apiUrl = this.getRawSettings().api_url;
     const logs = db
       .prepare(
         `SELECT l.id, l.call_type, l.duration_sec, l.ring_sec, l.contact_number, l.matched_label,
-                l.caller_name, l.user_id, l.call_timestamp, l.call_time_ist,
+                l.caller_name, l.user_id, l.call_timestamp, l.call_time_ist, l.recording_url, l.note,
+                l.sim_label, l.contact_name, l.attempts_after_missed, l.never_attended,
+                l.callback_after_sec, l.attempt_summary,
                 u.name AS crm_user_name
          FROM callsync_logs l
          LEFT JOIN users u ON l.user_id = u.id
@@ -1981,6 +2075,14 @@ export class CallSyncService {
         user_id: l.user_id,
         call_timestamp: l.call_timestamp,
         call_time_ist: l.call_time_ist,
+        recording_url: this.resolveRecordingUrl(l.recording_url, apiUrl),
+        note: l.note || null,
+        sim_label: l.sim_label || null,
+        contact_name: l.contact_name || null,
+        attempts_after_missed: l.attempts_after_missed ?? null,
+        never_attended: Boolean(l.never_attended),
+        callback_after_sec: l.callback_after_sec ?? null,
+        attempt_summary: l.attempt_summary || null,
         is_already_logged: linkedCallIds.has(Number(l.id)),
       };
     });

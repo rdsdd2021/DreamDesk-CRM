@@ -4,6 +4,27 @@ All notable changes, architectural enhancements, schema migrations, and feature 
 
 ---
 
+## [v2.1.0] — 2026-12-14
+
+### 🏢 Workspace Domain & Terminology (Phase 1 Industry Packs + `is_won`)
+- **Configurable Workspace Terminology (`workspaceConfigService.ts`, `WorkspaceSettingsModal.tsx`, `/api/workspace/config`)**: Added `WorkspaceConfig` (`workspace_name`, `domain_preset`, `entity_singular`/`plural`, `agent_singular`/`plural`, `won_label`, `timezone`, `currency`) persisted in `crm_policies` (`workspace_settings`) with 5 one-click Industry Packs (`general`, `b2b_sales`, `real_estate`, `healthcare`, `admissions`) that seed terminology, pipeline stages, and custom fields.
+- **Database-Backed Won Flag (`is_won`)**: Added `is_won` on `disposition_categories` so analytics and funnel reporting respect each workspace's configured winning outcome stage rather than hardcoded labels.
+
+### 📊 Analytics Funnel Movement, Caller Audit Matrix & Drill-Down Drawer
+- **Funnel Movement & Caller Audit Matrix (`AnalyticsDashboard.tsx`)**: Added **Funnel Movement (by Caller)** and Caller Audit metrics tracking stage transitions, won conversions, disposition-vs-call-log discrepancies, and mismatch dials.
+- **Interactive Analytics Drill-Down Drawer (`AnalyticsDrilldownDrawer.tsx`, `/api/analytics/drilldown`)**: Added paginated, searchable slide-over drill-downs across 15 `AnalyticsDrilldownType` modes (`all_calls`, `connected_calls`, `short_drop_calls`, `missed_inbound`, `unmatched_calls`, `duration_leads`, `won_leads`, `unlogged_leads`, `leads_dialled`, `disp_without_log`, `log_without_disp`, `mismatch_dials`, `disposition_dialled`, `funnel_moves`, `stage_won_moves`).
+- **Calculation Tooltips (`src/components/ui/InfoTip.tsx`)**: Added `<InfoTip />` metric tooltips showing the exact label, formula, and calculation description on analytics KPIs and audit headers.
+
+### 📞 Unified Activity Timeline, CallSync Recording Playback & Auto-Relink
+- **Unified Activity Timeline & Full Call States (`LeadTimeline.tsx`)**: Unified timeline rendering with full CallSync call-type state pills (`Outgoing`, `Incoming`, `Short Drop`, `Not Picked`, `Missed`, `Rejected`) and inline CallSync audio recording playback.
+- **Auto-Relink on Sync & Import (`callSyncService.ts`, `leadsService.ts`)**: Added `CallSyncService.relinkUnmatchedCalls()` to automatically link previously unmatched `callsync_logs` to leads whenever new leads are imported or CallSync runs.
+
+### 📋 Leads Table Quick Outcome Modal & Table Alignment
+- **Log Call Outcome Modal (`LeadsTable.tsx`)**: Added a quick **Log Call Outcome** dialog triggered directly from table rows for fast disposition capture without opening the full drawer.
+- **Checkbox Column Alignment (`LeadsTable.tsx`)**: Standardized the selection checkbox column (`w-12 min-w-[44px] !px-3 text-center`) across header, skeleton, and body rows.
+
+---
+
 ## [v2.0.0] — 2026-12-13
 
 ### 📞 Linkmy CallSync Integration, Auto-RNR State Machine & 3-Tier Timeline

@@ -10,8 +10,11 @@ import {
   Disposition,
   DispositionCategory,
   AnalyticsReportData,
+  AnalyticsDrilldownType,
 } from "@/types/crm";
 import { VisualSalesFunnel } from "@/components/crm/VisualSalesFunnel";
+import { AnalyticsDrilldownDrawer } from "@/components/crm/AnalyticsDrilldownDrawer";
+import { InfoTip } from "@/components/ui/InfoTip";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,6 +84,7 @@ interface AnalyticsDashboardProps {
   statusBreakdown: Record<string, number>;
   onNavigateToFilter: (facetKey: string, value: string) => void;
   currentUser?: User | null;
+  onOpenLead?: (leadId: number) => void;
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -166,6 +170,7 @@ export function AnalyticsDashboard({
   statusBreakdown: initialStatusBreakdown,
   onNavigateToFilter,
   currentUser,
+  onOpenLead,
 }: AnalyticsDashboardProps) {
   // Filter States
   const [datePreset, setDatePreset] = useState<string>("all");
@@ -188,6 +193,34 @@ export function AnalyticsDashboard({
 
   // Active Report Tab: counselor, campaigns, sample
   const [activeReportTab, setActiveReportTab] = useState<"counselors" | "campaigns" | "drilldown">("counselors");
+
+  // Drill-Down Drawer State
+  const [drilldownState, setDrilldownState] = useState<{
+    open: boolean;
+    drilldownType: AnalyticsDrilldownType | null;
+    callerId?: string | null;
+    dispositionId?: string | null;
+    title?: string;
+  }>({
+    open: false,
+    drilldownType: null,
+  });
+
+  const openDrilldown = useCallback(
+    (
+      drilldownType: AnalyticsDrilldownType,
+      opts?: { callerId?: string | null; dispositionId?: string | null; title?: string }
+    ) => {
+      setDrilldownState({
+        open: true,
+        drilldownType,
+        callerId: opts?.callerId ?? null,
+        dispositionId: opts?.dispositionId ?? null,
+        title: opts?.title,
+      });
+    },
+    []
+  );
 
   // Call Sync Trend & Numbers Called Drill-Down States
   const [callSyncTrendMode, setCallSyncTrendMode] = useState<"volume" | "duration">("volume");
@@ -555,6 +588,9 @@ export function AnalyticsDashboard({
     let weightedConnDurationSec = 0;
     let verifiedCount = 0;
     let mismatchCount = 0;
+    let leadsDialled = 0;
+    let dispWithoutLogCount = 0;
+    let logWithoutDispCount = 0;
 
     for (const c of rows) {
       const cTotal = c.totalCalls ?? c.calls_in_period ?? 0;
@@ -572,6 +608,9 @@ export function AnalyticsDashboard({
       weightedConnDurationSec += (c.avgConnectedDurationSec ?? 0) * cConn;
       verifiedCount += c.verifiedCount ?? 0;
       mismatchCount += c.mismatchCount ?? 0;
+      leadsDialled += c.leadsDialled ?? 0;
+      dispWithoutLogCount += c.dispWithoutLogCount ?? 0;
+      logWithoutDispCount += c.logWithoutDispCount ?? 0;
     }
 
     const avgConnectedDurationSec = connectedCalls > 0 ? Math.round(weightedConnDurationSec / connectedCalls) : 0;
@@ -592,6 +631,9 @@ export function AnalyticsDashboard({
       connectPct,
       verifiedCount,
       mismatchCount,
+      leadsDialled,
+      dispWithoutLogCount,
+      logWithoutDispCount,
     };
   }, [reportData?.counselorBreakdown]);
 
@@ -888,6 +930,52 @@ export function AnalyticsDashboard({
         </div>
       </div>
 
+      {/* Actionable Insights Strip */}
+      {reportData?.insights && reportData.insights.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-2">
+          {reportData.insights.map((insight) => {
+            const severityStyles =
+              insight.severity === "warning"
+                ? "border-amber-500/30 bg-amber-500/5 hover:bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                : insight.severity === "success"
+                  ? "border-emerald-500/30 bg-emerald-500/5 hover:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                  : "border-blue-500/30 bg-blue-500/5 hover:bg-blue-500/10 text-blue-800 dark:text-blue-300";
+
+            const dotColor =
+              insight.severity === "warning"
+                ? "bg-amber-500"
+                : insight.severity === "success"
+                  ? "bg-emerald-500"
+                  : "bg-blue-500";
+
+            return (
+              <button
+                key={insight.id}
+                type="button"
+                onClick={() =>
+                  openDrilldown(insight.drilldownType, {
+                    callerId: insight.callerId ?? null,
+                    title: insight.title,
+                  })
+                }
+                className={`text-left rounded-lg border px-3 py-2 transition-colors cursor-pointer group ${severityStyles}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotColor}`} />
+                    <span className="text-xs font-semibold truncate">{insight.title}</span>
+                  </div>
+                  <ArrowUpRight className="w-3.5 h-3.5 shrink-0 opacity-60 group-hover:opacity-100 transition-opacity" />
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2 leading-snug">
+                  {insight.detail}
+                </p>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Section Sub-Tabs (Attio underline tabs) */}
       <div className="flex items-center gap-5 border-b border-border">
         {[
@@ -923,7 +1011,13 @@ export function AnalyticsDashboard({
           {/* a) Neutral KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">Total Leads</div>
+              <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <span>Total Leads</span>
+                <InfoTip
+                  label="Total Leads"
+                  description="Total CRM leads matching your current date, counselor, campaign, and source filters."
+                />
+              </div>
               <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">{summary.totalLeads.toLocaleString()}</div>
               <p className="text-[11px] text-muted-foreground truncate tabular-nums">
                 {summary.assignedCount.toLocaleString()} assigned · {summary.unassignedCount.toLocaleString()} pool
@@ -931,7 +1025,14 @@ export function AnalyticsDashboard({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">Conversion %</div>
+              <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <span>Conversion %</span>
+                <InfoTip
+                  label="Conversion Rate"
+                  formula="(Won Leads / Total Leads) × 100"
+                  description="Percentage of filtered leads that reached a Won / Admitted outcome."
+                />
+              </div>
               <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">{summary.conversionRate}%</div>
               <p className="text-[11px] text-muted-foreground truncate tabular-nums">
                 {summary.admittedCount.toLocaleString()} won · {summary.interestedCount.toLocaleString()} interested
@@ -939,7 +1040,14 @@ export function AnalyticsDashboard({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">Total Calls</div>
+              <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <span>Total Calls</span>
+                <InfoTip
+                  label="Total Calls & Dials"
+                  formula="Dialled + Inbound + Missed"
+                  description="All synced SIM/device call records logged in the selected date window."
+                />
+              </div>
               <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
                 {(reportData?.callSync?.totalCalls ?? summary.callsLogged).toLocaleString()}
               </div>
@@ -951,7 +1059,14 @@ export function AnalyticsDashboard({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">Unique Connected</div>
+              <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <span>Unique Connected</span>
+                <InfoTip
+                  label="Unique Connected (>=5s)"
+                  formula="Distinct phone numbers with >= 5s talk time"
+                  description="Unique numbers that stayed connected for at least 5 seconds, excluding short drops and unanswered rings."
+                />
+              </div>
               <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
                 {(reportData?.callSync?.totalUniqueConnected ?? reportData?.summary.connectedCalls ?? 0).toLocaleString()}
               </div>
@@ -963,7 +1078,14 @@ export function AnalyticsDashboard({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">Talk Duration</div>
+              <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <span>Talk Duration</span>
+                <InfoTip
+                  label="Talk Duration"
+                  formula="Sum of connected call seconds"
+                  description="Cumulative duration across all synced calls in the selected window, plus average per connected call."
+                />
+              </div>
               <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
                 {formatDuration(reportData?.callSync?.totalDurationSec ?? 0)}
               </div>
@@ -975,7 +1097,14 @@ export function AnalyticsDashboard({
             </div>
 
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <div className="text-xs font-medium text-muted-foreground">Profile Score</div>
+              <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                <span>Profile Score</span>
+                <InfoTip
+                  label="Avg Profile Score"
+                  formula="Primary/Academic + Call Outcome - Attempt Penalty"
+                  description="Average 0–100 lead priority score combining profile completeness and recent call outcomes."
+                />
+              </div>
               <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
                 {summary.avgScore} <span className="text-xs font-normal text-muted-foreground">/ 100</span>
               </div>
@@ -1061,6 +1190,189 @@ export function AnalyticsDashboard({
               </CardContent>
             </Card>
           )}
+
+          {/* b2) Funnel Movement (by Caller) & Top Stage Transitions */}
+          {reportData?.funnelMovement &&
+            (reportData.funnelMovement.byCaller.length > 0 || reportData.funnelMovement.topTransitions.length > 0) && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
+                <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden lg:col-span-7">
+                  <CardHeader className="p-3 bg-muted/20 border-b border-border">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <CardTitle className="text-sm font-semibold text-foreground">Funnel Movement (by Caller)</CardTitle>
+                        <CardDescription className="text-xs">
+                          Stage progressions, won/lost moves, and disposition updates in selected window
+                        </CardDescription>
+                      </div>
+                      <Badge variant="outline" className="font-mono tabular-nums text-[11px]">
+                        {reportData.funnelMovement.totalMovedLeads} moved · {reportData.funnelMovement.totalTransitions} transitions
+                      </Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <div className="overflow-x-auto">
+                      <table className={TABLE_GRID_CLASSES}>
+                        <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                          <tr>
+                            <th className="py-2 px-3 font-medium">Caller</th>
+                            <th className="py-2 px-2.5 text-right font-medium">
+                              <span className="inline-flex items-center gap-1 justify-end">
+                                Moved Leads
+                                <InfoTip
+                                  label="Moved Leads"
+                                  description="Distinct leads whose funnel stage was updated by this caller in the selected window."
+                                />
+                              </span>
+                            </th>
+                            <th className="py-2 px-2.5 text-right font-medium">
+                              <span className="inline-flex items-center gap-1 justify-end">
+                                Progressed
+                                <InfoTip
+                                  label="Progressed"
+                                  description="Stage transitions that moved a lead forward to a later funnel stage."
+                                />
+                              </span>
+                            </th>
+                            <th className="py-2 px-2.5 text-right font-medium">
+                              <span className="inline-flex items-center gap-1 justify-end">
+                                Won Moves
+                                <InfoTip
+                                  label="Won Moves"
+                                  description="Transitions into a Won / Admitted stage recorded by this caller."
+                                />
+                              </span>
+                            </th>
+                            <th className="py-2 px-2.5 text-right font-medium">
+                              <span className="inline-flex items-center gap-1 justify-end">
+                                Lost Moves
+                                <InfoTip
+                                  label="Lost Moves"
+                                  description="Transitions into a Lost / Closed-Lost stage recorded by this caller."
+                                />
+                              </span>
+                            </th>
+                            <th className="py-2 px-3 text-right font-medium">
+                              <span className="inline-flex items-center gap-1 justify-end">
+                                Disp. Updates
+                                <InfoTip
+                                  label="Disposition Updates"
+                                  description="Total disposition changes logged by this caller in the selected window."
+                                />
+                              </span>
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportData.funnelMovement.byCaller.map((row) => (
+                            <tr key={row.callerId} className="hover:bg-muted/30 transition-colors">
+                              <td className="py-1.5 px-3 font-medium">
+                                <div className="flex items-center gap-2">
+                                  <div
+                                    className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
+                                    style={{ backgroundColor: row.avatarColor || "#3b82f6" }}
+                                  >
+                                    {row.callerName.charAt(0)}
+                                  </div>
+                                  <span className="text-foreground whitespace-nowrap">{row.callerName}</span>
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openDrilldown("funnel_moves", {
+                                      callerId: row.callerId,
+                                      title: `${row.callerName} — Moved Leads`,
+                                    })
+                                  }
+                                  className="text-blue-600 dark:text-blue-400 hover:underline font-semibold cursor-pointer"
+                                >
+                                  {row.totalMovedLeads.toLocaleString()}
+                                </button>
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-foreground">
+                                {row.progressedCount.toLocaleString()}
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openDrilldown("stage_won_moves", {
+                                      callerId: row.callerId,
+                                      title: `${row.callerName} — Won Moves`,
+                                    })
+                                  }
+                                  className="text-emerald-600 dark:text-emerald-400 hover:underline font-semibold cursor-pointer"
+                                >
+                                  {row.wonMovesCount.toLocaleString()}
+                                </button>
+                              </td>
+                              <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                                {row.lostMovesCount.toLocaleString()}
+                              </td>
+                              <td className="py-1.5 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                                {row.dispositionUpdatesCount.toLocaleString()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden lg:col-span-5">
+                  <CardHeader className="p-3 bg-muted/20 border-b border-border">
+                    <CardTitle className="text-sm font-semibold text-foreground">Top Stage Transitions</CardTitle>
+                    <CardDescription className="text-xs">
+                      Most frequent stage-to-stage movements and active callers
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    <div className="overflow-x-auto">
+                      <table className={TABLE_GRID_CLASSES}>
+                        <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                          <tr>
+                            <th className="py-2 px-3 font-medium">Transition</th>
+                            <th className="py-2 px-2.5 font-medium">Callers</th>
+                            <th className="py-2 px-3 text-right font-medium">Count</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {reportData.funnelMovement.topTransitions.map((tr, idx) => (
+                            <tr key={`${tr.fromStage}-${tr.toStage}-${idx}`} className="hover:bg-muted/30 transition-colors">
+                              <td className="py-1.5 px-3">
+                                <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                                  <span className="truncate max-w-[110px]">{tr.fromStage}</span>
+                                  <ArrowRight className="w-3 h-3 text-muted-foreground shrink-0" />
+                                  <span className="truncate max-w-[110px]">{tr.toStage}</span>
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-2.5">
+                                <div className="flex flex-wrap gap-1">
+                                  {tr.callers.map((c) => (
+                                    <span
+                                      key={c.name}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-[10px] text-foreground"
+                                    >
+                                      {c.name}
+                                      <span className="font-mono text-muted-foreground">({c.count})</span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-1.5 px-3 text-right font-mono font-semibold tabular-nums text-foreground">
+                                {tr.count.toLocaleString()}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </CardContent>
+                </Card>
+              </div>
+            )}
 
           {/* c) Lead Status & Primary Attribute Visuals */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
@@ -1392,66 +1704,523 @@ export function AnalyticsDashboard({
       {/* CALL SYNC & CALLING INTELLIGENCE SECTION */}
       {reportData?.callSync && (
         <div className="space-y-3">
-          {/* 6 Neutral Call Sync KPI Tiles */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-2">
-            <div className="px-3 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Total Calls</span>
-              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalCalls.toLocaleString()}</div>
-              <p className="text-[11px] text-muted-foreground leading-snug tabular-nums">
-                Dial <strong className="font-medium text-foreground">{reportData.callSync.totalDialled}</strong> · In{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.totalInbound}</strong> · Miss{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.totalMissed}</strong> · Rej{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.totalRejected}</strong>
-              </p>
-            </div>
-
-            <div className="px-3 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Total Dialled</span>
-              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalDialled.toLocaleString()}</div>
-              <p className="text-[11px] text-muted-foreground leading-snug tabular-nums">
-                &ge;5s <strong className="font-medium text-foreground">{reportData.callSync.outboundConnected}</strong> · 1–4s{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.outboundShortDrop}</strong> · 0s{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.outboundUnanswered}</strong>
-              </p>
-            </div>
-
-            <div className="px-3 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Unique Calls</span>
-              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalUniqueCalls.toLocaleString()}</div>
-              <p className="text-[11px] text-muted-foreground leading-snug tabular-nums">
-                Match <strong className="font-medium text-foreground">{reportData.callSync.matchedCallsCount}</strong> · Unmatch{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.unmatchedCallsCount}</strong>
-              </p>
-            </div>
-
-            <div className="px-3 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Unique Connected</span>
-              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{reportData.callSync.totalUniqueConnected.toLocaleString()}</div>
-              <p className="text-[11px] text-muted-foreground leading-snug tabular-nums">
-                Connect Rate <strong className="font-medium text-foreground">{reportData.callSync.uniqueConnectRate}%</strong>
-              </p>
-            </div>
-
-            <div className="px-3 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Talk Duration</span>
-              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">{formatDuration(reportData.callSync.totalDurationSec)}</div>
-              <p className="text-[11px] text-muted-foreground leading-snug tabular-nums">
-                Conn <strong className="font-medium text-foreground">{formatDuration(reportData.callSync.connectedDurationSec)}</strong> · Avg{" "}
-                <strong className="font-medium text-foreground">{formatDuration(reportData.callSync.avgConnectedDurationSec)}</strong>
-              </p>
-            </div>
-
-            <div className="px-3 py-2.5 rounded-lg border border-border bg-card space-y-1">
-              <span className="text-xs font-medium text-muted-foreground">Verification</span>
-              <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
-                {reportData.callSync.verifiedDispositions.toLocaleString()} <span className="text-xs font-medium text-muted-foreground">OK</span>
+          {/* Dialling vs. Call Log Audit Matrix (by Caller) */}
+          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            <CardHeader className="p-3 bg-muted/20 border-b border-border">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-sm font-semibold text-foreground">
+                    Dialling vs. Call Log Audit Matrix (by Caller)
+                  </CardTitle>
+                  <CardDescription className="text-xs">
+                    Click any metric cell to inspect matching CRM leads or synced call logs in the drill-down drawer
+                  </CardDescription>
+                </div>
+                <Badge variant="outline" className="font-mono tabular-nums text-[11px] w-fit">
+                  {reportData.callSync.uniqueConnectRate}% unique connect · {reportData.callSync.verifiedDispositions} verified
+                </Badge>
               </div>
-              <p className="text-[11px] text-muted-foreground leading-snug tabular-nums">
-                Mismatch <strong className="font-medium text-foreground">{reportData.callSync.mismatchCount}</strong> · Unlogged{" "}
-                <strong className="font-medium text-foreground">{reportData.callSync.unloggedConnectedCount}</strong>
-              </p>
-            </div>
-          </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className={TABLE_GRID_CLASSES}>
+                  <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                    <tr>
+                      <th className="py-2 px-3 font-medium">Caller</th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Calls
+                          <InfoTip
+                            label="Calls"
+                            formula="Dialled + Inbound + Missed"
+                            description="Total synced call log records attributed to this caller."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Dialled
+                          <InfoTip
+                            label="Dialled"
+                            description="Outbound call attempts initiated from the caller's device."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Connected &ge;5s
+                          <InfoTip
+                            label="Connected (>=5s)"
+                            formula="duration_sec >= 5"
+                            description="Calls with at least 5 seconds of talk time (excludes short drops and 0s rings)."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Unique Clients
+                          <InfoTip
+                            label="Unique Clients"
+                            description="Distinct phone numbers called or received by this caller."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Unique Conn.
+                          <InfoTip
+                            label="Unique Connected"
+                            formula="Distinct numbers with >= 5s call"
+                            description="Distinct phone numbers that reached at least one connected (>=5s) call."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Total Duration
+                          <InfoTip
+                            label="Total Duration"
+                            description="Cumulative talk time across all synced calls by this caller."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Avg Ring
+                          <InfoTip
+                            label="Average Ring"
+                            formula="Mean ring_sec across synced calls"
+                            description="Average ring duration in seconds before answer, hangup, or timeout."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Missed In
+                          <InfoTip
+                            label="Missed Inbound"
+                            description="Incoming calls to this caller that were missed or rejected."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Leads Dialled
+                          <InfoTip
+                            label="Leads Dialled"
+                            description="Distinct CRM leads that this caller attempted to dial."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Verified OK
+                          <InfoTip
+                            label="Verified OK"
+                            formula="CRM disposition matched CallSync within 5m"
+                            description="CRM call dispositions backed by a matching synced device call log."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Disp w/o Log
+                          <InfoTip
+                            label="Disposition without Log"
+                            description="CRM dispositions logged without a matching synced call within the 5-minute window."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Log w/o Disp
+                          <InfoTip
+                            label="Log without Disposition"
+                            description="Synced calls on CRM lead numbers that have no disposition recorded yet."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-2 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Mismatch
+                          <InfoTip
+                            label="Outcome Mismatch"
+                            description="CRM disposition outcome (e.g. Connected) conflicts with the synced call duration (e.g. 0s)."
+                          />
+                        </span>
+                      </th>
+                      <th className="py-2 px-3 text-right font-medium">
+                        <span className="inline-flex items-center gap-1 justify-end">
+                          Unmatched
+                          <InfoTip
+                            label="Unmatched Numbers"
+                            description="Synced call logs whose phone number does not match any lead in the CRM."
+                          />
+                        </span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(reportData.counselorBreakdown || []).map((c) => {
+                      const cTotal = c.totalCalls ?? c.calls_in_period ?? 0;
+                      const cConn = c.connectedCalls ?? c.connected_calls ?? 0;
+                      const dispNoLog = c.dispWithoutLogCount ?? 0;
+                      const logNoDisp = c.logWithoutDispCount ?? 0;
+                      const mismatch = c.mismatchCount ?? 0;
+                      return (
+                        <tr key={c.counselor_id} className="hover:bg-muted/30 transition-colors">
+                          <td className="py-1.5 px-3 font-medium">
+                            <div className="flex items-center gap-2">
+                              <div
+                                className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
+                                style={{ backgroundColor: c.avatar_color }}
+                              >
+                                {c.name.charAt(0)}
+                              </div>
+                              <span className="text-foreground whitespace-nowrap">{c.name}</span>
+                            </div>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("all_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — All Calls`,
+                                })
+                              }
+                              className="hover:underline font-semibold text-foreground cursor-pointer"
+                            >
+                              {cTotal.toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("all_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Dialled Calls`,
+                                })
+                              }
+                              className="hover:underline text-blue-600 dark:text-blue-400 cursor-pointer"
+                            >
+                              {(c.totalDialled ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("connected_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Connected Calls (>=5s)`,
+                                })
+                              }
+                              className="hover:underline text-emerald-600 dark:text-emerald-400 font-medium cursor-pointer"
+                            >
+                              {cConn.toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("all_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Unique Clients`,
+                                })
+                              }
+                              className="hover:underline text-foreground cursor-pointer"
+                            >
+                              {(c.uniqueNumbers ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("connected_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Unique Connected (>=5s)`,
+                                })
+                              }
+                              className="hover:underline text-emerald-600 dark:text-emerald-400 cursor-pointer"
+                            >
+                              {(c.uniqueConnected ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("duration_leads", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Talk Duration Leads`,
+                                })
+                              }
+                              className="hover:underline text-foreground cursor-pointer"
+                            >
+                              {formatDuration(c.totalDurationSec)}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("all_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Call Ring Logs`,
+                                })
+                              }
+                              className="hover:underline text-muted-foreground cursor-pointer"
+                            >
+                              {c.avgRingSec ? formatDuration(c.avgRingSec) : "—"}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("missed_inbound", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Missed Inbound`,
+                                })
+                              }
+                              className="hover:underline text-amber-600 dark:text-amber-400 cursor-pointer"
+                            >
+                              {(c.totalMissed ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("leads_dialled", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Leads Dialled`,
+                                })
+                              }
+                              className="hover:underline text-foreground font-medium cursor-pointer"
+                            >
+                              {(c.leadsDialled ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("leads_dialled", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Verified Dispositions`,
+                                })
+                              }
+                              className="hover:underline text-emerald-600 dark:text-emerald-400 font-medium cursor-pointer"
+                            >
+                              {(c.verifiedCount ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("disp_without_log", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Dispositions Without Log`,
+                                })
+                              }
+                              className={`hover:underline cursor-pointer ${
+                                dispNoLog > 0 ? "text-amber-600 dark:text-amber-400 font-semibold" : "text-muted-foreground"
+                              }`}
+                            >
+                              {dispNoLog.toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("log_without_disp", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Logs Without Disposition`,
+                                })
+                              }
+                              className={`hover:underline cursor-pointer ${
+                                logNoDisp > 0 ? "text-amber-600 dark:text-amber-400 font-semibold" : "text-muted-foreground"
+                              }`}
+                            >
+                              {logNoDisp.toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-2 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("mismatch_dials", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Verification Mismatches`,
+                                })
+                              }
+                              className={`hover:underline cursor-pointer ${
+                                mismatch > 0 ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-muted-foreground"
+                              }`}
+                            >
+                              {mismatch.toLocaleString()}
+                            </button>
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono tabular-nums">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openDrilldown("unmatched_calls", {
+                                  callerId: c.counselor_id,
+                                  title: `${c.name} — Unmatched Calls`,
+                                })
+                              }
+                              className="hover:underline text-muted-foreground cursor-pointer"
+                            >
+                              {(c.unmatchedCallsCount ?? 0).toLocaleString()}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-muted/50 border-t border-border font-semibold text-foreground">
+                    <tr>
+                      <td className="py-2 px-3 text-xs font-medium">TOTAL</td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("all_calls", { title: "All Synced Calls" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.totalCalls.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("all_calls", { title: "All Dialled Calls" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.totalDialled.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("connected_calls", { title: "All Connected Calls (>=5s)" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.connectedCalls.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("all_calls", { title: "All Unique Clients" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.totalUniqueCalls.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("connected_calls", { title: "All Unique Connected (>=5s)" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.totalUniqueConnected.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("duration_leads", { title: "All Leads by Talk Duration" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {formatDuration(reportData.callSync.totalDurationSec)}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap text-muted-foreground">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("all_calls", { title: "All Calls — Ring Duration" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {formatDuration(reportData.callSync.avgRingSec)}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("missed_inbound", { title: "All Missed Inbound Calls" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.totalMissed.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("leads_dialled", { title: "All Leads Dialled" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {counselorCallTotals.leadsDialled.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("leads_dialled", { title: "All Verified Dispositions" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.verifiedDispositions.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("disp_without_log", { title: "Dispositions Without Call Log" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {counselorCallTotals.dispWithoutLogCount.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("log_without_disp", { title: "Call Logs Without Disposition" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.unloggedConnectedCount.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-2 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("mismatch_dials", { title: "All Verification Mismatches" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.mismatchCount.toLocaleString()}
+                        </button>
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-muted-foreground">
+                        <button
+                          type="button"
+                          onClick={() => openDrilldown("unmatched_calls", { title: "All Unmatched Call Logs" })}
+                          className="hover:underline cursor-pointer"
+                        >
+                          {reportData.callSync.unmatchedCallsCount.toLocaleString()}
+                        </button>
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
 
           {/* Call Sync Trend Chart */}
           {reportData.callSyncTrend && reportData.callSyncTrend.length > 0 && (
@@ -1866,6 +2635,139 @@ export function AnalyticsDashboard({
             </Card>
           )}
 
+          {/* Leads Dialled by Disposition (with Callers) */}
+          {reportData?.dispositionBreakdown && reportData.dispositionBreakdown.length > 0 && (
+            <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+              <CardHeader className="p-3 bg-muted/20 border-b border-border">
+                <CardTitle className="text-sm font-semibold text-foreground">
+                  Leads Dialled by Disposition (with Callers)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Click any disposition row to inspect dialled leads in the drill-down drawer
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className={TABLE_GRID_CLASSES}>
+                    <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                      <tr>
+                        <th className="py-2 px-3 font-medium">Disposition</th>
+                        <th className="py-2 px-2.5 font-medium">Callers</th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Leads Dialled
+                            <InfoTip
+                              label="Leads Dialled"
+                              description="Distinct leads with this disposition that were dialled in the selected window."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Total Dials
+                            <InfoTip
+                              label="Total Dials"
+                              description="Total outbound call attempts across leads with this disposition."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Connected (&ge;5s)
+                            <InfoTip
+                              label="Connected (>=5s)"
+                              formula="duration_sec >= 5"
+                              description="Synced calls lasting at least 5 seconds for leads in this disposition."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Talk Duration
+                            <InfoTip
+                              label="Talk Duration"
+                              description="Total synced talk time across calls for leads in this disposition."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-3 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Won
+                            <InfoTip
+                              label="Won Leads"
+                              description="Number of dialled leads in this disposition that converted to Won / Admitted."
+                            />
+                          </span>
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {reportData.dispositionBreakdown.map((d) => (
+                        <tr
+                          key={d.id || d.name}
+                          onClick={() =>
+                            openDrilldown("disposition_dialled", {
+                              dispositionId: d.id || d.name,
+                              title: `${d.fullName || d.name} — Leads Dialled`,
+                            })
+                          }
+                          className="hover:bg-muted/40 transition-colors cursor-pointer"
+                        >
+                          <td className="py-1.5 px-3 font-medium">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: d.color || "#64748b" }}
+                              />
+                              <span className="text-foreground whitespace-nowrap">{d.fullName || d.name}</span>
+                              {d.category && (
+                                <Badge variant="outline" className="text-[10px] py-0 px-1.5 font-normal text-muted-foreground">
+                                  {d.category}
+                                </Badge>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-1.5 px-2.5">
+                            <div className="flex flex-wrap gap-1">
+                              {(d.callers || []).length > 0 ? (
+                                d.callers!.map((c) => (
+                                  <span
+                                    key={c.name}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted text-[10px] text-foreground"
+                                  >
+                                    {c.name}
+                                    <span className="font-mono text-muted-foreground">({c.count})</span>
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-[11px] text-muted-foreground">—</span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono font-semibold tabular-nums text-foreground">
+                            {(d.leadsDialled ?? d.count).toLocaleString()}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
+                            {(d.totalDials ?? 0).toLocaleString()}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
+                            {(d.connectedCalls ?? 0).toLocaleString()}
+                          </td>
+                          <td className="py-1.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
+                            {formatDuration(d.totalDurationSec ?? 0)}
+                          </td>
+                          <td className="py-1.5 px-3 text-right font-mono font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                            {(d.wonCount ?? 0).toLocaleString()}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Numbers Called Drill-Down Table */}
           {reportData?.numbersCalled && (
             <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
@@ -1958,10 +2860,44 @@ export function AnalyticsDashboard({
                       <tr>
                         <th className="py-2 px-3 font-medium">Number &amp; Lead</th>
                         <th className="py-2 px-3 font-medium">Callers</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Calls</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Dial / In / Miss</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Conn / Short / 0s</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Duration (Avg)</th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Calls
+                            <InfoTip
+                              label="Total Calls"
+                              formula="Dialled + Inbound + Missed"
+                              description="All synced calls on this phone number in the selected window."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Dial / In / Miss
+                            <InfoTip
+                              label="Direction Breakdown"
+                              description="Outbound dialled attempts, inbound answered calls, and missed or rejected calls."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Conn / Short / 0s
+                            <InfoTip
+                              label="Connection Breakdown"
+                              formula="Conn >=5s · Short Drop 1–4s · Unanswered 0s"
+                              description="Calls split by >=5s connected, 1–4s short drops, and 0s unanswered rings."
+                            />
+                          </span>
+                        </th>
+                        <th className="py-2 px-2.5 text-right font-medium">
+                          <span className="inline-flex items-center gap-1 justify-end">
+                            Duration (Avg)
+                            <InfoTip
+                              label="Talk Time & Ring"
+                              description="Total talk duration for this number, with average call duration and ring time."
+                            />
+                          </span>
+                        </th>
                         <th className="py-2 px-3 text-right font-medium">Last Call &amp; Disposition</th>
                       </tr>
                     </thead>
@@ -2153,10 +3089,37 @@ export function AnalyticsDashboard({
                     <th className="py-2 px-3 text-right font-medium">Total Calls</th>
                     <th className="py-2 px-3 text-right font-medium">Connected</th>
                     <th className="py-2 px-3 text-right font-medium">Unreachable</th>
-                    <th className="py-2 px-3 font-medium">Contact Rate</th>
+                    <th className="py-2 px-3 font-medium">
+                      <span className="inline-flex items-center gap-1">
+                        Contact Rate
+                        <InfoTip
+                          label="Contact Rate"
+                          formula="(Connected Calls / Total Calls) × 100"
+                          description="Share of this counselor's calls that resulted in a connected conversation."
+                        />
+                      </span>
+                    </th>
                     <th className="py-2 px-3 text-right font-medium">Won / Converted</th>
-                    <th className="py-2 px-3 text-right font-medium">Conversion %</th>
-                    <th className="py-2 px-3 text-right font-medium">Profile Score</th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Conversion %
+                        <InfoTip
+                          label="Conversion Rate"
+                          formula="(Won / Active Leads) × 100"
+                          description="Percentage of assigned leads converted to Won / Admitted by this counselor."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Profile Score
+                        <InfoTip
+                          label="Avg Score"
+                          formula="Mean lead score (0–100)"
+                          description="Average profile & outcome priority score across this counselor's assigned leads."
+                        />
+                      </span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2238,9 +3201,26 @@ export function AnalyticsDashboard({
                   <tr>
                     <th className="py-2 px-3 font-medium">Campaign Name</th>
                     <th className="py-2 px-3 text-right font-medium">Total Leads</th>
-                    <th className="py-2 px-3 text-right font-medium">Contacted Leads</th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Contacted Leads
+                        <InfoTip
+                          label="Contacted Leads"
+                          description="Campaign leads that have been reached or logged with a connected call."
+                        />
+                      </span>
+                    </th>
                     <th className="py-2 px-3 text-right font-medium">Won / Converted</th>
-                    <th className="py-2 px-3 text-right font-medium">Conversion Rate</th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Conversion Rate
+                        <InfoTip
+                          label="Conv. Rate"
+                          formula="(Won / Total Leads) × 100"
+                          description="Percentage of leads from this campaign that reached a Won / Admitted outcome."
+                        />
+                      </span>
+                    </th>
                     <th className="py-2 px-3 text-right font-medium">Quick Action</th>
                   </tr>
                 </thead>
@@ -2338,6 +3318,17 @@ export function AnalyticsDashboard({
         </CardContent>
       </Card>
       )}
+
+      <AnalyticsDrilldownDrawer
+        open={drilldownState.open}
+        onClose={() => setDrilldownState((prev) => ({ ...prev, open: false }))}
+        drilldownType={drilldownState.drilldownType}
+        callerId={drilldownState.callerId}
+        dispositionId={drilldownState.dispositionId}
+        title={drilldownState.title}
+        filterParams={buildReportParams(false)}
+        onOpenLead={onOpenLead}
+      />
     </div>
   );
 }

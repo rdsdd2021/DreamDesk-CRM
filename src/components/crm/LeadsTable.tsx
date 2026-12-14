@@ -24,6 +24,16 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
   ArrowUpDown,
   MoreHorizontal,
   Eye,
@@ -34,11 +44,17 @@ import {
   Sparkles,
   ChevronDown,
   PhoneCall,
+  PhoneIncoming,
+  PhoneOutgoing,
   MessageSquare,
   Clock,
   LayoutGrid,
   Table as TableIcon,
   Loader2,
+  RotateCw,
+  Smartphone,
+  AlertTriangle,
+  Calendar,
 } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
 
@@ -132,8 +148,11 @@ interface LeadsTableProps {
       callback_at?: string;
       notes?: string;
       sub_disposition_id?: string;
+      call_source?: "callsync" | "other_phone";
+      call_log_id?: number;
+      other_phone_call_id?: number;
     }
-  ) => void;
+  ) => void | Promise<void>;
   density?: "compact" | "comfortable";
   activeLeadId?: number | null;
   onInlineUpdate?: (leadId: number, field: string, value: any) => void;
@@ -168,6 +187,187 @@ export function LeadsTable({
 }: LeadsTableProps) {
 
   const [dialingLeadId, setDialingLeadId] = useState<number | null>(null);
+
+  // Quick Log Call Outcome Modal state
+  const [pendingQuickDisp, setPendingQuickDisp] = useState<{
+    lead: Lead;
+    disp: Disposition;
+    isUnreach: boolean;
+  } | null>(null);
+  const [recentCalls, setRecentCalls] = useState<any[]>([]);
+  const [unlinkedCalls, setUnlinkedCalls] = useState<any[]>([]);
+  const [refreshingCalls, setRefreshingCalls] = useState(false);
+  const [callSource, setCallSource] = useState<"callsync" | "other_phone">("callsync");
+  const [selectedCallLogId, setSelectedCallLogId] = useState<string>("auto");
+  const [selectedUnlinkedCallId, setSelectedUnlinkedCallId] = useState<string>("");
+  const [showCallSwitcher, setShowCallSwitcher] = useState(false);
+  const [selectedSubDispId, setSelectedSubDispId] = useState<string>("");
+  const [callbackDate, setCallbackDate] = useState<string>("");
+  const [callNotes, setCallNotes] = useState<string>("");
+  const [savingQuickDisp, setSavingQuickDisp] = useState(false);
+
+  const fetchQuickCalls = async (lead: Lead) => {
+    setRefreshingCalls(true);
+    try {
+      const targetUserParam = lead.assigned_to
+        ? `&userId=${encodeURIComponent(lead.assigned_to)}`
+        : "";
+      const [res, unlinkedRes] = await Promise.all([
+        fetch(`/api/leads/${lead.id}/calls`),
+        fetch(`/api/callsync/unmatched?scope=mine_24h${targetUserParam}`),
+      ]);
+      if (res.ok) {
+        const data = await res.json();
+        setRecentCalls(Array.isArray(data.calls) ? data.calls : []);
+      }
+      if (unlinkedRes.ok) {
+        const uData = await unlinkedRes.json();
+        const uCalls = Array.isArray(uData.calls) ? uData.calls : [];
+        setUnlinkedCalls(uCalls);
+        if (uCalls.length === 0) {
+          setCallSource("callsync");
+          setSelectedUnlinkedCallId("");
+        } else {
+          setSelectedUnlinkedCallId((prev) =>
+            prev && uCalls.some((c: any) => String(c.id) === prev) ? prev : String(uCalls[0].id)
+          );
+        }
+      }
+    } catch {
+      // non-blocking
+    } finally {
+      setRefreshingCalls(false);
+    }
+  };
+
+  const openQuickDispDialog = (lead: Lead, disp: Disposition, isUnreach: boolean) => {
+    setPendingQuickDisp({ lead, disp, isUnreach });
+    setRecentCalls([]);
+    setUnlinkedCalls([]);
+    setCallSource("callsync");
+    setSelectedCallLogId("auto");
+    setSelectedUnlinkedCallId("");
+    setShowCallSwitcher(false);
+    setSelectedSubDispId("");
+    setCallbackDate("");
+    setCallNotes("");
+    fetchQuickCalls(lead);
+  };
+
+  const formatCallDuration = (sec: number) => {
+    const s = Math.max(0, Math.round(sec));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
+  };
+
+  const formatCallTimeAgo = (isoString?: string | null) => {
+    if (!isoString) return "—";
+    try {
+      const date = new Date(isoString);
+      const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
+      if (diffSec < 60) return `${Math.max(0, diffSec)}s ago`;
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}m ago`;
+      const diffHr = Math.floor(diffMin / 60);
+      if (diffHr < 24) return `${diffHr}h ago`;
+      return `${Math.floor(diffHr / 24)}d ago`;
+    } catch {
+      return "—";
+    }
+  };
+
+  const isCallInbound = (c: any) => {
+    const ct = String(c?.call_type || "").trim().toLowerCase();
+    return ct === "incoming" || ct === "inbound" || ct === "in" || ct.includes("incoming") || ct.includes("inbound");
+  };
+
+  const getCallDurationTier = (c: any): "unanswered" | "short_drop" | "connected" => {
+    if (c?.duration_tier === "unanswered" || c?.duration_tier === "short_drop" || c?.duration_tier === "connected") {
+      return c.duration_tier;
+    }
+    const sec = Number(c?.duration_sec || 0);
+    if (sec <= 0) return "unanswered";
+    if (sec < 5) return "short_drop";
+    return "connected";
+  };
+
+  const MATCH_WINDOW_MS = 20 * 60 * 1000;
+  const unloggedRecentCallsWithin20m = recentCalls
+    .filter((c) => {
+      if (c.is_already_logged || !c.call_timestamp) return false;
+      const ms = new Date(c.call_timestamp).getTime();
+      return Number.isFinite(ms) && Date.now() - ms <= MATCH_WINDOW_MS;
+    })
+    .sort((a, b) => new Date(b.call_timestamp).getTime() - new Date(a.call_timestamp).getTime());
+
+  const autoSelectedCall =
+    unloggedRecentCallsWithin20m.find((c) => Number(c.duration_sec || 0) >= 5) ||
+    unloggedRecentCallsWithin20m[0] ||
+    null;
+
+  const effectiveLinkedCall =
+    callSource !== "callsync" || selectedCallLogId === "none"
+      ? null
+      : selectedCallLogId === "auto"
+      ? autoSelectedCall
+      : recentCalls.find((c) => String(c.id) === selectedCallLogId) || null;
+
+  const effectiveDurationTier = effectiveLinkedCall ? getCallDurationTier(effectiveLinkedCall) : null;
+
+  const handleSaveQuickDisp = async () => {
+    if (!pendingQuickDisp || !onQuickDispositionChange) return;
+    const { lead, disp, isUnreach } = pendingQuickDisp;
+
+    if (disp.sub_dispositions && disp.sub_dispositions.length > 0 && !selectedSubDispId) {
+      appToast.error("Please select a sub-reason for this disposition.");
+      return;
+    }
+    if (disp.requires_callback && !callbackDate) {
+      appToast.error("Please specify a callback date and time.");
+      return;
+    }
+    if (callSource === "other_phone" && !selectedUnlinkedCallId) {
+      appToast.error("Select an unlinked phone number from your last 24h CallSync log.");
+      return;
+    }
+
+    const explicitOrAutoCallId =
+      callSource === "other_phone" || selectedCallLogId === "none"
+        ? undefined
+        : selectedCallLogId !== "auto"
+        ? Number(selectedCallLogId)
+        : autoSelectedCall
+        ? Number(autoSelectedCall.id)
+        : undefined;
+
+    let notesToSave = callNotes.trim();
+    if (selectedSubDispId) {
+      const sub = disp.sub_dispositions?.find((s) => s.id === selectedSubDispId);
+      if (sub) {
+        notesToSave = notesToSave ? `[${sub.name}] ${notesToSave}` : `Reason: ${sub.name}`;
+      }
+    }
+
+    setSavingQuickDisp(true);
+    try {
+      await onQuickDispositionChange(lead.id, disp.id, {
+        call_outcome: isUnreach ? "unreachable" : "connected",
+        sub_disposition_id: selectedSubDispId || undefined,
+        notes: notesToSave || undefined,
+        callback_at: callbackDate || undefined,
+        call_source: callSource,
+        ...(callSource === "other_phone"
+          ? { other_phone_call_id: Number(selectedUnlinkedCallId) }
+          : {}),
+        ...(explicitOrAutoCallId ? { call_log_id: explicitOrAutoCallId } : {}),
+      });
+      setPendingQuickDisp(null);
+    } finally {
+      setSavingQuickDisp(false);
+    }
+  };
 
   const handleTriggerCall = async (leadId: number, e?: React.MouseEvent) => {
     e?.stopPropagation();
@@ -477,11 +677,7 @@ export function LeadsTable({
                             return (
                               <DropdownMenuItem
                                 key={d.id}
-                                onClick={() =>
-                                  onQuickDispositionChange(lead.id, d.id, {
-                                    call_outcome: isUnreach ? "unreachable" : "connected",
-                                  })
-                                }
+                                onClick={() => openQuickDispDialog(lead, d, isUnreach)}
                                 className="gap-2 cursor-pointer text-xs"
                               >
                                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
@@ -635,12 +831,14 @@ export function LeadsTable({
           <TableHeader className="bg-muted/40 sticky top-0 z-10">
             <TableRow className="hover:bg-transparent border-b border-border">
               {!isTelecaller && (
-                <TableHead className="w-10 h-9 py-1.5 px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
-                  <Checkbox
-                    checked={isAllPageSelected || isAllFilteredSelected}
-                    onCheckedChange={onToggleSelectAllPage}
-                    aria-label="Select all on page"
-                  />
+                <TableHead className="w-12 min-w-[44px] h-9 py-1.5 !px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
+                  <div className="flex items-center justify-center">
+                    <Checkbox
+                      checked={isAllPageSelected || isAllFilteredSelected}
+                      onCheckedChange={onToggleSelectAllPage}
+                      aria-label="Select all on page"
+                    />
+                  </div>
                 </TableHead>
               )}
 
@@ -725,7 +923,7 @@ export function LeadsTable({
                   className={cn("border-b border-border", density === "compact" ? "h-9" : "h-[38px]")}
                 >
                   {!isTelecaller && (
-                    <TableCell className="py-1.5 px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
+                    <TableCell className="w-12 min-w-[44px] py-1.5 !px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
                       <div className="w-3.5 h-3.5 rounded bg-muted/60 animate-pulse mx-auto" />
                     </TableCell>
                   )}
@@ -809,12 +1007,14 @@ export function LeadsTable({
                   >
                     {/* Selection Checkbox */}
                     {!isTelecaller && (
-                      <TableCell className="py-1.5 px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell" onClick={(e) => e.stopPropagation()}>
-                        <Checkbox
-                          checked={isSelected}
-                          onCheckedChange={() => onToggleLeadSelection(lead.id)}
-                          aria-label={`Select lead ${lead.lead_code}`}
-                        />
+                      <TableCell className="w-12 min-w-[44px] py-1.5 !px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center justify-center">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={() => onToggleLeadSelection(lead.id)}
+                            aria-label={`Select lead ${lead.lead_code}`}
+                          />
+                        </div>
                       </TableCell>
                     )}
 
@@ -1017,11 +1217,7 @@ export function LeadsTable({
                                 return (
                                   <DropdownMenuItem
                                     key={d.id}
-                                    onClick={() =>
-                                      onQuickDispositionChange(lead.id, d.id, {
-                                        call_outcome: isUnreach ? "unreachable" : "connected",
-                                      })
-                                    }
+                                    onClick={() => openQuickDispDialog(lead, d, isUnreach)}
                                     className="gap-2 cursor-pointer text-xs"
                                   >
                                     <span
@@ -1218,6 +1414,328 @@ export function LeadsTable({
           </TableBody>
         </Table>
       </div>
+
+      {/* Log Call Outcome Modal */}
+      <Dialog
+        open={Boolean(pendingQuickDisp)}
+        onOpenChange={(open) => {
+          if (!open && !savingQuickDisp) {
+            setPendingQuickDisp(null);
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-md p-0">
+          {pendingQuickDisp && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-sm">
+                  <span>Log Call Outcome</span>
+                  <span
+                    className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border"
+                    style={{
+                      backgroundColor: `${pendingQuickDisp.disp.color || "#3b82f6"}15`,
+                      borderColor: `${pendingQuickDisp.disp.color || "#3b82f6"}40`,
+                      color: pendingQuickDisp.disp.color || "#3b82f6",
+                    }}
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full shrink-0"
+                      style={{ backgroundColor: pendingQuickDisp.disp.color || "#3b82f6" }}
+                    />
+                    <span>{pendingQuickDisp.disp.name}</span>
+                  </span>
+                </DialogTitle>
+                <DialogDescription className="text-xs">
+                  {pendingQuickDisp.lead.name} ({pendingQuickDisp.lead.lead_code}) · {formatPhoneDisplay(pendingQuickDisp.lead.phone)}
+                </DialogDescription>
+              </DialogHeader>
+
+              <div className="p-4 space-y-4 max-h-[70vh] overflow-y-auto">
+                {/* Call Verification */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Call Verification
+                  </div>
+                  <div className="rounded-md border border-border bg-muted/30 px-2.5 py-2 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                        {callSource === "other_phone" ? (
+                          <>
+                            <Smartphone className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            <span className="text-xs font-medium text-foreground">Other Phone (Unlinked CallSync)</span>
+                            <StatusDotBadge tone="neutral" className="text-[10px] h-5 px-1.5">
+                              Links on Save
+                            </StatusDotBadge>
+                          </>
+                        ) : effectiveLinkedCall ? (
+                          <>
+                            {isCallInbound(effectiveLinkedCall) ? (
+                              <PhoneIncoming className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            ) : (
+                              <PhoneOutgoing className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            )}
+                            <StatusDotBadge
+                              tone={
+                                effectiveDurationTier === "unanswered" || effectiveDurationTier === "short_drop"
+                                  ? "warning"
+                                  : "positive"
+                              }
+                              className="text-[10px] h-5 px-1.5"
+                            >
+                              {effectiveDurationTier === "unanswered"
+                                ? "No Answer · 0s"
+                                : effectiveDurationTier === "short_drop"
+                                ? `Short Drop · ${effectiveLinkedCall.duration_sec}s`
+                                : `Talk ${formatCallDuration(Number(effectiveLinkedCall.duration_sec || 0))}`}
+                            </StatusDotBadge>
+                            <span className="text-xs text-foreground truncate max-w-[120px]">
+                              {effectiveLinkedCall.caller_name || "Unknown"}
+                            </span>
+                            <span className="text-[11px] text-muted-foreground tabular-nums">
+                              {formatCallTimeAgo(effectiveLinkedCall.call_timestamp)}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            <span className="text-xs text-muted-foreground">
+                              {refreshingCalls
+                                ? "Checking CallSync..."
+                                : recentCalls.length === 0
+                                ? "Waiting for CallSync / No recent call"
+                                : "Waiting for CallSync (no unlogged call)"}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {callSource === "callsync" && recentCalls.length > (effectiveLinkedCall ? 1 : 0) && (
+                          <button
+                            type="button"
+                            onClick={() => setShowCallSwitcher((prev) => !prev)}
+                            className="h-6 px-2 rounded-md border border-border bg-background hover:bg-muted text-[11px] font-medium text-foreground cursor-pointer transition-colors"
+                          >
+                            {showCallSwitcher ? "Close" : "Change"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => fetchQuickCalls(pendingQuickDisp.lead)}
+                          disabled={refreshingCalls}
+                          title="Refresh recent synced calls"
+                          aria-label="Refresh recent synced calls"
+                          className="h-6 w-6 rounded-md border border-border bg-background hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors disabled:opacity-50"
+                        >
+                          <RotateCw className={cn("w-3 h-3", refreshingCalls && "animate-spin")} />
+                        </button>
+                        {unlinkedCalls.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCallSource((prev) => (prev === "other_phone" ? "callsync" : "other_phone"));
+                              setShowCallSwitcher(false);
+                            }}
+                            className={cn(
+                              "h-6 px-2 rounded-md border text-[11px] font-medium flex items-center gap-1 cursor-pointer transition-colors",
+                              callSource === "other_phone"
+                                ? "bg-foreground text-background border-foreground hover:bg-foreground/90"
+                                : "bg-background border-border text-muted-foreground hover:text-foreground"
+                            )}
+                            title="Link an unlinked phone number from your last 24h CallSync log"
+                          >
+                            <Smartphone className="w-3 h-3" />
+                            <span>Other Phone ({unlinkedCalls.length})</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {callSource === "callsync" && effectiveDurationTier === "short_drop" && effectiveLinkedCall && (
+                      <div className="text-[11px] text-muted-foreground flex items-center gap-1.5">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span>Short connect ({effectiveLinkedCall.duration_sec}s) — accidental drop or voicemail?</span>
+                      </div>
+                    )}
+
+                    {callSource === "other_phone" && unlinkedCalls.length > 0 && (
+                      <div className="space-y-1 pt-0.5">
+                        <select
+                          value={selectedUnlinkedCallId}
+                          onChange={(e) => setSelectedUnlinkedCallId(e.target.value)}
+                          aria-label="Select unlinked phone number from your last 24h CallSync log"
+                          className="w-full h-7 rounded-md border border-border bg-background px-2 text-[11px] text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                        >
+                          {unlinkedCalls.map((uc: any) => (
+                            <option key={uc.id} value={String(uc.id)}>
+                              {uc.contact_number} · {uc.call_type} · {formatCallDuration(Number(uc.duration_sec || 0))} · {formatCallTimeAgo(uc.call_timestamp)}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {showCallSwitcher && callSource === "callsync" && recentCalls.length > 0 && (
+                      <div className="pt-1.5 border-t border-border space-y-1 max-h-36 overflow-y-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCallLogId("auto");
+                            setShowCallSwitcher(false);
+                          }}
+                          className={cn(
+                            "w-full text-left px-2 py-1 rounded text-[11px] flex items-center justify-between cursor-pointer",
+                            selectedCallLogId === "auto" ? "bg-muted font-medium" : "hover:bg-muted/60"
+                          )}
+                        >
+                          <span>Auto-select latest unlogged call</span>
+                          {autoSelectedCall && (
+                            <span className="text-muted-foreground">
+                              {formatCallDuration(Number(autoSelectedCall.duration_sec || 0))} · {formatCallTimeAgo(autoSelectedCall.call_timestamp)}
+                            </span>
+                          )}
+                        </button>
+                        {recentCalls.map((c: any) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => {
+                              setSelectedCallLogId(String(c.id));
+                              setShowCallSwitcher(false);
+                            }}
+                            className={cn(
+                              "w-full text-left px-2 py-1 rounded text-[11px] flex items-center justify-between gap-2 cursor-pointer",
+                              selectedCallLogId === String(c.id) ? "bg-muted font-medium" : "hover:bg-muted/60"
+                            )}
+                          >
+                            <span className="truncate">
+                              {c.caller_name || "Unknown"} · {c.call_type} · {formatCallDuration(Number(c.duration_sec || 0))}
+                            </span>
+                            <span className="text-muted-foreground shrink-0">
+                              {formatCallTimeAgo(c.call_timestamp)}
+                            </span>
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCallLogId("none");
+                            setShowCallSwitcher(false);
+                          }}
+                          className={cn(
+                            "w-full text-left px-2 py-1 rounded text-[11px] text-muted-foreground cursor-pointer",
+                            selectedCallLogId === "none" ? "bg-muted font-medium text-foreground" : "hover:bg-muted/60"
+                          )}
+                        >
+                          Do not link a CallSync record
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Sub-Reason / Sub-Disposition Chips */}
+                {pendingQuickDisp.disp.sub_dispositions && pendingQuickDisp.disp.sub_dispositions.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Sub-Reason <span className="text-destructive">*</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {pendingQuickDisp.disp.sub_dispositions.map((sub) => {
+                        const isActive = selectedSubDispId === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => setSelectedSubDispId(isActive ? "" : sub.id)}
+                            className={cn(
+                              "px-2.5 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer",
+                              isActive
+                                ? "bg-primary text-primary-foreground border-primary shadow-2xs"
+                                : "bg-background text-foreground border-border hover:bg-muted"
+                            )}
+                          >
+                            {sub.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Callback Date & Time */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="quick-disp-callback"
+                    className={cn(
+                      "flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider",
+                      pendingQuickDisp.disp.requires_callback ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"
+                    )}
+                  >
+                    <Calendar className="w-3 h-3" />
+                    <span>
+                      Callback Date &amp; Time
+                      {pendingQuickDisp.disp.requires_callback ? " *" : " (Optional)"}
+                    </span>
+                  </label>
+                  <Input
+                    id="quick-disp-callback"
+                    type="datetime-local"
+                    value={callbackDate}
+                    onChange={(e) => setCallbackDate(e.target.value)}
+                    required={Boolean(pendingQuickDisp.disp.requires_callback)}
+                    className={cn(
+                      "h-8 text-xs",
+                      pendingQuickDisp.disp.requires_callback && !callbackDate
+                        ? "border-amber-500/70 ring-1 ring-amber-500/30"
+                        : ""
+                    )}
+                  />
+                </div>
+
+                {/* Call Notes */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="quick-disp-notes"
+                    className="block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                  >
+                    Call Notes
+                  </label>
+                  <Textarea
+                    id="quick-disp-notes"
+                    value={callNotes}
+                    onChange={(e) => setCallNotes(e.target.value)}
+                    placeholder="Add context from the call..."
+                    rows={3}
+                    className="text-xs resize-none"
+                  />
+                </div>
+              </div>
+
+              <DialogFooter className="gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={savingQuickDisp}
+                  onClick={() => setPendingQuickDisp(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={savingQuickDisp}
+                  onClick={handleSaveQuickDisp}
+                >
+                  {savingQuickDisp && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
+                  Save Outcome
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

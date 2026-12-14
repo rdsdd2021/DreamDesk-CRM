@@ -46,6 +46,7 @@ import {
 import { TeamFloorPanel } from "@/components/crm/TeamFloorPanel";
 import { UserManageModal } from "@/components/crm/UserManageModal";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
+import { InfoTip } from "@/components/ui/InfoTip";
 
 interface TeamWorkspaceProps {
   users: User[];
@@ -323,7 +324,13 @@ export function TeamWorkspace({
       <div className="bg-card border border-border rounded-lg shadow-none grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-border overflow-hidden">
         <div className="py-2 px-3">
           <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between gap-2">
-            <span>Active Counselors</span>
+            <span className="inline-flex items-center gap-1">
+              <span>Active Counselors</span>
+              <InfoTip
+                label="Active Counselors"
+                description="Counselors with active login status who can receive lead assignments and appear on the live floor."
+              />
+            </span>
             {inactiveUsersCount > 0 && (
               <span className="text-[10px] text-destructive font-mono font-bold">
                 {inactiveUsersCount} Inactive
@@ -337,8 +344,12 @@ export function TeamWorkspace({
         </div>
 
         <div className="py-2 px-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Assigned Leads
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1">
+            <span>Assigned Leads</span>
+            <InfoTip
+              label="Assigned Leads"
+              description="Total leads currently owned by a counselor. Active ownership is protected by the 7-day Ownership Lock unless reassigned by a supervisor."
+            />
           </div>
           <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
             {assignedCount.toLocaleString()}
@@ -346,8 +357,12 @@ export function TeamWorkspace({
         </div>
 
         <div className="py-2 px-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Unassigned Pool
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1">
+            <span>Unassigned Pool</span>
+            <InfoTip
+              label="Unassigned Pool"
+              description="Leads without an assigned owner, available for round-robin distribution or manual bulk assignment."
+            />
           </div>
           <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
             {unassignedCount.toLocaleString()}
@@ -355,8 +370,13 @@ export function TeamWorkspace({
         </div>
 
         <div className="py-2 px-3">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Average Workload
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1">
+            <span>Average Workload</span>
+            <InfoTip
+              label="Average Workload"
+              formula="Assigned Leads ÷ Active Counselors"
+              description="Mean number of leads currently held per active counselor compared against each counselor's max lead cap."
+            />
           </div>
           <div className="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">
             {avgLeadsPerCounselor.toLocaleString()}
@@ -472,7 +492,13 @@ export function TeamWorkspace({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-muted-foreground">Assigned Role</label>
+              <label className="text-xs font-semibold text-muted-foreground inline-flex items-center gap-1">
+                <span>Assigned Role</span>
+                <InfoTip
+                  label="Role & RBAC Scope"
+                  description="Counselor: own leads only. Senior Advisor: own + mentored leads. Team Lead: pod visibility & reassignment. Admin: full workspace & policy control."
+                />
+              </label>
               <select
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
@@ -486,7 +512,13 @@ export function TeamWorkspace({
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs font-semibold text-muted-foreground">Reports To (Team Lead)</label>
+              <label className="text-xs font-semibold text-muted-foreground inline-flex items-center gap-1">
+                <span>Reports To (Team Lead)</span>
+                <InfoTip
+                  label="Reporting Pod (RBAC Scope)"
+                  description="Assigns this counselor to a Team Lead's pod. Team Leads can view, audit, and reassign leads within their reporting pod."
+                />
+              </label>
               <select
                 value={teamLeadId}
                 onChange={(e) => setTeamLeadId(e.target.value)}
@@ -637,9 +669,34 @@ export function TeamWorkspace({
               <thead>
                 <tr className="border-b border-border bg-muted/30 text-xs font-medium text-muted-foreground">
                   <th className="py-1.5 px-3 border-r border-border">Counselor</th>
-                  <th className="py-1.5 px-3 border-r border-border">Role & Reporting</th>
-                  <th className="py-1.5 px-3 border-r border-border min-w-[200px]">Lead Capacity</th>
-                  <th className="py-1.5 px-3 border-r border-border">Last Activity</th>
+                  <th className="py-1.5 px-3 border-r border-border">
+                    <span className="inline-flex items-center gap-1">
+                      <span>Role & Reporting</span>
+                      <InfoTip
+                        label="Role & Reporting Scope"
+                        description="RBAC permission tier and reporting pod. Team Leads and Admins can override lead ownership locks for counselors in their scope."
+                      />
+                    </span>
+                  </th>
+                  <th className="py-1.5 px-3 border-r border-border min-w-[200px]">
+                    <span className="inline-flex items-center gap-1">
+                      <span>Lead Capacity</span>
+                      <InfoTip
+                        label="Lead Capacity"
+                        formula="Assigned Leads / Max Leads Cap (%)"
+                        description="Current lead load vs. configured maximum cap. Counselors at 90%+ capacity are flagged as near-limit for auto-assignment."
+                      />
+                    </span>
+                  </th>
+                  <th className="py-1.5 px-3 border-r border-border">
+                    <span className="inline-flex items-center gap-1">
+                      <span>Last Activity</span>
+                      <InfoTip
+                        label="Last Activity & Telemetry"
+                        description="Most recent authenticated session timestamp and login location recorded for security and attendance auditing."
+                      />
+                    </span>
+                  </th>
                   <th className="py-1.5 px-3 text-right">Actions</th>
                 </tr>
               </thead>
@@ -884,7 +941,14 @@ export function TeamWorkspace({
                 {/* Workload Progress */}
                 <div className="space-y-1.5">
                   <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground font-medium">Active Leads Capacity</span>
+                    <span className="text-muted-foreground font-medium inline-flex items-center gap-1">
+                      <span>Active Leads Capacity</span>
+                      <InfoTip
+                        label="Active Leads Capacity"
+                        formula="Assigned Leads / Max Leads Cap (%)"
+                        description="Current active lead count against the counselor's maximum capacity limit."
+                      />
+                    </span>
                     <span className="font-mono font-bold text-foreground">
                       {leadCount.toLocaleString()} / {maxCapacity} ({percentage}%)
                     </span>

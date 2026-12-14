@@ -147,6 +147,7 @@ function initializeSchema(db: Database.Database) {
       icon TEXT NOT NULL DEFAULT 'flame',
       display_order INTEGER NOT NULL DEFAULT 0,
       is_funnel_stage INTEGER NOT NULL DEFAULT 1,
+      is_won INTEGER NOT NULL DEFAULT 0,
       target_status TEXT,
       department TEXT NOT NULL DEFAULT 'general',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -1334,6 +1335,9 @@ function seedInitialData(db: Database.Database) {
     }
     if (!dcCols.some((c) => c.name === "department")) {
       db.exec("ALTER TABLE disposition_categories ADD COLUMN department TEXT NOT NULL DEFAULT 'general';");
+    }
+    if (!dcCols.some((c) => c.name === "is_won")) {
+      db.exec("ALTER TABLE disposition_categories ADD COLUMN is_won INTEGER NOT NULL DEFAULT 0;");
     }
   } catch {}
   const catCount = db.prepare("SELECT COUNT(*) as count FROM disposition_categories").get() as { count: number };

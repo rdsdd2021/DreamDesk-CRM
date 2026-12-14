@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
-import { CallSyncService } from "@/lib/services/callSyncService";
 import { getDefaultCountryCode } from "@/lib/db/database";
 import { maskPhoneNumber, cleanPhoneDigits } from "@/lib/utils/phoneMasker";
 
@@ -56,7 +55,6 @@ export async function POST(
       : null;
 
     const targetPhone = altContact ? altContact.phone : contact.phone;
-    const targetLabel = altContact ? altContact.label : (contact.phone_label || "Primary");
 
     if (!targetPhone || !targetPhone.trim()) {
       return NextResponse.json(
@@ -76,19 +74,6 @@ export async function POST(
     } else if (rawDigits.length === 10) {
       const ccDigits = defaultCc.replace(/[^0-9]/g, "") || "91";
       dialNumber = `+${ccDigits}${rawDigits}`;
-    }
-
-    // Only log call_attempt when Linkmy CallSync is NOT enabled (to avoid duplicate entries)
-    const csCfg = CallSyncService.getRawSettings();
-    if (!csCfg.is_enabled || !csCfg.company_key) {
-      LeadsService.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "call_attempt",
-        title: `Outbound Call Initiated (${targetLabel})`,
-        description: `Dialer intent activated on ${targetLabel} number by ${currentUser.name} (${currentUser.role})`,
-        new_value: maskedPhone,
-        performed_by_name: currentUser.name || "Counselor",
-      });
     }
 
     return NextResponse.json({

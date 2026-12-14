@@ -31,6 +31,12 @@ flowchart LR
 - **Interactive Scalar API Reference**: [`GET /api/docs`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/docs/route.ts)
   - Powered by `@scalar/nextjs-api-reference` (`theme: "kepler"`, `darkMode: true`), pointing to `/api/openapi.json`.
 
+### Key Workspace, Analytics & CallSync Endpoints in OpenAPI
+- **Workspace Config (`GET` & `PATCH /api/workspace/config`)**: Returns `WorkspaceConfig` (`workspace_name`, `domain_preset`, `entity_singular`/`plural`, `agent_singular`/`plural`, `won_label`, `timezone`, `currency`) and industry starter `templates`. `PATCH` is Admin-only and accepts either `applyTemplateId` (`general`, `b2b_sales`, `real_estate`, `healthcare`, `admissions`) or partial `WorkspaceConfig` updates.
+- **Analytics Report (`GET /api/analytics/report`)**: Returns `summary`, live-filtered `funnel` & `funnelCategories`, `unloggedLeads`, `funnelMovement` (`byCaller`, `topTransitions`), actionable `insights`, enhanced `dispositionBreakdown` (`leadsDialled`, `totalDials`, `connectedCalls`, `totalDurationSec`, `wonCount`, `callers`), and `counselorBreakdown` (audit, unique numbers, ring, and unmatched counts).
+- **Analytics Drilldown (`GET /api/analytics/drilldown`)**: Paginated drill-down (`page`, `page_size`, `caller_id`, `disposition_id`, `search`, plus standard report filters) across all 15 `AnalyticsDrilldownType` values (`all_calls`, `connected_calls`, `short_drop_calls`, `missed_inbound`, `unmatched_calls`, `duration_leads`, `won_leads`, `unlogged_leads`, `leads_dialled`, `disp_without_log`, `log_without_disp`, `mismatch_dials`, `disposition_dialled`, `funnel_moves`, `stage_won_moves`).
+- **CallSync Unmatched (`GET /api/callsync/unmatched`)**: Supports `scope=mine_24h` for the last 24 hours of unmatched calls, with optional `userId` inspection for Admin, Team Lead, or `canViewAllLeads` sessions.
+
 ---
 
 ## 3. External API Keys (`Bearer` & `X-API-Key`)
@@ -60,6 +66,9 @@ Designed for external dialers, WhatsApp bots, and admission portals to read/writ
 | [`/api/leads/[id]/full`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/leads/%5Bid%5D/full/route.ts) | `GET` | Accepts numeric ID or `lead_code` (e.g., `LD-000003`) via `LeadsService.resolveLeadId`. Returns full Lead 360 bundle (`getLeadFullBundle`). Supports `?unmask=true`. |
 | [`/api/leads/upsert`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/leads/upsert/route.ts) | `POST` | Idempotent phone-based create-or-update (`LeadsService.upsertLeadByPhone`). Requires `phone`; supports `name`, `email`, `whatsapp_phone`, `campaign_id`, `assigned_to`, `status`, `tags`, `attributes`, `force_overwrite_status`, `force_reassign`. |
 | [`/api/leads/[id]/notes`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/leads/%5Bid%5D/notes/route.ts) | `POST` | Appends a `note` activity to `lead_activities` via `LeadsService.logLeadActivity` (`{ note, title? }`). |
+| [`/api/leads/[id]/calls`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/leads/%5Bid%5D/calls/route.ts) | `GET` | Lists recent CallSync calls for a lead with resolved `recording_url`, `sim_label`, `contact_name`, `attempts_after_missed`, `never_attended`, `callback_after_sec`, and `note`. |
+| [`/api/leads/[id]/activities`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/leads/%5Bid%5D/activities/route.ts) | `GET` / `POST` | `GET` returns a unified timeline merging `lead_activities`, `callsync_logs`, and `whatsapp_messages` (excluding legacy `Outbound Call Initiated` noise). `POST` logs a manual activity/note. |
+| [`/api/leads/[id]/call-intent`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/app/api/leads/%5Bid%5D/call-intent/route.ts) | `POST` | Resolves and returns `{ success, dialUri, maskedPhone }` for click-to-call without writing activity noise. |
 
 ---
 

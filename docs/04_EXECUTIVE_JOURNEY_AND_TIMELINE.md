@@ -74,14 +74,24 @@ The most critical piece of information before placing a call is: *“What did th
 Counselors can toggle between two density views in the upper right corner:
 
 ### A. `Compact` Mode (Default — 2-Pass Call-Outcome-Stage Merging & 3-Tier Session Cards)
+In `EnhancedLeadDrawer.tsx`, the Overview tab no longer renders a duplicate `Recent Activity` preview; all chronological history lives in **`Activity -> All`**, where `LeadsService.getLeadActivities` unifies `lead_activities`, `callsync_logs` (deduplicated by `call_log_id`), and `whatsapp_messages`, while excluding dial-intent noise (`title NOT LIKE 'Outbound Call Initiated%'`).
+
 In `LeadTimeline.tsx` (`pairIntoSessions`), events are normalized to UTC (`toUtcMs`) and grouped in two merging passes plus a noise-collapsing pass:
 - **Pass 1 — CallSync Call + Outcome + Side-Effects**: Every `call` event (from CallSync) pairs with its matching `disposition` or `call_attempt` outcome (by exact `call_log_id`, or within a ±2-hour fallback window) and claims any `stage_change` / `callback_scheduled` side-effects within ±30 seconds (`foldMs`).
 - **Pass 2 — Standalone Outcome Folding**: Unpaired `disposition` / `call_attempt` outcomes claim their ±30s `stage_change` and `callback_scheduled` side-effects into unified session cards.
 - **Pass 3 — Legacy Noise Cleanup (`isSystemNoise`)**: Consecutive `field_update`, `tag`, and legacy `Outbound Call Initiated...` events are collapsed into expandable system-noise stacks so high-signal consultations stay front and center.
+- **6 Call-Type Visual States (`getCallTypeVisual`)**:
+  - `Outgoing` (`durationSec >= 5`, emerald `PhoneOutgoing`)
+  - `Short Drop` (`1 <= durationSec < 5`, amber `PhoneOutgoing`)
+  - `Not Picked` (`durationSec === 0`, blue `PhoneOutgoing`)
+  - `Incoming` (`incoming`/`inbound`, sky `PhoneIncoming`)
+  - `Missed` (`miss`, rose `PhoneMissed`)
+  - `Rejected` (`reject`, rose `PhoneMissed`)
 - **3-Tier Session Card Layout**:
-  1. **Tier 1 (Primary Call & Outcome Signal)**: Call direction icon, `Talk <dur>` / `No Answer` + `Ring <s>` badge, matched contact label, disposition badge, cross-caller attribution badge (`Called by ... · Assigned to ...`), and CallSync verification pill.
-  2. **Tier 2 (Actors, Stage Transition, Callback & Recording)**: Caller name, contact number, separate outcome actor (if different), `old → new` stage transition pill, formatted callback badge, and inline **Play Recording** toggle.
+  1. **Tier 1 (Primary Call & Outcome Signal)**: Call-type pill, `Talk <dur>` / `No Answer` + `Ring <s>` badge, **`<matched_label> #`** badge (e.g. `Primary #`, `WhatsApp #`, `Alternate #`), disposition/value badge (`getActivityValueLabel`: `old → new` or event type badge), cross-caller attribution badge (`Called by ... · Assigned to ...`), **`Never Attended`** badge (`never_attended === 1`), and CallSync **`VerificationPill`**.
+  2. **Tier 2 (Actors, Stage Transition, Callback, Metadata & Recording)**: Caller name, contact number + `contact_name`, **`sim_label`** chip, **`Callback in <dur>`** (`callback_after_sec`), **`<n>x retry`** (`attempts_after_missed`), separate outcome actor (if different), `old → new` stage transition pill, formatted callback badge, and inline **Play Recording** / **Hide Recording** `<audio>` player (resolved from `play.php` relative URLs via `CallSyncService.resolveRecordingUrl`).
   3. **Tier 3 (Outcome Notes & Remarks)**: Always-visible bordered remark block showing disposition notes and phone notes, plus expandable `attempt_summary` stats.
+- **Contextual `<InfoTip />` Tooltips**: Interactive info tooltips explain **Priority Score** (formula + breakdown) and **7-Day Ownership Lock** / **Call Verification** in `EnhancedLeadDrawer.tsx`, as well as **Timeline Verification Pills** (`VerificationPill`) and **Matched Phone Number** (`Primary #`) in `LeadTimeline.tsx`.
 
 ### B. `Detailed` Mode
 - Full card layout displaying complete remarks, old-to-new transition pills, and ISO timestamps permanently expanded.

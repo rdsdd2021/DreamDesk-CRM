@@ -40,7 +40,7 @@ flowchart TD
 ### Caller-to-User Mapping (`callsync_caller_map`)
 - **Test & Discovery**: `PUT /api/callsync/settings` calls [`CallSyncService.testAndListCallers`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20folder%20(2)/DreamDesk%20CRM/src/lib/services/callSyncService.ts#L239-L293) for today's IST date, returning Linkmy callers (`caller_id`, `name`, `employee_id`, `is_online`, `last_sync_ist`).
 - **Auto-Match by Name**: Unmapped Linkmy callers whose `name` matches a CRM user's `name` (case-insensitive) are automatically mapped in `callsync_caller_map`.
-- **Manual Override**: Admins can explicitly map or unmap any `caller_id` to a CRM `user_id` via `POST /api/callsync/callers`.
+- **Manual Override & Log Backfill**: Admins can explicitly map or unmap any `caller_id` to a CRM `user_id` via `POST /api/callsync/callers` (`CallSyncService.saveCallerMappings`), which also backfills `callsync_logs.user_id` for all historical rows matching `caller_id`.
 
 ---
 
@@ -56,6 +56,8 @@ flowchart TD
    ```
    Stored in `callsync_logs.call_hash` (`UNIQUE`), ensuring idempotent re-syncs and safe historical backfills.
 4. **Role-Scoped Manual Sync**: Telecallers triggering `POST /api/callsync/sync` are automatically scoped to `onlyUserId = session.user.id`; Admins and Team Leads can sync all callers or filter by `onlyUserId`.
+5. **Automatic Unmatched Re-Linking (`relinkUnmatchedCalls`)**: Runs automatically at the end of `syncNow` and after lead ingestion (`importLeads`, `createManualLead`, `upsertLeadByPhone`) to link previously unmatched `callsync_logs` (`lead_id IS NULL`) to matching leads.
+6. **Recording URL Resolution & Timeline Hygiene**: `CallSyncService.resolveRecordingUrl` resolves relative `play.php` recording URLs against `callsync_settings.api_url`, while `LeadsService.getLeadActivities` excludes legacy `Outbound Call Initiated%` dial-intent noise from the unified timeline.
 
 ---
 
@@ -148,7 +150,7 @@ In [`CallSyncPanel.tsx`](file:///c:/Users/Ramanuj%20Dey%20Sarkar/Desktop/New%20f
 | `PUT /api/callsync/settings` | `admin`, `team_lead` | Tests Linkmy connection for today (IST), auto-matches callers, returns `{ ok, companyName, callers, message }`. |
 | `POST /api/callsync/callers` | `admin` only | Saves `mappings: [{ caller_id, caller_name, employee_id, user_id }]` to `callsync_caller_map`. |
 | `POST /api/callsync/sync` | Any authenticated user | Triggers `CallSyncService.syncNow({ from, to, onlyUserId })`. Telecallers are locked to their own `user.id`. |
-| `GET /api/callsync/unmatched` | Any authenticated user | Lists unmatched `callsync_logs` scoped by `canViewAllLeads`. |
+| `GET /api/callsync/unmatched` | Any authenticated user | Lists unmatched `callsync_logs` scoped by `canViewAllLeads`; `?scope=mine_24h` returns the caller's last 24h unmatched calls (`admin`/`team_lead`/`canViewAllLeads` may pass `&userId=` to inspect a specific counselor). |
 | `POST /api/callsync/unmatched` | Any authenticated user | Links `callId` to `leadId` (with `label`) or creates a new lead when `action: "create_lead"`. |
 | `GET /api/callsync/reconciliation` | Any authenticated user | Returns `{ unverifiedDispositions, mismatchedDispositions, unloggedCalls, missedInboundCalls, unmatchedCalls }`. |
 | `POST /api/callsync/reconcile/resolve` | Any authenticated user (ownership-checked) | Executes `confirm_other_phone`, `convert_to_rnr`, `relink_call`, `mark_unlogged_rnr`, or `dismiss_unlogged_call`. |
@@ -213,3 +215,7 @@ CREATE TABLE IF NOT EXISTS callsync_dismissed_calls (
   dismissed_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 ```
+
+### 6 CallSync Call States & Synced Metadata Fields
+- **6 Call States (`LeadTimeline.tsx`)**: `Outgoing` (`>=5s`), `Short Drop` (`1–4s`), `Not Picked` (`0s`), `Incoming`, `Missed`, and `Rejected`.
+- **14 Synced Metadata Fields**: `call_log_id`, `call_type`, `duration_sec`, `ring_sec`, `contact_number`, `matched_label`, `caller_name`, `recording_url`, `note`, `attempt_summary`, `sim_label`, `contact_name`, `attempts_after_missed`, `never_attended`, `callback_after_sec`.

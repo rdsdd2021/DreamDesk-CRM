@@ -15,7 +15,7 @@
 
 - **Framework**: [Next.js 16 (App Router + Turbopack)](https://nextjs.org) with React 19
 - **Database Engine**: Embedded **SQLite with WAL Mode** (`better-sqlite3`), 64MB memory cache tuning, sub-30ms queries across 500k records, and normalized indexed JSON metadata
-- **Services Architecture**: Decoupled domain service layer (`authService`, `leadsService`, `policyService`, `tasksService`, `kapsoWhatsappService`, `broadcastsService`, `callSyncService`, `scoringService`, `webhookService`, `aiCopilotService`)
+- **Services Architecture**: Decoupled domain service layer (`authService`, `leadsService`, `policyService`, `tasksService`, `kapsoWhatsappService`, `broadcastsService`, `callSyncService`, `scoringService`, `webhookService`, `aiCopilotService`, `workspaceConfigService`)
 - **WhatsApp & Mobile**: Integrated **Kapso Cloud API** + **Evolution API v2.3.7** + **Direct Meta Cloud API** WhatsApp Inbox, Meta Template Studio (5-step WABA wizard), 24h window guard, Broadcasts with Android notification-bar actions, and **Hybrid Expo WebView Mobile App (`v2.0.0`)**
 - **Styling**: Tailwind CSS v4 + Radix UI / Base UI accessible primitives
 - **Analytics & Data Viz**: Recharts 3 + Lucide Icons + CmdK Command Center
@@ -139,8 +139,11 @@ Replaces bloated, 3,000px vertical activity feeds with an intelligent, high-dens
 - Automatically logs user IP address, approximate city, country, and ISP on every login.
 - Displays last login metadata in the Staff Management table and writes tamper-evident audit records in `activity_logs`.
 
-### 13. 📊 Executive Dashboard, Real-Time Call Velocity & "Uncalled Today" Queue
+### 13. 📊 Executive Dashboard, Caller Audit, Drill-Downs & "Uncalled Today" Queue
 - **Daily Calling & Outreach Velocity Trend**: Dynamic hourly and daily charts tracking outbound call volume, connect ratios, and progression trends throughout the admissions cycle.
+- **Funnel Movement, Caller Audit Matrix & Drill-Down Drawer (`AnalyticsDrilldownDrawer.tsx`, `/api/analytics/drilldown`)**: Inspect per-caller stage transitions, won conversions (`is_won`), and call-vs-disposition discrepancies across 15 drill-down views with `<InfoTip />` formula tooltips.
+- **Workspace Domain & Terminology (`WorkspaceSettingsModal.tsx`, `/api/workspace/config`)**: Customize entity/agent/won terminology and apply Phase 1 Industry Packs (`general`, `b2b_sales`, `real_estate`, `healthcare`, `admissions`).
+- **CallSync Auto-Relink & Recording Playback (`callSyncService.ts`, `LeadTimeline.tsx`)**: Automatically relinks unmatched `callsync_logs` on sync/import, renders full call states (`Outgoing`, `Incoming`, `Short Drop`, `Not Picked`, `Missed`, `Rejected`), and plays call recordings inline.
 - **"Uncalled Today" Dialing Queue**: Dedicated quick-access tab isolating leads that have not yet received an outreach attempt today, eliminating accidental double-dialing.
 - **Real-Time Data Reflection**: Immediate SQLite activity synchronization ensuring every telecaller call reflects instantly in executive reports and dashboards.
 - **Multi-Dimensional Filtering**: Filter entire analytics datasets by Date Presets (Today, Yesterday, Last 7/30 Days, Custom Range), Counselor Workloads, Marketing Campaigns, and Academic Boards.
@@ -245,6 +248,8 @@ The CRM exposes **94** optimized Next.js App Router REST endpoints with strict s
 | | `GET / POST / PUT / DELETE` | `/api/whatsapp-templates` | Manage, create, and update WhatsApp message templates & variables | Admin / TL |
 | | `GET / POST` | `/api/saved-views` | Custom counselor filter views and column sets | Authenticated |
 | **Analytics & Admin** | `GET` | `/api/analytics/report` | Multi-dimensional analytics, Numbers Called drill-down & `numbers_csv` export | Admin / TL |
+| | `GET` | `/api/analytics/drilldown` | Paginated, searchable drill-down across 15 call, audit & funnel views | Role-scoped |
+| | `GET / PATCH` | `/api/workspace/config` | Workspace domain terminology & Industry Pack configuration | Authenticated / Admin |
 | | `GET` | `/api/analytics/performance` | Counselor workload & throughput metrics | Admin / TL |
 | | `GET` | `/api/assignments/report` | Named assignment batch progress report | Admin / TL |
 | | `GET` | `/api/activity` | System-wide administrative audit trail | Super Admin |
@@ -432,6 +437,7 @@ For an in-depth, granular log of all schema additions, API expansions, and UI re
 👉 **[CHANGELOG.md](./CHANGELOG.md)**
 
 ### Release Highlights
+- **v2.1.0 (2026-12-14)**: Workspace Domain & Terminology (Phase 1 Industry Packs + `is_won`, `WorkspaceSettingsModal.tsx`, `/api/workspace/config`); Analytics Funnel Movement & Caller Audit Matrix + `AnalyticsDrilldownDrawer.tsx` (`/api/analytics/drilldown`) + `<InfoTip />` formula tooltips; Unified Activity Timeline with CallSync recording playback & full call states; Auto-relink unmatched calls on sync/import; Leads Table quick Log Call Outcome modal & centered checkbox column.
 - **v2.0.0 (2026-12-13)**: Linkmy CallSync Integration, Auto-RNR State Machine & Reconciliation UI; Unified IST Call Sync Analytics, Numbers Called Drill-Down & `numbers_csv` Export; Customizable Visual Sales Funnel (`disposition_categories`); Hybrid Lead Scoring Engine (`leads.priority_score`, custom `ScoringRule`s, campaign overrides, live preview); Evolution API v2.3.7 + 5-Step Meta WABA Wizard; Gemini AI Copilot & Pre-Call Briefs; OpenAPI 3.1 (`/api/docs`, `/api/openapi.json`), External API Keys, Lead 360 & Outbound Webhooks; App-Wide Compact 13-Workspace UX Redesign, UI-Skills Polish (self-hosted `Lexend` + `Source_Sans_3`, nested radii, GPU motion, WCAG a11y) & `leads_fts` Self-Heal.
 - **v1.5.0 (2026-11-28)**: Kapso Cloud API WhatsApp Inbox, Meta Template Studio with drag-and-drop CRM placeholders, 24h Customer Service Window Guard, E.164 Phone Normalization, 3-Mode Multi-Contact Deduplication, 2-Layer Lead Timeline Compaction, Broadcasts with Android notification-bar actions, and Hybrid Expo Mobile App.
 - **v1.3.9–v1.4.4 (2026-11-27)**: Mandatory Morning Check-In Gate, Live Presence Dropdown, Disposition → SOP Automation Rules (`disposition_sop_rules`), Full DB Phone Search, User Management Suite (`permissions_override`, Force Logout All Devices), and Background Job Crash Recovery + Cancel.

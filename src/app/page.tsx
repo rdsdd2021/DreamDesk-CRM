@@ -16,7 +16,9 @@ import {
   SavedView,
   Campaign,
   PresenceStatus,
+  WorkspaceConfig,
 } from "@/types/crm";
+import { WorkspaceSettingsModal } from "@/components/crm/WorkspaceSettingsModal";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { CommandCenter } from "@/components/crm/CommandCenter";
 import { AnalyticsDashboard } from "@/components/crm/AnalyticsDashboard";
@@ -240,7 +242,19 @@ export default function CRMPage() {
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
   const [isApiKeysOpen, setIsApiKeysOpen] = useState(false);
   const [isAiCopilotOpen, setIsAiCopilotOpen] = useState(false);
+  const [isWorkspaceSettingsOpen, setIsWorkspaceSettingsOpen] = useState(false);
   const [orgName, setOrgName] = useState<string>("DreamDesk CRM");
+  const [workspaceConfig, setWorkspaceConfig] = useState<WorkspaceConfig>({
+    workspace_name: "DreamDesk CRM",
+    domain_preset: "general",
+    entity_singular: "Lead",
+    entity_plural: "Leads",
+    agent_singular: "Agent",
+    agent_plural: "Agents",
+    won_label: "Won",
+    timezone: "Asia/Kolkata",
+    currency: "INR",
+  });
 
   useEffect(() => {
     if (!currentUser) return;
@@ -254,6 +268,15 @@ export default function CRMPage() {
       .catch(() => {
         // non-blocking
       });
+    fetch("/api/workspace/config", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.config) {
+          setWorkspaceConfig(data.config);
+          if (data.config.workspace_name) setOrgName(data.config.workspace_name);
+        }
+      })
+      .catch(() => {});
   }, [currentUser]);
 
   useEffect(() => {
@@ -865,7 +888,15 @@ export default function CRMPage() {
   const handleQuickDispositionChange = async (
     leadId: number,
     dispositionId: string,
-    extra?: { call_outcome?: string; callback_at?: string; notes?: string; sub_disposition_id?: string }
+    extra?: {
+      call_outcome?: string;
+      callback_at?: string;
+      notes?: string;
+      sub_disposition_id?: string;
+      call_source?: "callsync" | "other_phone";
+      call_log_id?: number;
+      other_phone_call_id?: number;
+    }
   ) => {
     const disp = dispositions.find((d) => d.id === dispositionId);
     lastLocalMutationRef.current = Date.now();
@@ -896,6 +927,9 @@ export default function CRMPage() {
           callback_at: extra?.callback_at,
           notes: extra?.notes,
           sub_disposition_id: extra?.sub_disposition_id,
+          call_source: extra?.call_source,
+          call_log_id: extra?.call_log_id,
+          other_phone_call_id: extra?.other_phone_call_id,
         }),
       });
       if (!res.ok) throw new Error("Failed to update disposition");
@@ -1678,6 +1712,8 @@ export default function CRMPage() {
         onLogout={handleLogout}
         onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
         onOpenApiKeys={() => setIsApiKeysOpen(true)}
+        onOpenWorkspaceSettings={() => setIsWorkspaceSettingsOpen(true)}
+        workspaceConfig={workspaceConfig}
         orgName={orgName}
       />
 
@@ -1694,14 +1730,14 @@ export default function CRMPage() {
                 className="w-5 h-5 rounded-md object-contain shrink-0 bg-card p-0.5 ring-1 ring-border"
               />
               <span className="truncate max-w-[125px] sm:max-w-none">
-                {currentView === "leads" && "Leads Workspace"}
+                {currentView === "leads" && `${workspaceConfig.entity_plural} Workspace`}
                 {currentView === "dashboard" && "Dashboard & Analytics"}
                 {currentView === "campaigns" && "Campaigns & Marketing Outreach"}
-                {currentView === "dispositions" && "Call Dispositions & Outcomes"}
+                {currentView === "dispositions" && "Funnel & Call Outcomes"}
                 {currentView === "whatsapp" && "WhatsApp Inbox & Management"}
                 {currentView === "fields" && "Dynamic Schema & Fields Studio"}
                 {currentView === "tasks" && "Tasks & Daily Ops"}
-                {currentView === "team" && "Counselors & Team Directory"}
+                {currentView === "team" && `${workspaceConfig.agent_plural} & Team Directory`}
                 {currentView === "assignments" && "Assignment Batches & Caller Reports"}
                 {currentView === "broadcasts" && "Broadcasts & Action Alerts"}
                 {currentView === "import" && "Batch CSV Ingestion & Field Mapping Studio"}
@@ -1937,6 +1973,18 @@ export default function CRMPage() {
                   onNavigateToFilter={(key, val) => {
                     setSelectedFacets({ [key]: [val] });
                     setCurrentView("leads");
+                  }}
+                  onOpenLead={async (leadId: number) => {
+                    const found = leads.find((l) => l.id === leadId);
+                    if (found) {
+                      setSelectedLeadForDetail(found);
+                      return;
+                    }
+                    const res = await fetch(`/api/leads/${leadId}`);
+                    if (res.ok) {
+                      const d = await res.json();
+                      if (d?.lead) setSelectedLeadForDetail(d.lead);
+                    }
                   }}
                   currentUser={currentUser}
                 />
@@ -2407,6 +2455,18 @@ export default function CRMPage() {
       <SystemDiagnosticsDrawer
         isOpen={isDiagnosticsOpen}
         onClose={() => setIsDiagnosticsOpen(false)}
+      />
+
+      {/* Workspace Domain & Terminology Modal */}
+      <WorkspaceSettingsModal
+        isOpen={isWorkspaceSettingsOpen}
+        onClose={() => setIsWorkspaceSettingsOpen(false)}
+        currentConfig={workspaceConfig}
+        onSaved={(updated) => {
+          setWorkspaceConfig(updated);
+          if (updated.workspace_name) setOrgName(updated.workspace_name);
+          loadMetaAndUsers();
+        }}
       />
 
       {/* External API Keys Management Modal */}
