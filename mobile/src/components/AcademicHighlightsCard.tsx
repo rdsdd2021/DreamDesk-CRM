@@ -1,6 +1,7 @@
 import React from "react";
 import { View, Text, StyleSheet } from "react-native";
 import { Colors } from "../theme/colors";
+import { Typography, Spacing } from "../theme/tokens";
 import { BookOpen } from "lucide-react-native";
 
 interface AcademicHighlightsProps {
@@ -71,24 +72,24 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: Colors.cardDark,
     borderRadius: 16,
-    padding: 14,
+    padding: Spacing.lg,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    marginBottom: 12,
+    marginBottom: Spacing.md,
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 10,
+    marginBottom: Spacing.md,
   },
   titleContainer: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: Spacing.sm,
   },
   titleText: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 0.8,
@@ -96,27 +97,27 @@ const styles = StyleSheet.create({
   scoreBadge: {
     backgroundColor: Colors.primaryMuted,
     borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
     borderWidth: 1,
     borderColor: "rgba(59, 130, 246, 0.3)",
   },
   scoreText: {
-    fontSize: 10,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: Colors.primaryLight,
   },
   grid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    gap: Spacing.sm,
   },
   cell: {
     flex: 1,
     minWidth: "47%",
     backgroundColor: "rgba(255, 255, 255, 0.03)",
     borderRadius: 10,
-    padding: 8,
+    padding: Spacing.md,
     borderWidth: 1,
     borderColor: "rgba(255, 255, 255, 0.06)",
   },
@@ -124,14 +125,14 @@ const styles = StyleSheet.create({
     minWidth: "100%",
   },
   cellLabel: {
-    fontSize: 9,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: Colors.textMuted,
     textTransform: "uppercase",
-    marginBottom: 2,
+    marginBottom: Spacing.xs,
   },
   cellValue: {
-    fontSize: 12,
+    fontSize: Typography.label,
     fontWeight: "600",
     color: Colors.textPrimary,
   },

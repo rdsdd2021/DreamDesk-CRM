@@ -12,6 +12,7 @@ import {
   Alert,
 } from "react-native";
 import { Colors } from "../theme/colors";
+import { Typography, Spacing, Touch } from "../theme/tokens";
 import { useAuth } from "../context/AuthContext";
 import { MobileApiClient, DEFAULT_SERVER_URL } from "../api/mobileApiClient";
 import { ShieldCheck, Server, Lock, Mail } from "lucide-react-native";
@@ -165,15 +166,15 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   brandTitle: {
-    fontSize: 24,
+    fontSize: Typography.h1,
     fontWeight: "800",
     color: Colors.textPrimary,
     letterSpacing: -0.5,
   },
   brandSubtitle: {
-    fontSize: 12,
+    fontSize: Typography.label,
     color: Colors.textSecondary,
-    marginTop: 4,
+    marginTop: Spacing.xs,
   },
   card: {
     backgroundColor: Colors.cardDark,
@@ -183,10 +184,10 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
   },
   cardHeader: {
-    fontSize: 15,
+    fontSize: Typography.title,
     fontWeight: "700",
     color: Colors.textPrimary,
-    marginBottom: 16,
+    marginBottom: Spacing.lg,
   },
   inputWrapper: {
     flexDirection: "row",
@@ -195,62 +196,70 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    paddingHorizontal: 12,
-    marginBottom: 12,
+    paddingHorizontal: Spacing.md,
+    marginBottom: Spacing.md,
+    gap: Spacing.sm,
   },
   inputIcon: {
-    marginRight: 8,
+    marginRight: 0,
   },
   input: {
     flex: 1,
-    height: 48,
-    fontSize: 13,
+    minHeight: Touch.ctaHeight,
+    fontSize: Typography.body,
     color: Colors.textPrimary,
   },
   loginBtn: {
     backgroundColor: Colors.primary,
     borderRadius: 14,
-    height: 48,
+    minHeight: Touch.ctaHeight,
     alignItems: "center",
     justifyContent: "center",
-    marginTop: 6,
+    marginTop: Spacing.sm,
   },
   loginBtnDisabled: {
     opacity: 0.6,
   },
   loginBtnText: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "700",
     color: "#fff",
   },
   serverToggle: {
+    minHeight: Touch.minHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
-    marginTop: 18,
+    gap: Spacing.sm,
+    marginTop: Spacing.md,
+    paddingHorizontal: Spacing.md,
   },
   serverToggleText: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     color: Colors.textMuted,
   },
   serverConfigBox: {
-    marginTop: 10,
-    padding: 10,
+    marginTop: Spacing.md,
+    padding: Spacing.lg,
     backgroundColor: "rgba(0, 0, 0, 0.3)",
     borderRadius: 10,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
   },
   serverBoxLabel: {
-    fontSize: 9,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: Colors.textMuted,
-    marginBottom: 4,
+    marginBottom: Spacing.sm,
   },
   serverInput: {
-    fontSize: 11,
+    minHeight: Touch.ctaHeight,
+    fontSize: Typography.label,
     fontFamily: "monospace",
     color: Colors.textSecondary,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    borderRadius: 8,
   },
 });

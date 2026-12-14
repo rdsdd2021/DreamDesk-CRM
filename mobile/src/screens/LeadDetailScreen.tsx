@@ -10,6 +10,7 @@ import {
   Alert,
   RefreshControl,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Colors } from "../theme/colors";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { MobileLead } from "../components/LeadCard";
@@ -31,6 +32,7 @@ const STAGES = ["New", "Contacted", "Interested", "Follow-up", "Admitted", "Unre
 
 export function LeadDetailScreen({ route }: any) {
   const { leadId } = route.params;
+  const insets = useSafeAreaInsets();
   const [lead, setLead] = useState<MobileLead | null>(null);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -191,7 +193,7 @@ export function LeadDetailScreen({ route }: any) {
         </TouchableOpacity>
 
         {/* Contact Information */}
-        <View style={[styles.infoCard, { marginTop: 12 }]}>
+        <View style={styles.infoCard}>
           <Text style={styles.infoCardTitle}>CONTACT DETAILS</Text>
 
           {lead.phone && (
@@ -251,20 +253,20 @@ export function LeadDetailScreen({ route }: any) {
       </ScrollView>
 
       {/* Fixed Sticky Footer for Calling */}
-      <View style={styles.stickyFooter}>
+      <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         {lead.phone ? (
           <TouchableOpacity
             onPress={() => startCall(lead.id, lead.name, lead.phone)}
             style={styles.callActionBtn}
           >
-            <PhoneCall size={16} color="#fff" />
+            <PhoneCall size={18} color="#fff" />
             <Text style={styles.callActionBtnText}>Call Student</Text>
           </TouchableOpacity>
         ) : null}
 
         {lead.phone ? (
           <TouchableOpacity onPress={handleWhatsApp} style={styles.whatsAppActionBtn}>
-            <MessageSquare size={16} color="#10b981" />
+            <MessageSquare size={18} color="#10b981" />
             <Text style={styles.whatsAppActionBtnText}>WhatsApp</Text>
           </TouchableOpacity>
         ) : null}
@@ -313,7 +315,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     padding: 16,
-    paddingBottom: 96,
+    paddingBottom: 112,
+    gap: 14,
   },
   center: {
     flex: 1,
@@ -323,7 +326,7 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     marginTop: 12,
-    fontSize: 13,
+    fontSize: 14,
     color: Colors.textSecondary,
   },
   profileCard: {
@@ -333,7 +336,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.cardBorder,
     padding: 20,
     alignItems: "center",
-    marginBottom: 12,
+    gap: 6,
   },
   avatar: {
     width: 60,
@@ -344,7 +347,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primaryLight,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 10,
+    marginBottom: 6,
   },
   avatarText: {
     fontSize: 24,
@@ -352,39 +355,41 @@ const styles = StyleSheet.create({
     color: Colors.primaryLight,
   },
   name: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: "800",
     color: Colors.textPrimary,
+    textAlign: "center",
   },
   code: {
     fontSize: 12,
     fontFamily: "monospace",
     color: Colors.textMuted,
-    marginTop: 2,
   },
   badgeRow: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 10,
+    marginTop: 6,
   },
   stageBadge: {
     backgroundColor: "rgba(59, 130, 246, 0.15)",
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
   },
   stageText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
     color: Colors.primaryLight,
   },
   dispBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 12,
   },
   dispText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: "700",
   },
   infoCard: {
@@ -392,23 +397,25 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    padding: 14,
-    marginBottom: 12,
+    padding: 16,
+    gap: 10,
   },
   infoCardTitle: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "700",
     color: Colors.textMuted,
     letterSpacing: 0.8,
-    marginBottom: 10,
+    marginBottom: 4,
   },
   stageChipsRow: {
-    gap: 8,
+    gap: 10,
   },
   stageChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 10,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
     backgroundColor: "rgba(255, 255, 255, 0.04)",
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -418,7 +425,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primaryLight,
   },
   stageChipText: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: "600",
     color: Colors.textSecondary,
   },
@@ -429,44 +436,43 @@ const styles = StyleSheet.create({
   infoRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginBottom: 8,
+    gap: 10,
   },
   infoText: {
-    fontSize: 13,
+    fontSize: 15,
     color: Colors.textPrimary,
   },
   openLoggerBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    minHeight: 48,
     backgroundColor: Colors.primary,
     borderRadius: 14,
     paddingVertical: 14,
-    gap: 8,
-    marginTop: 2,
+    paddingHorizontal: 16,
+    gap: 10,
   },
   openLoggerBtnText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "700",
     color: "#fff",
   },
   timelineHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginBottom: 12,
+    gap: 8,
+    marginBottom: 4,
   },
   emptyTimelineText: {
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
     fontStyle: "italic",
   },
   timelineItem: {
     flexDirection: "row",
-    gap: 10,
-    paddingBottom: 12,
-    marginBottom: 10,
+    gap: 12,
+    paddingBottom: 14,
     borderBottomWidth: 1,
     borderBottomColor: "rgba(255, 255, 255, 0.05)",
   },
@@ -475,23 +481,23 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     backgroundColor: Colors.primaryLight,
-    marginTop: 5,
+    marginTop: 6,
   },
   timelineTitle: {
-    fontSize: 12,
+    fontSize: 15,
     fontWeight: "700",
     color: Colors.textPrimary,
   },
   timelineDesc: {
-    fontSize: 11,
+    fontSize: 14,
     color: Colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 16,
+    marginTop: 4,
+    lineHeight: 20,
   },
   timelineMeta: {
-    fontSize: 10,
+    fontSize: 12,
     color: Colors.textMuted,
-    marginTop: 4,
+    marginTop: 6,
   },
   stickyFooter: {
     position: "absolute",
@@ -499,24 +505,25 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     flexDirection: "row",
-    padding: 14,
+    padding: 16,
     backgroundColor: Colors.cardDark,
     borderTopWidth: 1,
     borderTopColor: Colors.cardBorder,
-    gap: 10,
+    gap: 12,
   },
   callActionBtn: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    minHeight: 48,
     backgroundColor: Colors.success,
-    borderRadius: 12,
+    borderRadius: 14,
     paddingVertical: 12,
-    gap: 6,
+    gap: 8,
   },
   callActionBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
     color: "#fff",
   },
@@ -524,16 +531,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    minHeight: 48,
     backgroundColor: Colors.successMuted,
     borderWidth: 1,
     borderColor: "rgba(16, 185, 129, 0.3)",
-    borderRadius: 12,
+    borderRadius: 14,
     paddingVertical: 12,
-    paddingHorizontal: 16,
-    gap: 6,
+    paddingHorizontal: 18,
+    gap: 8,
   },
   whatsAppActionBtnText: {
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "700",
     color: "#10b981",
   },

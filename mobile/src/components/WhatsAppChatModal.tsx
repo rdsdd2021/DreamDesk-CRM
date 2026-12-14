@@ -13,6 +13,7 @@ import {
   Alert,
 } from "react-native";
 import { Colors } from "../theme/colors";
+import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { X, Send, MessageSquare } from "lucide-react-native";
 
@@ -106,7 +107,7 @@ export function WhatsAppChatModal({
                 WhatsApp · {leadName || `Lead #${leadId}`}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
               <X size={20} color={Colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -159,6 +160,7 @@ export function WhatsAppChatModal({
               onPress={handleSend}
               disabled={sending || !text.trim()}
               style={[styles.sendBtn, (!text.trim() || sending) && styles.sendBtnDisabled]}
+              hitSlop={Touch.hitSlop}
             >
               {sending ? (
                 <ActivityIndicator size="small" color="#fff" />
@@ -191,49 +193,52 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.cardBorder,
   },
   headerLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: Spacing.sm,
     flex: 1,
   },
   title: {
     color: Colors.textPrimary,
-    fontSize: 15,
+    fontSize: Typography.title,
     fontWeight: "700",
     flex: 1,
   },
   closeBtn: {
-    padding: 4,
+    minWidth: Touch.minHeight,
+    minHeight: Touch.minHeight,
+    alignItems: "center",
+    justifyContent: "center",
   },
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 24,
-    gap: 8,
+    padding: Spacing.xl,
+    gap: Spacing.sm,
   },
   emptyText: {
     color: Colors.textMuted,
-    fontSize: 12,
+    fontSize: Typography.label,
     textAlign: "center",
   },
   listContent: {
-    padding: 14,
-    gap: 10,
+    padding: Spacing.lg,
+    gap: Spacing.md,
     flexGrow: 1,
   },
   bubble: {
     maxWidth: "82%",
     borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 4,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.xs,
   },
   bubbleOut: {
     alignSelf: "flex-end",
@@ -247,39 +252,40 @@ const styles = StyleSheet.create({
   },
   bubbleText: {
     color: "#fff",
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: Typography.label,
+    lineHeight: 20,
   },
   bubbleMeta: {
     color: "rgba(255,255,255,0.7)",
-    fontSize: 10,
+    fontSize: Typography.caption,
     textAlign: "right",
   },
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",
-    gap: 8,
-    padding: 12,
+    gap: Spacing.sm,
+    padding: Spacing.md,
     borderTopWidth: 1,
     borderTopColor: Colors.cardBorder,
     backgroundColor: Colors.cardDark,
   },
   input: {
     flex: 1,
+    minHeight: Touch.minHeight,
     backgroundColor: Colors.backgroundDark,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     color: Colors.textPrimary,
-    fontSize: 13,
-    maxHeight: 90,
+    fontSize: Typography.label,
+    maxHeight: 96,
   },
   sendBtn: {
     backgroundColor: "#059669",
-    width: 40,
-    height: 40,
+    width: Touch.minHeight,
+    height: Touch.minHeight,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",

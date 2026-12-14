@@ -1,7 +1,8 @@
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { Colors } from "../theme/colors";
-import { PhoneCall, MessageSquare, ChevronRight, Clock } from "lucide-react-native";
+import { Typography, Spacing, Touch } from "../theme/tokens";
+import { PhoneCall, MessageSquare, Clock } from "lucide-react-native";
 
 export interface MobileLead {
   id: number;
@@ -54,131 +55,80 @@ export const LeadCard = React.memo(function LeadCard({
   onPressWhatsApp,
 }: LeadCardProps) {
   const statusStyle = getStatusStyle(lead.status || "New");
-  const stream = lead.raw_attributes?.stream;
-  const school = lead.raw_attributes?.school;
-  const city = lead.raw_attributes?.city;
+  const callbackTime = lead.callback_at
+    ? new Date(lead.callback_at).toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
 
   return (
     <TouchableOpacity activeOpacity={0.75} onPress={onPress} style={styles.card}>
-      {/* Top Row: Avatar, Name/Code, Stage */}
+      {/* Tier 1: Name (16px bold) + Stage pill (12px) */}
       <View style={styles.topRow}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{(lead.name || "S").charAt(0).toUpperCase()}</Text>
         </View>
 
-        <View style={styles.nameBlock}>
-          <View style={styles.nameRow}>
-            <Text style={styles.nameText} numberOfLines={1}>
-              {lead.name || "Unnamed Student"}
-            </Text>
-            <View style={styles.codeBadge}>
-              <Text style={styles.codeText}>{lead.lead_code}</Text>
-            </View>
-          </View>
-
-          {(stream || school || city) && (
-            <View style={styles.academicRow}>
-              {stream ? <Text style={styles.streamText}>{String(stream)}</Text> : null}
-              {stream && (school || city) ? <Text style={styles.dot}>•</Text> : null}
-              {school ? (
-                <Text style={styles.schoolText} numberOfLines={1}>
-                  {String(school)}
-                </Text>
-              ) : city ? (
-                <Text style={styles.schoolText} numberOfLines={1}>
-                  {String(city)}
-                </Text>
-              ) : null}
-            </View>
-          )}
-        </View>
+        <Text style={styles.nameText} numberOfLines={1}>
+          {lead.name || "Unnamed Student"}
+        </Text>
 
         <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg, borderColor: statusStyle.border }]}>
           <Text style={[styles.statusText, { color: statusStyle.text }]}>{lead.status}</Text>
         </View>
       </View>
 
-      {/* Middle Row: Disposition, Attempts, Callback */}
-      <View style={styles.midRow}>
-        {lead.disposition_name ? (
+      {/* Tier 2: 1 concise status/disposition/callback line (14px) + 44px action buttons */}
+      <View style={styles.tierTwo}>
+        <View style={styles.statusLine}>
           <View
             style={[
-              styles.dispPill,
+              styles.dispDot,
               {
-                backgroundColor: `${lead.disposition_color || Colors.primary}20`,
-                borderColor: `${lead.disposition_color || Colors.primary}45`,
+                backgroundColor: lead.disposition_name
+                  ? lead.disposition_color || Colors.primary
+                  : Colors.textMuted,
               },
             ]}
-          >
-            <View
-              style={[
-                styles.dispDot,
-                { backgroundColor: lead.disposition_color || Colors.primary },
-              ]}
-            />
-            <Text
-              style={[
-                styles.dispPillText,
-                { color: lead.disposition_color || Colors.primaryLight },
-              ]}
-              numberOfLines={1}
-            >
-              {lead.disposition_name}
-            </Text>
-          </View>
-        ) : (
-          <Text style={styles.uncontactedText}>Uncontacted</Text>
-        )}
-
-        {lead.attempt_count && lead.attempt_count > 0 ? (
-          <View style={styles.attemptBadge}>
-            <Text style={styles.attemptText}>Att #{lead.attempt_count}/3</Text>
-          </View>
-        ) : null}
-
-        {lead.callback_at ? (
-          <View style={styles.callbackPill}>
-            <Clock size={11} color={Colors.warning} />
-            <Text style={styles.callbackText}>
-              {new Date(lead.callback_at).toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-
-      {/* Bottom Actions Row */}
-      <View style={styles.bottomRow}>
-        <Text style={styles.phoneText}>{lead.phone || "No phone"}</Text>
-
-        <View style={styles.actionButtons}>
-          {lead.phone ? (
-            <TouchableOpacity
-              onPress={() => onPressWhatsApp(lead)}
-              style={styles.whatsAppButton}
-              activeOpacity={0.75}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
-            >
-              <MessageSquare size={14} color="#10b981" />
-            </TouchableOpacity>
+          />
+          <Text style={styles.statusLineText} numberOfLines={1}>
+            {lead.disposition_name || "Uncontacted"}
+          </Text>
+          {callbackTime ? (
+            <View style={styles.callbackInline}>
+              <Text style={styles.dot}>·</Text>
+              <Clock size={13} color={Colors.warning} />
+              <Text style={styles.callbackText}>{callbackTime}</Text>
+            </View>
           ) : null}
+        </View>
 
-          {lead.phone ? (
+        {lead.phone ? (
+          <View style={styles.actionButtons}>
             <TouchableOpacity
               onPress={() => onPressCall(lead)}
               style={styles.callButton}
               activeOpacity={0.8}
-              hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+              hitSlop={Touch.hitSlop}
             >
-              <PhoneCall size={13} color="#fff" />
+              <PhoneCall size={15} color="#fff" />
               <Text style={styles.callButtonText}>Call</Text>
             </TouchableOpacity>
-          ) : null}
 
-          <ChevronRight size={16} color={Colors.textMuted} />
-        </View>
+            <TouchableOpacity
+              onPress={() => onPressWhatsApp(lead)}
+              style={styles.whatsAppButton}
+              activeOpacity={0.75}
+              hitSlop={Touch.hitSlop}
+            >
+              <MessageSquare size={15} color="#10b981" />
+              <Text style={styles.whatsAppButtonText}>WhatsApp</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text style={styles.noPhoneText}>No phone number</Text>
+        )}
       </View>
     </TouchableOpacity>
   );
@@ -190,181 +140,120 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    padding: 14,
-    marginBottom: 10,
+    padding: Spacing.lg,
+    marginBottom: Spacing.md,
+    gap: Spacing.md,
   },
   topRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: Spacing.sm,
   },
   avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: Colors.primaryMuted,
     borderWidth: 1,
     borderColor: "rgba(59, 130, 246, 0.35)",
     alignItems: "center",
     justifyContent: "center",
-    marginRight: 10,
   },
   avatarText: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "800",
     color: Colors.primaryLight,
   },
-  nameBlock: {
-    flex: 1,
-    minWidth: 0,
-  },
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
   nameText: {
-    fontSize: 14,
+    flex: 1,
+    fontSize: Typography.body,
     fontWeight: "700",
     color: Colors.textPrimary,
-    flexShrink: 1,
-  },
-  codeBadge: {
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-    borderRadius: 5,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-  },
-  codeText: {
-    fontSize: 9,
-    fontFamily: "monospace",
-    color: Colors.textMuted,
-  },
-  academicRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    marginTop: 2,
-  },
-  streamText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: Colors.textSecondary,
-  },
-  dot: {
-    fontSize: 10,
-    color: Colors.textMuted,
-  },
-  schoolText: {
-    fontSize: 11,
-    color: Colors.textMuted,
-    flexShrink: 1,
   },
   statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.xs,
     borderRadius: 10,
     borderWidth: 1,
-    marginLeft: 6,
   },
   statusText: {
-    fontSize: 10,
+    fontSize: Typography.caption,
     fontWeight: "700",
   },
-  midRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    marginVertical: 10,
-    flexWrap: "wrap",
+  tierTwo: {
+    gap: Spacing.md,
   },
-  dispPill: {
+  statusLine: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-    borderWidth: 1,
-    gap: 5,
+    gap: Spacing.sm,
   },
   dispDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  dispPillText: {
-    fontSize: 10,
-    fontWeight: "600",
+  statusLineText: {
+    fontSize: Typography.label,
+    fontWeight: "500",
+    color: Colors.textSecondary,
+    flexShrink: 1,
   },
-  uncontactedText: {
-    fontSize: 10,
-    fontStyle: "italic",
+  callbackInline: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.xs,
+  },
+  dot: {
+    fontSize: Typography.label,
     color: Colors.textMuted,
   },
-  attemptBadge: {
-    backgroundColor: "rgba(245, 158, 11, 0.12)",
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  attemptText: {
-    fontSize: 9,
-    fontWeight: "700",
-    color: Colors.warning,
-    fontFamily: "monospace",
-  },
-  callbackPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    backgroundColor: Colors.warningMuted,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
   callbackText: {
-    fontSize: 9,
+    fontSize: Typography.label,
     fontWeight: "600",
     color: Colors.warning,
   },
-  bottomRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.06)",
-    paddingTop: 10,
-  },
-  phoneText: {
-    fontSize: 12,
-    fontFamily: "monospace",
-    color: Colors.textSecondary,
-    fontWeight: "500",
+  noPhoneText: {
+    fontSize: Typography.label,
+    color: Colors.textMuted,
   },
   actionButtons: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
   },
   callButton: {
+    flex: 1,
+    minHeight: Touch.minHeight,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    justifyContent: "center",
+    gap: Spacing.sm,
     backgroundColor: Colors.success,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingHorizontal: Spacing.md,
+    borderRadius: 12,
   },
   callButtonText: {
-    fontSize: 12,
+    fontSize: Typography.label,
     fontWeight: "700",
     color: "#fff",
   },
   whatsAppButton: {
+    flex: 1,
+    minHeight: Touch.minHeight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Spacing.sm,
     backgroundColor: Colors.successMuted,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
+    paddingHorizontal: Spacing.md,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: "rgba(16, 185, 129, 0.3)",
+  },
+  whatsAppButtonText: {
+    fontSize: Typography.label,
+    fontWeight: "700",
+    color: "#10b981",
   },
 });

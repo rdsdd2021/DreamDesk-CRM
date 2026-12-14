@@ -11,6 +11,7 @@ import {
   Alert,
 } from "react-native";
 import { Colors } from "../theme/colors";
+import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { X, Clock, Check, PhoneOff, PhoneCall, Sparkles, Calendar } from "lucide-react-native";
 
@@ -149,7 +150,7 @@ export function RapidLoggerModal({
                 Student: <Text style={styles.studentNameHighlight}>{studentName}</Text>
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
               <X size={20} color={Colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -325,9 +326,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.backgroundDark,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingTop: 16,
-    paddingBottom: 24,
-    paddingHorizontal: 20,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
     maxHeight: "88%",
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -336,51 +337,54 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    paddingBottom: 14,
+    paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.cardBorder,
   },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: Spacing.sm,
   },
   sheetTitle: {
-    fontSize: 16,
+    fontSize: Typography.title,
     fontWeight: "700",
     color: Colors.textPrimary,
   },
   subTitle: {
-    fontSize: 12,
+    fontSize: Typography.label,
     color: Colors.textSecondary,
-    marginTop: 2,
+    marginTop: Spacing.xs,
   },
   studentNameHighlight: {
     color: Colors.textPrimary,
     fontWeight: "600",
   },
   closeBtn: {
-    padding: 6,
+    minWidth: Touch.minHeight,
+    minHeight: Touch.minHeight,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "rgba(255, 255, 255, 0.06)",
-    borderRadius: 20,
+    borderRadius: 22,
   },
   body: {
-    marginVertical: 14,
+    marginVertical: Spacing.md,
   },
   durationPill: {
     flexDirection: "row",
     alignItems: "center",
     backgroundColor: Colors.warningMuted,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
-    marginBottom: 14,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    gap: Spacing.sm,
+    marginBottom: Spacing.md,
     borderWidth: 1,
     borderColor: "rgba(245, 158, 11, 0.3)",
   },
   durationText: {
-    fontSize: 12,
+    fontSize: Typography.label,
     color: Colors.textPrimary,
   },
   bold: {
@@ -388,25 +392,26 @@ const styles = StyleSheet.create({
     color: Colors.warning,
   },
   sectionLabel: {
-    fontSize: 10,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: Colors.textMuted,
     letterSpacing: 0.8,
-    marginBottom: 8,
-    marginTop: 6,
+    marginBottom: Spacing.sm,
+    marginTop: Spacing.sm,
   },
   outcomeToggleContainer: {
     flexDirection: "row",
-    gap: 10,
-    marginBottom: 14,
+    gap: Spacing.md,
+    marginBottom: Spacing.md,
   },
   outcomeBtn: {
     flex: 1,
+    minHeight: Touch.minHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
-    paddingVertical: 11,
+    gap: Spacing.sm,
+    paddingVertical: Spacing.sm,
     borderRadius: 12,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
@@ -421,7 +426,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.danger,
   },
   outcomeBtnText: {
-    fontSize: 13,
+    fontSize: Typography.label,
     fontWeight: "600",
     color: Colors.textSecondary,
   },
@@ -432,19 +437,20 @@ const styles = StyleSheet.create({
   dispGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 16,
+    gap: Spacing.sm,
+    marginBottom: Spacing.lg,
   },
   dispPill: {
+    minHeight: Touch.minHeight,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: 10,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    gap: 6,
+    gap: Spacing.sm,
     width: "48%",
   },
   dispDot: {
@@ -453,7 +459,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   dispText: {
-    fontSize: 12,
+    fontSize: Typography.label,
     color: Colors.textSecondary,
     fontWeight: "500",
     flex: 1,
@@ -461,17 +467,19 @@ const styles = StyleSheet.create({
   callbackHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginBottom: 8,
-    marginTop: 4,
+    gap: Spacing.sm,
+    marginBottom: Spacing.sm,
+    marginTop: Spacing.xs,
   },
   presetRow: {
-    gap: 8,
-    paddingBottom: 12,
+    gap: Spacing.sm,
+    paddingBottom: Spacing.md,
   },
   presetChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: Touch.minHeight,
+    justifyContent: "center",
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: 10,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
@@ -482,7 +490,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primaryLight,
   },
   presetChipText: {
-    fontSize: 11,
+    fontSize: Typography.label,
     fontWeight: "600",
     color: Colors.textSecondary,
   },
@@ -495,19 +503,20 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    padding: 12,
-    fontSize: 13,
+    padding: Spacing.md,
+    fontSize: Typography.label,
     color: Colors.textPrimary,
     textAlignVertical: "top",
-    minHeight: 74,
+    minHeight: 88,
   },
   footer: {
-    paddingTop: 10,
+    paddingTop: Spacing.md,
   },
   saveButton: {
+    minHeight: Touch.ctaHeight,
     backgroundColor: Colors.primary,
     borderRadius: 14,
-    paddingVertical: 14,
+    paddingVertical: Spacing.md,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -516,7 +525,7 @@ const styles = StyleSheet.create({
   },
   saveButtonText: {
     color: "#fff",
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "700",
   },
 });

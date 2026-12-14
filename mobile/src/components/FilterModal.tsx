@@ -9,6 +9,7 @@ import {
   TextInput,
 } from "react-native";
 import { Colors } from "../theme/colors";
+import { Typography, Spacing, Touch } from "../theme/tokens";
 import { X, Filter, RotateCcw, Check } from "lucide-react-native";
 
 export interface MobileFilterState {
@@ -97,7 +98,7 @@ export function FilterModal({
               <Filter size={18} color={Colors.primaryLight} />
               <Text style={styles.headerTitle}>Filter Leads</Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
               <X size={20} color={Colors.textSecondary} />
             </TouchableOpacity>
           </View>
@@ -215,9 +216,9 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.backgroundDark,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingTop: 16,
-    paddingBottom: 24,
-    paddingHorizontal: 20,
+    paddingTop: Spacing.lg,
+    paddingBottom: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
     maxHeight: "85%",
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -226,58 +227,62 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingBottom: 14,
+    paddingBottom: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Colors.cardBorder,
   },
   headerLeft: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: Spacing.sm,
   },
   headerTitle: {
-    fontSize: 16,
+    fontSize: Typography.title,
     fontWeight: "700",
     color: Colors.textPrimary,
   },
   closeBtn: {
-    padding: 4,
+    minWidth: Touch.minHeight,
+    minHeight: Touch.minHeight,
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderRadius: 20,
+    borderRadius: 22,
   },
   body: {
-    marginVertical: 12,
+    marginVertical: Spacing.md,
   },
   sectionHeader: {
-    fontSize: 10,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: Colors.textMuted,
     letterSpacing: 0.8,
-    marginBottom: 8,
-    marginTop: 10,
+    marginBottom: Spacing.sm,
+    marginTop: Spacing.md,
   },
   pillContainer: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 7,
+    gap: Spacing.sm,
   },
   filterPill: {
+    minHeight: Touch.minHeight,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     borderRadius: 10,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    gap: 5,
+    gap: Spacing.sm,
   },
   filterPillActive: {
     backgroundColor: Colors.primary,
     borderColor: Colors.primaryLight,
   },
   filterPillText: {
-    fontSize: 12,
+    fontSize: Typography.label,
     fontWeight: "500",
     color: Colors.textSecondary,
   },
@@ -286,49 +291,52 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   textInput: {
+    minHeight: Touch.minHeight,
     backgroundColor: Colors.cardDark,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    fontSize: Typography.label,
     color: Colors.textPrimary,
   },
   footer: {
     flexDirection: "row",
-    gap: 12,
-    paddingTop: 12,
+    gap: Spacing.md,
+    paddingTop: Spacing.md,
     borderTopWidth: 1,
     borderTopColor: Colors.cardBorder,
   },
   resetBtn: {
+    minHeight: Touch.ctaHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: Spacing.md,
+    paddingHorizontal: Spacing.lg,
     borderRadius: 12,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    gap: 6,
+    gap: Spacing.sm,
   },
   resetBtnText: {
-    fontSize: 13,
+    fontSize: Typography.label,
     fontWeight: "600",
     color: Colors.textSecondary,
   },
   applyBtn: {
     flex: 1,
+    minHeight: Touch.ctaHeight,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 12,
+    paddingVertical: Spacing.md,
     borderRadius: 12,
     backgroundColor: Colors.primary,
   },
   applyBtnText: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "700",
     color: "#fff",
   },

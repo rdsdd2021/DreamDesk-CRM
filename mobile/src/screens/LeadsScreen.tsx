@@ -190,7 +190,7 @@ export function LeadsScreen({ navigation }: any) {
       {/* Top Search & Filter Bar */}
       <View style={styles.searchHeader}>
         <View style={styles.searchBox}>
-          <Search size={16} color={Colors.textMuted} />
+          <Search size={18} color={Colors.textMuted} />
           <TextInput
             style={styles.searchInput}
             placeholder="Search student, code, or phone..."
@@ -199,8 +199,12 @@ export function LeadsScreen({ navigation }: any) {
             onChangeText={setSearch}
           />
           {search ? (
-            <TouchableOpacity onPress={() => setSearch("")} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <X size={15} color={Colors.textMuted} />
+            <TouchableOpacity
+              onPress={() => setSearch("")}
+              style={styles.clearSearchBtn}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+            >
+              <X size={16} color={Colors.textMuted} />
             </TouchableOpacity>
           ) : null}
         </View>
@@ -208,8 +212,9 @@ export function LeadsScreen({ navigation }: any) {
         <TouchableOpacity
           onPress={() => setIsFilterModalOpen(true)}
           style={[styles.filterButton, activeFilterCount > 0 && styles.filterButtonActive]}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
-          <Filter size={16} color={activeFilterCount > 0 ? "#fff" : Colors.textSecondary} />
+          <Filter size={18} color={activeFilterCount > 0 ? "#fff" : Colors.textSecondary} />
           {activeFilterCount > 0 && (
             <View style={styles.filterBadge}>
               <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
@@ -249,7 +254,11 @@ export function LeadsScreen({ navigation }: any) {
           <Text style={styles.countBold}>{totalCount.toLocaleString()}</Text> students
         </Text>
         {activeFilterCount > 0 && (
-          <TouchableOpacity onPress={() => setFilters({})} style={styles.clearFiltersBtn}>
+          <TouchableOpacity
+            onPress={() => setFilters({})}
+            style={styles.clearFiltersBtn}
+            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+          >
             <Text style={styles.clearFiltersText}>Reset All</Text>
           </TouchableOpacity>
         )}
@@ -357,9 +366,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 8,
-    gap: 10,
+    paddingTop: 14,
+    paddingBottom: 10,
+    gap: 12,
   },
   searchBox: {
     flex: 1,
@@ -369,18 +378,27 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
-    paddingHorizontal: 12,
-    height: 44,
-    gap: 8,
+    paddingHorizontal: 14,
+    minHeight: 46,
+    gap: 10,
   },
   searchInput: {
     flex: 1,
-    fontSize: 13,
+    minHeight: 44,
+    fontSize: 15,
     color: Colors.textPrimary,
   },
+  clearSearchBtn: {
+    minWidth: 32,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   filterButton: {
-    width: 44,
-    height: 44,
+    width: 46,
+    height: 46,
+    minWidth: 44,
+    minHeight: 44,
     borderRadius: 14,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
@@ -395,29 +413,32 @@ const styles = StyleSheet.create({
   },
   filterBadge: {
     position: "absolute",
-    top: -4,
-    right: -4,
+    top: -6,
+    right: -6,
     backgroundColor: Colors.danger,
     borderRadius: 10,
-    width: 18,
-    height: 18,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
   },
   filterBadgeText: {
     color: "#fff",
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "700",
   },
   chipsScroll: {
     paddingHorizontal: 16,
-    paddingBottom: 6,
-    gap: 8,
+    paddingVertical: 6,
+    gap: 10,
   },
   quickChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 22,
     backgroundColor: Colors.cardDark,
     borderWidth: 1,
     borderColor: Colors.cardBorder,
@@ -427,7 +448,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.primaryLight,
   },
   quickChipText: {
-    fontSize: 11,
+    fontSize: 14,
     fontWeight: "600",
     color: Colors.textSecondary,
   },
@@ -439,11 +460,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingHorizontal: 18,
-    paddingVertical: 6,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 12,
   },
   countText: {
-    fontSize: 11,
+    fontSize: 12,
     color: Colors.textMuted,
   },
   countBold: {
@@ -451,16 +473,20 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
   },
   clearFiltersBtn: {
-    padding: 2,
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 10,
   },
   clearFiltersText: {
-    fontSize: 11,
+    fontSize: 14,
     color: Colors.primaryLight,
     fontWeight: "600",
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
+    paddingTop: 4,
+    paddingBottom: 28,
+    gap: 12,
   },
   centerContainer: {
     flex: 1,
@@ -469,33 +495,34 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   loadingText: {
-    fontSize: 13,
+    fontSize: 14,
     color: Colors.textSecondary,
   },
   footerLoader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 14,
-    gap: 8,
+    paddingVertical: 16,
+    gap: 10,
   },
   footerLoaderText: {
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
   },
   emptyContainer: {
     padding: 40,
     alignItems: "center",
+    gap: 8,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: "700",
     color: Colors.textPrimary,
-    marginBottom: 4,
   },
   emptySubtitle: {
-    fontSize: 12,
+    fontSize: 14,
     color: Colors.textMuted,
     textAlign: "center",
+    lineHeight: 20,
   },
 });

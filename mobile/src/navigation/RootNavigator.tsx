@@ -1,5 +1,6 @@
 import React, { useEffect } from "react";
 import { View, ActivityIndicator, StyleSheet } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import * as Notifications from "expo-notifications";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -22,6 +23,8 @@ const Stack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
 
 function MainTabNavigator() {
+  const insets = useSafeAreaInsets();
+
   return (
     <Tab.Navigator
       initialRouteName="Leads"
@@ -33,7 +36,7 @@ function MainTabNavigator() {
         },
         headerTitleStyle: {
           color: Colors.textPrimary,
-          fontSize: 16,
+          fontSize: 17,
           fontWeight: "700",
         },
         headerTintColor: Colors.textPrimary,
@@ -41,14 +44,18 @@ function MainTabNavigator() {
           backgroundColor: Colors.cardDark,
           borderTopColor: Colors.cardBorder,
           borderTopWidth: 1,
-          height: 60,
-          paddingBottom: 8,
-          paddingTop: 6,
+          height: 64 + insets.bottom,
+          paddingBottom: Math.max(insets.bottom, 8),
+          paddingTop: 8,
+        },
+        tabBarItemStyle: {
+          minHeight: 48,
+          paddingVertical: 4,
         },
         tabBarActiveTintColor: Colors.primaryLight,
         tabBarInactiveTintColor: Colors.textMuted,
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 12,
           fontWeight: "600",
         },
       }}
@@ -58,7 +65,7 @@ function MainTabNavigator() {
         component={LeadsScreen}
         options={{
           title: "My Leads",
-          tabBarIcon: ({ color, size }) => <Users size={size - 2} color={color} />,
+          tabBarIcon: ({ color }) => <Users size={22} color={color} />,
         }}
       />
       <Tab.Screen
@@ -66,7 +73,7 @@ function MainTabNavigator() {
         component={TasksScreen}
         options={{
           title: "Tasks",
-          tabBarIcon: ({ color, size }) => <CalendarCheck size={size - 2} color={color} />,
+          tabBarIcon: ({ color }) => <CalendarCheck size={22} color={color} />,
         }}
       />
       <Tab.Screen
@@ -74,7 +81,7 @@ function MainTabNavigator() {
         component={ProfileScreen}
         options={{
           title: "Profile",
-          tabBarIcon: ({ color, size }) => <User size={size - 2} color={color} />,
+          tabBarIcon: ({ color }) => <User size={22} color={color} />,
         }}
       />
     </Tab.Navigator>
@@ -139,7 +146,7 @@ export function RootNavigator() {
           headerTintColor: Colors.textPrimary,
           headerTitleStyle: {
             color: Colors.textPrimary,
-            fontSize: 16,
+            fontSize: 17,
             fontWeight: "700",
           },
           contentStyle: {
