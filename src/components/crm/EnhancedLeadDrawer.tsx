@@ -1297,36 +1297,103 @@ export function EnhancedLeadDrawer({
           </div>
 
           {/* Compact Identity Header */}
-          <div className="flex items-start gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-background text-foreground font-semibold text-xs flex items-center justify-center border border-border shrink-0">
-              {initials}
-            </div>
-            <div className="min-w-0 flex-1 space-y-1">
-              <SheetTitle className="text-[15px] font-semibold tracking-tight text-foreground leading-snug truncate">
-                {lead.name || "Student Profile"}
-              </SheetTitle>
-              <SheetDescription className="sr-only">
-                Lead record details, call outcome logger, timeline, and attributes for {lead.name || lead.lead_code}.
-              </SheetDescription>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <StatusDotBadge tone={getStatusTone(lead.status)} className="h-5 px-1.5 text-[11px]">
-                  <span>{lead.status || "New"}</span>
-                </StatusDotBadge>
-                {(lead.attempt_count || 0) > 0 && (
-                  <StatusDotBadge
-                    tone={(lead.attempt_count || 0) >= 3 ? "danger" : "warning"}
-                    className="h-5 px-1.5 text-[11px] tabular-nums"
-                    title={`${lead.attempt_count} dial attempt(s)`}
-                  >
-                    <span>Att {lead.attempt_count || 0}/3</span>
-                  </StatusDotBadge>
-                )}
+          <div className="flex items-start justify-between gap-2.5">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <div className="w-11 h-11 md:w-9 md:h-9 rounded-lg bg-background text-foreground font-semibold text-sm md:text-xs flex items-center justify-center border border-border shrink-0">
+                {initials}
               </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <SheetTitle className="text-base md:text-[15px] font-semibold tracking-tight text-foreground leading-snug truncate">
+                  {lead.name || "Student Profile"}
+                </SheetTitle>
+                <SheetDescription className="sr-only">
+                  Lead record details, call outcome logger, timeline, and attributes for {lead.name || lead.lead_code}.
+                </SheetDescription>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <StatusDotBadge tone={getStatusTone(lead.status)} className="h-6 md:h-5 px-2 md:px-1.5 text-xs md:text-[11px]">
+                    <span>{lead.status || "New"}</span>
+                  </StatusDotBadge>
+                  {(lead.attempt_count || 0) > 0 && (
+                    <StatusDotBadge
+                      tone={(lead.attempt_count || 0) >= 3 ? "danger" : "warning"}
+                      className="h-6 md:h-5 px-2 md:px-1.5 text-xs md:text-[11px] tabular-nums"
+                      title={`${lead.attempt_count} dial attempt(s)`}
+                    >
+                      <span>Att {lead.attempt_count || 0}/3</span>
+                    </StatusDotBadge>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Mobile Stage & Campaign beside Candidate Name */}
+            <div className="flex md:hidden flex-col items-end gap-1 shrink-0 max-w-[44%]">
+              {isExemptRole ? (
+                <Select
+                  value={lead.status || "New"}
+                  onValueChange={(val) => {
+                    if (val) {
+                      onUpdateLeadStatus(lead.id, val);
+                      setTimeout(() => fetchActivities(lead.id), 350);
+                    }
+                  }}
+                >
+                  <SelectTrigger className="h-7 px-2 text-[11px] font-medium rounded-md border-border bg-background max-w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested", "Unreachable", "Invalid"].map((s) => (
+                      <SelectItem key={s} value={s} className="text-xs">
+                        {s}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Badge variant="outline" className="h-6 px-2 text-[11px] font-medium border-border bg-background truncate max-w-full">
+                  <Tag className="w-3 h-3 mr-1 text-muted-foreground shrink-0" />
+                  <span className="truncate">{lead.status || "New"}</span>
+                </Badge>
+              )}
+              {isExemptRole ? (
+                <Select
+                  value={lead.campaign_id || "unassigned"}
+                  onValueChange={(val) => {
+                    if (val !== null) handleCampaignChange(val);
+                  }}
+                  disabled={updatingCampaign}
+                >
+                  <SelectTrigger className="h-7 px-2 text-[11px] font-medium rounded-md border-border bg-background max-w-full">
+                    <SelectValue placeholder="Campaign" className="min-w-0 overflow-hidden">
+                      <span className="truncate">
+                        {campaigns.find((c) => c.id === lead.campaign_id)?.name || (lead as any).campaign_name || "No Campaign"}
+                      </span>
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unassigned" className="text-xs text-muted-foreground">
+                      None (Unattributed)
+                    </SelectItem>
+                    {campaigns.map((c) => (
+                      <SelectItem key={c.id} value={c.id} className="text-xs">
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Badge variant="secondary" className="h-6 px-2 text-[11px] font-normal truncate max-w-full">
+                  <Target className="w-3 h-3 mr-1 text-muted-foreground shrink-0" />
+                  <span className="truncate">
+                    {campaigns.find((c) => c.id === lead.campaign_id)?.name || (lead as any).campaign_name || "Unattributed"}
+                  </span>
+                </Badge>
+              )}
             </div>
           </div>
 
           {/* Compact 4-Button Quick Action Strip */}
-          <div className="grid grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-4 gap-2 md:gap-1.5">
             <Button
               type="button"
               size="sm"
@@ -1334,9 +1401,9 @@ export function EnhancedLeadDrawer({
               disabled={isDialing || !lead.phone}
               aria-label="Call student"
               title="Call Student"
-              className="h-7 px-2 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1 text-[11px] font-medium cursor-pointer"
+              className="h-10 md:h-7 px-2 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer"
             >
-              {isDialing ? <Loader2 className="w-3 h-3 animate-spin" /> : <PhoneCall className="w-3 h-3" />}
+              {isDialing ? <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" /> : <PhoneCall className="w-3.5 h-3.5 md:w-3 md:h-3" />}
               <span>Call</span>
             </Button>
             <Button
@@ -1350,18 +1417,18 @@ export function EnhancedLeadDrawer({
               }}
               aria-label="WhatsApp student"
               title="WhatsApp Student"
-              className="h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1 text-[11px] font-medium cursor-pointer"
+              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer"
             >
-              <MessageSquare className="w-3 h-3" />
+              <MessageSquare className="w-3.5 h-3.5 md:w-3 md:h-3" />
               <span>WA</span>
             </Button>
             {lead.email ? (
               <a
                 href={`mailto:${lead.email}`}
-                className="inline-flex items-center justify-center gap-1 h-7 px-2 rounded-md text-[11px] font-medium border border-border bg-background hover:bg-muted text-foreground transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 md:gap-1 h-10 md:h-7 px-2 rounded-md text-xs md:text-[11px] font-medium border border-border bg-background hover:bg-muted text-foreground transition-colors"
                 title={`Email ${lead.email}`}
               >
-                <Mail className="w-3 h-3 text-muted-foreground" />
+                <Mail className="w-3.5 h-3.5 md:w-3 md:h-3 text-muted-foreground" />
                 <span>Email</span>
               </a>
             ) : (
@@ -1370,9 +1437,9 @@ export function EnhancedLeadDrawer({
                 size="sm"
                 variant="outline"
                 disabled
-                className="h-7 px-2 rounded-md border-border bg-background text-muted-foreground shadow-none gap-1 text-[11px] font-medium"
+                className="h-10 md:h-7 px-2 rounded-md border-border bg-background text-muted-foreground shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium"
               >
-                <Mail className="w-3 h-3" />
+                <Mail className="w-3.5 h-3.5 md:w-3 md:h-3" />
                 <span>Email</span>
               </Button>
             )}
@@ -1381,10 +1448,10 @@ export function EnhancedLeadDrawer({
               size="sm"
               variant="outline"
               onClick={() => setIsAddContactOpen((prev) => !prev)}
-              className="h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1 text-[11px] font-medium cursor-pointer"
+              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer"
               title="Add alternate phone number"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3.5 h-3.5 md:w-3 md:h-3" />
               <span>Add #</span>
             </Button>
           </div>
@@ -1466,21 +1533,21 @@ export function EnhancedLeadDrawer({
           {/* Pinned Attribute Rows (icon | label | value) */}
           <div className="pt-1 border-t border-border divide-y divide-border/60">
             {/* Disposition */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-xs">
+            <div className="py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs">
               <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-                <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
                 <span>Disposition</span>
               </span>
               <div className="min-w-0 space-y-1">
                 {lead.disposition_name ? (
-                  <StatusDotBadge tone={getDispTone()} className="max-w-full">
+                  <StatusDotBadge tone={getDispTone()} className="max-w-full h-7 md:h-5 text-xs md:text-[11px]">
                     <span className="truncate">{lead.disposition_name}</span>
                   </StatusDotBadge>
                 ) : (
-                  <span className="text-[13px] text-muted-foreground">—</span>
+                  <span className="text-sm md:text-[13px] text-muted-foreground">—</span>
                 )}
                 {lead.sub_disposition_name && (
-                  <div className="text-[11px] text-muted-foreground truncate" title={lead.sub_disposition_name}>
+                  <div className="text-xs md:text-[11px] text-muted-foreground truncate" title={lead.sub_disposition_name}>
                     {lead.sub_disposition_name}
                   </div>
                 )}
@@ -1488,14 +1555,14 @@ export function EnhancedLeadDrawer({
             </div>
 
             {/* Primary Phone */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-xs">
+            <div className="py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs">
               <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-                <Phone className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
+                <Phone className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
                 <span className="truncate">{lead.phone_label || "Phone"}</span>
               </span>
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center justify-between gap-1">
-                  <span className="text-[13px] font-medium text-foreground tabular-nums truncate">
+                  <span className="text-sm md:text-[13px] font-medium text-foreground tabular-nums truncate">
                     {unmaskedPhone || lead.phone || "—"}
                   </span>
                   <div className="flex items-center gap-0.5 shrink-0">
@@ -1507,10 +1574,10 @@ export function EnhancedLeadDrawer({
                           variant="ghost"
                           onClick={handleUnmaskPhone}
                           disabled={isUnmasking}
-                          className="h-6 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+                          className="h-8 md:h-6 px-2 md:px-1.5 text-xs md:text-[11px] font-medium text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
                           title="Unmask raw phone for compliance"
                         >
-                          {isUnmasking ? <Loader2 className="w-3 h-3 animate-spin" /> : <Eye className="w-3 h-3" />}
+                          {isUnmasking ? <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" /> : <Eye className="w-3.5 h-3.5 md:w-3 md:h-3" />}
                           <span>Reveal</span>
                         </Button>
                       )}
@@ -1519,14 +1586,14 @@ export function EnhancedLeadDrawer({
                         size="icon"
                         variant="ghost"
                         onClick={() => handleCopyText(unmaskedPhone || lead.phone!, "phone")}
-                        className="h-6 w-6 cursor-pointer text-muted-foreground hover:text-foreground"
+                        className="h-8 w-8 md:h-6 md:w-6 cursor-pointer text-muted-foreground hover:text-foreground"
                         title="Copy Phone"
                         aria-label="Copy Phone"
                       >
                         {copiedField === "phone" ? (
-                          <Check className="w-3 h-3 text-foreground" />
+                          <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground" />
                         ) : (
-                          <Copy className="w-3 h-3" />
+                          <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
                         )}
                       </Button>
                     )}
@@ -1538,14 +1605,14 @@ export function EnhancedLeadDrawer({
               </div>
             </div>
 
-            {/* Email */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-center gap-2 text-xs">
+            {/* Email (hidden on mobile when empty) */}
+            <div className={cn("py-3 md:py-2 grid grid-cols-[100px_1fr] items-center gap-2 text-sm md:text-xs", !lead.email && "hidden md:grid")}>
               <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Mail className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
+                <Mail className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
                 <span>Email</span>
               </span>
               <div className="min-w-0 flex items-center justify-between gap-1">
-                <span className="text-[13px] text-foreground truncate" title={lead.email || undefined}>
+                <span className="text-sm md:text-[13px] text-foreground truncate" title={lead.email || undefined}>
                   {lead.email || "—"}
                 </span>
                 {lead.email && (
@@ -1553,22 +1620,22 @@ export function EnhancedLeadDrawer({
                     size="icon"
                     variant="ghost"
                     onClick={() => handleCopyText(lead.email!, "email")}
-                    className="h-6 w-6 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+                    className="h-8 w-8 md:h-6 md:w-6 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
                     title="Copy Email"
                     aria-label="Copy Email"
                   >
                     {copiedField === "email" ? (
-                      <Check className="w-3 h-3 text-foreground" />
+                      <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground" />
                     ) : (
-                      <Copy className="w-3 h-3" />
+                      <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
                     )}
                   </Button>
                 )}
               </div>
             </div>
 
-            {/* Assigned Counselor */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-xs">
+            {/* Assigned Counselor (hidden on mobile for counselors) */}
+            <div className={cn("py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs", !isExemptRole && "hidden md:grid")}>
               <span className="flex items-center gap-1.5 text-muted-foreground pt-1.5">
                 <UserCheck className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
                 <span>Counselor</span>
@@ -1633,8 +1700,8 @@ export function EnhancedLeadDrawer({
               </div>
             </div>
 
-            {/* Admission Stage */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-xs">
+            {/* Admission Stage (moved to header on mobile) */}
+            <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-start gap-2 text-xs">
               <span className="flex items-center gap-1.5 text-muted-foreground pt-1.5">
                 <Tag className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
                 <span>Stage</span>
@@ -1672,8 +1739,8 @@ export function EnhancedLeadDrawer({
               </div>
             </div>
 
-            {/* Attributed Campaign */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-center gap-2 text-xs">
+            {/* Attributed Campaign (moved to header on mobile) */}
+            <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-center gap-2 text-xs">
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <Target className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
                 <span>Campaign</span>
@@ -1707,8 +1774,8 @@ export function EnhancedLeadDrawer({
               </div>
             </div>
 
-            {/* Enrolled Date */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-center gap-2 text-xs">
+            {/* Enrolled Date (desktop only) */}
+            <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-center gap-2 text-xs">
               <span className="flex items-center gap-1.5 text-muted-foreground">
                 <Calendar className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
                 <span>Enrolled</span>
