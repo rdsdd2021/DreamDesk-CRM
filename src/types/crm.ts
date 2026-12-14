@@ -75,7 +75,11 @@ export interface Disposition {
   id: string;
   name: string;
   code: string;
-  category: 'positive' | 'neutral' | 'negative' | 'unreachable';
+  category: string;
+  category_label?: string;
+  category_behavior?: DispositionCategoryBehavior;
+  category_color?: string;
+  category_order?: number;
   color: string;
   score: number;
   requires_callback: number; // 1 or 0
@@ -784,6 +788,8 @@ export interface DispositionCategory {
   icon: string;
   display_order: number;
   is_funnel_stage: number; // 1 | 0
+  target_status?: string | null;
+  department?: string;
   recipe_count?: number;
   lead_count?: number;
 }

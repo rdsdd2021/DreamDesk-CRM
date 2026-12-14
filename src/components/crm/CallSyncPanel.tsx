@@ -72,6 +72,8 @@ export function CallSyncPanel({
   const [backfillTo, setBackfillTo] = useState(() => new Date().toISOString().slice(0, 10));
 
   // Link-to-lead inline state
+  const [loadingCallers, setLoadingCallers] = useState(false);
+  const [showAuditTabs, setShowAuditTabs] = useState(false);
   const [linkingCallId, setLinkingCallId] = useState<number | null>(null);
   const [leadQuery, setLeadQuery] = useState("");
   const [leadResults, setLeadResults] = useState<any[]>([]);
@@ -89,8 +91,9 @@ export function CallSyncPanel({
       const promises: Promise<any>[] = [fetch("/api/callsync/reconciliation", { cache: "no-store" })];
       if (canManageTeam) {
         promises.push(fetch("/api/callsync/settings", { cache: "no-store" }));
+        promises.push(fetch("/api/callsync/callers", { cache: "no-store" }));
       }
-      const [recRes, setRes] = await Promise.all(promises);
+      const [recRes, setRes, callersRes] = await Promise.all(promises);
       if (recRes?.ok) {
         const rData = await recRes.json();
         setUnmatched(rData.unmatchedCalls || []);
@@ -106,6 +109,12 @@ export function CallSyncPanel({
           setIsEnabled(Boolean(sData.settings.is_enabled));
           setLastSyncedAt(sData.settings.last_synced_at || null);
           setLastSyncStatus(sData.settings.last_sync_status || null);
+        }
+      }
+      if (callersRes?.ok) {
+        const cData = await callersRes.json();
+        if (Array.isArray(cData?.callers)) {
+          setCallers(cData.callers);
         }
       }
     } catch {
@@ -145,6 +154,21 @@ export function CallSyncPanel({
       showNotice("error", err?.message || "Failed to connect to Linkmy");
     } finally {
       setSavingKey(false);
+    }
+  };
+
+  const handleRefreshCallers = async () => {
+    setLoadingCallers(true);
+    try {
+      const res = await fetch("/api/callsync/callers?refresh=1", { cache: "no-store" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to fetch CallSync callers");
+      setCallers(data.callers || []);
+      showNotice("success", `Loaded ${(data.callers || []).length} CallSync caller(s).`);
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to load CallSync callers");
+    } finally {
+      setLoadingCallers(false);
     }
   };
 
@@ -515,76 +539,143 @@ export function CallSyncPanel({
                 </div>
               )}
 
-              {callers.length > 0 && isAdmin && (
+              {isAdmin && (
                 <div className="space-y-2 pt-2 border-t border-border/50">
-                  <div className="flex items-center justify-between">
-                    <span className="font-semibold text-foreground">Map Linkmy Callers → CRM Counselors</span>
-                    <Button type="button" size="sm" onClick={handleSaveMappings} disabled={savingMap} className="h-7 text-[11px] gap-1">
-                      <Save className="w-3 h-3" />
-                      <span>{savingMap ? "Saving..." : "Save Mappings"}</span>
-                    </Button>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {callers.map((c) => (
-                      <div key={c.caller_id} className="flex items-center justify-between gap-2 bg-background border border-border/60 rounded-lg p-2">
-                        <div className="min-w-0">
-                          <div className="font-semibold truncate">{c.name}</div>
-                          <div className="text-[10px] text-muted-foreground">
-                            ID #{c.caller_id} {c.employee_id ? `· ${c.employee_id}` : ""} {c.is_online ? "· Online" : ""}
-                          </div>
-                        </div>
-                        <select
-                          value={c.user_id || ""}
-                          onChange={(e) =>
-                            setCallers((prev) =>
-                              prev.map((x) => (x.caller_id === c.caller_id ? { ...x, user_id: e.target.value || null } : x))
-                            )
-                          }
-                          className="h-7 rounded-md border border-border bg-background px-2 text-[11px] max-w-[150px]"
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-foreground">
+                        User Mapping (CallSync Caller → CRM User)
+                      </span>
+                      {callers.length > 0 && (
+                        <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
+                          {callers.filter((c) => c.user_id).length}/{callers.length} mapped
+                        </Badge>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={handleRefreshCallers}
+                        disabled={loadingCallers}
+                        className="h-7 text-[11px] gap-1"
+                      >
+                        <RefreshCw className={`w-3 h-3 ${loadingCallers ? "animate-spin" : ""}`} />
+                        <span>Fetch Callers</span>
+                      </Button>
+                      {callers.length > 0 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={handleSaveMappings}
+                          disabled={savingMap}
+                          className="h-7 text-[11px] gap-1"
                         >
-                          <option value="">Unmapped</option>
-                          {users.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    ))}
+                          <Save className="w-3 h-3" />
+                          <span>{savingMap ? "Saving..." : "Save Mappings"}</span>
+                        </Button>
+                      )}
+                    </div>
                   </div>
+                  {callers.length === 0 ? (
+                    <div className="text-[11px] text-muted-foreground py-2 px-3 rounded-md border border-dashed border-border">
+                      {hasKey
+                        ? 'No CallSync callers loaded yet. Click "Fetch Callers" above to load users from CallSync.'
+                        : "Enter your Linkmy Report Key above and click Save & Test to load CallSync users."}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                      {callers.map((c) => (
+                        <div
+                          key={c.caller_id}
+                          className="flex items-center justify-between gap-2 bg-background border border-border/60 rounded-lg p-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">{c.name}</div>
+                            <div className="text-[10px] text-muted-foreground">
+                              ID #{c.caller_id} {c.employee_id ? `· ${c.employee_id}` : ""} {c.is_online ? "· Online" : ""}
+                            </div>
+                          </div>
+                          <select
+                            value={c.user_id || ""}
+                            onChange={(e) =>
+                              setCallers((prev) =>
+                                prev.map((x) => (x.caller_id === c.caller_id ? { ...x, user_id: e.target.value || null } : x))
+                              )
+                            }
+                            aria-label={`Map ${c.name} to CRM user`}
+                            className="h-7 rounded-md border border-border bg-background px-2 text-[11px] max-w-[150px]"
+                          >
+                            <option value="">Unmapped</option>
+                            {users.map((u) => (
+                              <option key={u.id} value={u.id}>
+                                {u.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           )}
 
-          {/* Call Reconciliation Tabs (Role-Scoped) */}
+          {/* Call Log Linking & Optional Audit Checks */}
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                {[
-                  { id: "unmatched", label: `Unmatched Numbers (${unmatched.length})` },
-                  { id: "unlogged", label: `Unlogged Calls (${unloggedCalls.length})` },
-                  { id: "unverified", label: `Unverified / Mismatched (${combinedUnverified.length})` },
-                  { id: "missed_inbound", label: `Missed Inbound (${missedInbound.length})` },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setReconTab(t.id as any)}
-                    className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                      reconTab === t.id
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  onClick={() => setReconTab("unmatched")}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    reconTab === "unmatched"
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Unmatched Call Logs ({unmatched.length})
+                </button>
+                {showAuditTabs &&
+                  [
+                    { id: "unlogged", label: `Unlogged Calls (${unloggedCalls.length})` },
+                    { id: "unverified", label: `Unverified / Mismatched (${combinedUnverified.length})` },
+                    { id: "missed_inbound", label: `Missed Inbound (${missedInbound.length})` },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setReconTab(t.id as any)}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                        reconTab === t.id
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
               </div>
-              <Button type="button" size="sm" variant="ghost" onClick={loadData} disabled={loading} className="h-7 text-[11px] gap-1">
-                <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
-                <span>Refresh</span>
-              </Button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAuditTabs((prev) => {
+                      if (prev) setReconTab("unmatched");
+                      return !prev;
+                    });
+                  }}
+                  className="px-2 py-1 rounded-md text-[11px] text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+                >
+                  {showAuditTabs ? "Hide Audit Tabs" : `Audit Checks (${unloggedCalls.length + combinedUnverified.length + missedInbound.length})`}
+                </button>
+                <Button type="button" size="sm" variant="ghost" onClick={loadData} disabled={loading} className="h-7 text-[11px] gap-1">
+                  <RefreshCw className={`w-3 h-3 ${loading ? "animate-spin" : ""}`} />
+                  <span>Refresh</span>
+                </Button>
+              </div>
             </div>
 
             {reconTab === "unlogged" && (

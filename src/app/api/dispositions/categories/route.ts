@@ -83,6 +83,8 @@ export async function POST(request: NextRequest) {
     const color = String(body.color || "emerald").trim();
     const icon = String(body.icon || "flame").trim();
     const isFunnelStage = body.is_funnel_stage === 0 || body.is_funnel_stage === false ? 0 : 1;
+    const targetStatus = body.target_status ? String(body.target_status).trim() : null;
+    const department = String(body.department || "general").trim() || "general";
 
     const db = getDatabase();
     const maxOrder = db
@@ -90,9 +92,9 @@ export async function POST(request: NextRequest) {
       .get() as { max_ord: number };
 
     db.prepare(`
-      INSERT INTO disposition_categories (id, label, subtitle, behavior, color, icon, display_order, is_funnel_stage)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(id, label, subtitle, behavior, color, icon, maxOrder.max_ord + 1, isFunnelStage);
+      INSERT INTO disposition_categories (id, label, subtitle, behavior, color, icon, display_order, is_funnel_stage, target_status, department)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, label, subtitle, behavior, color, icon, maxOrder.max_ord + 1, isFunnelStage, targetStatus, department);
 
     const created = db
       .prepare("SELECT * FROM disposition_categories WHERE id = ?")
@@ -159,12 +161,22 @@ export async function PATCH(request: NextRequest) {
           ? 0
           : 1
         : existing.is_funnel_stage;
+    const targetStatus =
+      body.target_status !== undefined
+        ? body.target_status
+          ? String(body.target_status).trim()
+          : null
+        : existing.target_status ?? null;
+    const department =
+      body.department !== undefined
+        ? String(body.department || "general").trim() || "general"
+        : existing.department || "general";
 
     db.prepare(`
       UPDATE disposition_categories
-      SET label = ?, subtitle = ?, behavior = ?, color = ?, icon = ?, is_funnel_stage = ?, updated_at = CURRENT_TIMESTAMP
+      SET label = ?, subtitle = ?, behavior = ?, color = ?, icon = ?, is_funnel_stage = ?, target_status = ?, department = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(label, subtitle, behavior, color, icon, isFunnelStage, id);
+    `).run(label, subtitle, behavior, color, icon, isFunnelStage, targetStatus, department, id);
 
     const updated = db
       .prepare("SELECT * FROM disposition_categories WHERE id = ?")

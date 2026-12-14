@@ -545,8 +545,8 @@ export function SpeedDialerWorkspace({
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {(dispositions.filter((d) => d.category === "unreachable" || ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code)).length > 0
-                  ? dispositions.filter((d) => d.category === "unreachable" || ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code))
+                {(dispositions.filter((d) => (d.category_behavior || d.category) === "unreachable" || ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code)).length > 0
+                  ? dispositions.filter((d) => (d.category_behavior || d.category) === "unreachable" || ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code))
                   : [
                       { id: "disp_rnr", name: "Ringing - No Answer", color: "#f97316" },
                       { id: "disp_busy", name: "Busy / Call Cut", color: "#ea580c" },

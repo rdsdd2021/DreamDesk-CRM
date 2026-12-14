@@ -27,12 +27,12 @@ interface PipelineKanbanViewProps {
   onUpdateLeadStatus: (leadId: number, status: string) => void;
 }
 
-const STAGES = [
-  { id: "New", title: "New Inquiries", dot: "bg-sky-500", next: "Contacted" },
+const DEFAULT_STAGES = [
+  { id: "New", title: "New", dot: "bg-sky-500", next: "Contacted" },
   { id: "Contacted", title: "Contacted", dot: "bg-amber-500", next: "Interested" },
-  { id: "Interested", title: "Interested / Qualified", dot: "bg-emerald-500", next: "Follow-up" },
-  { id: "Follow-up", title: "Follow-up Scheduled", dot: "bg-violet-500", next: "Admitted" },
-  { id: "Admitted", title: "Admitted / Enrolled", dot: "bg-emerald-600", next: null },
+  { id: "Interested", title: "Qualified / Interested", dot: "bg-emerald-500", next: "Follow-up" },
+  { id: "Follow-up", title: "Follow-up", dot: "bg-violet-500", next: "Admitted" },
+  { id: "Admitted", title: "Won / Converted", dot: "bg-emerald-600", next: null },
   { id: "Not Interested", title: "Closed / Lost", dot: "bg-rose-400", next: null },
 ];
 
@@ -42,6 +42,29 @@ export function PipelineKanbanView({
   onUpdateLeadStatus,
 }: PipelineKanbanViewProps) {
   const [dialingLeadId, setDialingLeadId] = useState<number | null>(null);
+  const [customStages, setCustomStages] = useState<Array<{ id: string; title: string; dot: string; next: string | null }>>([]);
+
+  React.useEffect(() => {
+    fetch("/api/dispositions/categories")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.categories)) {
+          const extras = d.categories
+            .filter((c: any) => !["positive", "neutral", "unreachable", "negative"].includes(c.id))
+            .map((c: any) => ({
+              id: c.target_status || c.label,
+              title: c.label,
+              dot: c.behavior === "positive" ? "bg-emerald-500" : c.behavior === "negative" ? "bg-rose-400" : "bg-amber-500",
+              next: null,
+            }))
+            .filter((s: any) => !DEFAULT_STAGES.some((ds) => ds.id.toLowerCase() === s.id.toLowerCase()));
+          setCustomStages(extras);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const stages = [...DEFAULT_STAGES, ...customStages];
 
   const handleTriggerCall = async (leadId: number, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -73,7 +96,7 @@ export function PipelineKanbanView({
 
   return (
     <div className="flex gap-3 overflow-x-auto pb-4 pt-0.5 min-h-[550px]">
-      {STAGES.map((stage) => {
+      {stages.map((stage) => {
         const stageLeads = leads.filter(
           (l) => l.status.toLowerCase() === stage.id.toLowerCase()
         );

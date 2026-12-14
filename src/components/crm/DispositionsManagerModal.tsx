@@ -68,7 +68,7 @@ export function DispositionsManagerModal({
   // Form states
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
-  const [category, setCategory] = useState<"positive" | "neutral" | "negative" | "unreachable">("positive");
+  const [category, setCategory] = useState<string>("positive");
   const [color, setColor] = useState("#10b981");
   const [score, setScore] = useState<number>(50);
   const [requiresCallback, setRequiresCallback] = useState(false);

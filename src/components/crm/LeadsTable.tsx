@@ -471,7 +471,7 @@ export function LeadsTable({
                         <DropdownMenuContent align="start" className="w-56 text-xs max-h-60 overflow-y-auto">
                           {dispositions.map((d) => {
                             const isUnreach =
-                              d.category === "unreachable" ||
+                              (d.category_behavior || d.category) === "unreachable" ||
                               d.code === "INVALID_NUM" ||
                               ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code);
                             return (
@@ -1011,7 +1011,7 @@ export function LeadsTable({
                               </div>
                               {dispositions.map((d) => {
                                 const isUnreach =
-                                  d.category === "unreachable" ||
+                                  (d.category_behavior || d.category) === "unreachable" ||
                                   d.code === "INVALID_NUM" ||
                                   ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code);
                                 return (

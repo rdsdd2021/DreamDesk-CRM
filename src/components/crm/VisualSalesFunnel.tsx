@@ -66,6 +66,7 @@ export function VisualSalesFunnel({
   const [formColor, setFormColor] = useState("emerald");
   const [formIcon, setFormIcon] = useState("flame");
   const [formIsFunnel, setFormIsFunnel] = useState(true);
+  const [formTargetStatus, setFormTargetStatus] = useState("");
 
   const funnelStages = categories.filter((c) => c.is_funnel_stage === 1);
   const exitBuckets = categories.filter((c) => c.is_funnel_stage !== 1);
@@ -84,6 +85,7 @@ export function VisualSalesFunnel({
     setFormColor("purple");
     setFormIcon("target");
     setFormIsFunnel(true);
+    setFormTargetStatus("");
     setShowAddForm(true);
   };
 
@@ -96,6 +98,7 @@ export function VisualSalesFunnel({
     setFormColor(cat.color || "emerald");
     setFormIcon(cat.icon || "flame");
     setFormIsFunnel(cat.is_funnel_stage === 1);
+    setFormTargetStatus(cat.target_status || "");
   };
 
   const handleSaveNew = async (e: React.FormEvent) => {
@@ -113,6 +116,7 @@ export function VisualSalesFunnel({
           color: formColor,
           icon: formIcon,
           is_funnel_stage: formIsFunnel ? 1 : 0,
+          target_status: formTargetStatus.trim() || null,
         }),
       });
       const data = await res.json();
@@ -143,6 +147,7 @@ export function VisualSalesFunnel({
           color: formColor,
           icon: formIcon,
           is_funnel_stage: formIsFunnel ? 1 : 0,
+          target_status: formTargetStatus.trim() || null,
         }),
       });
       const data = await res.json();
@@ -202,13 +207,13 @@ export function VisualSalesFunnel({
 
   const renderStageForm = (onSubmit: (e: React.FormEvent) => void, onCancel: () => void, submitLabel: string) => (
     <form onSubmit={onSubmit} className="p-3 rounded-lg border border-border bg-muted/30 space-y-2.5">
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
         <div>
           <label className="text-xs font-medium text-muted-foreground">Stage Name *</label>
           <Input
             value={formLabel}
             onChange={(e) => setFormLabel(e.target.value)}
-            placeholder="e.g., Demo Booked"
+            placeholder="e.g., Already Visited"
             className="h-7 text-xs mt-0.5 bg-card rounded-md"
             required
           />
@@ -218,7 +223,7 @@ export function VisualSalesFunnel({
           <Input
             value={formSubtitle}
             onChange={(e) => setFormSubtitle(e.target.value)}
-            placeholder="e.g., Qualified lead with meeting scheduled"
+            placeholder="e.g., Contact already visited"
             className="h-7 text-xs mt-0.5 bg-card rounded-md"
           />
         </div>
@@ -233,6 +238,15 @@ export function VisualSalesFunnel({
               <option key={b} value={b}>{BEHAVIOR_LABELS[b]}</option>
             ))}
           </select>
+        </div>
+        <div>
+          <label className="text-xs font-medium text-muted-foreground">Target Lead Status (Optional)</label>
+          <Input
+            value={formTargetStatus}
+            onChange={(e) => setFormTargetStatus(e.target.value)}
+            placeholder="Auto from behavior"
+            className="h-7 text-xs mt-0.5 bg-card rounded-md"
+          />
         </div>
       </div>
 

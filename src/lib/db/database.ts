@@ -147,6 +147,8 @@ function initializeSchema(db: Database.Database) {
       icon TEXT NOT NULL DEFAULT 'flame',
       display_order INTEGER NOT NULL DEFAULT 0,
       is_funnel_stage INTEGER NOT NULL DEFAULT 1,
+      target_status TEXT,
+      department TEXT NOT NULL DEFAULT 'general',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
@@ -1325,6 +1327,15 @@ function seedInitialData(db: Database.Database) {
   }
 
   // Seed customizable Disposition Categories / Funnel Stages if empty
+  try {
+    const dcCols = db.prepare("PRAGMA table_info(disposition_categories)").all() as { name: string }[];
+    if (!dcCols.some((c) => c.name === "target_status")) {
+      db.exec("ALTER TABLE disposition_categories ADD COLUMN target_status TEXT;");
+    }
+    if (!dcCols.some((c) => c.name === "department")) {
+      db.exec("ALTER TABLE disposition_categories ADD COLUMN department TEXT NOT NULL DEFAULT 'general';");
+    }
+  } catch {}
   const catCount = db.prepare("SELECT COUNT(*) as count FROM disposition_categories").get() as { count: number };
   if (catCount.count === 0) {
     const insertCat = db.prepare(`

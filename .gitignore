@@ -53,3 +53,6 @@ Ref/
 /data/*.db-shm
 /data/*.db-journal
 !/data/.gitkeep
+
+# Local video/render workspace
+Videos_Workspace/

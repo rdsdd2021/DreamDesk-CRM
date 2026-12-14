@@ -2490,26 +2490,36 @@ export class LeadsService {
   static getDispositions(campaignId?: string): Disposition[] {
     const db = getDatabase();
     let rows: any[] = [];
+    const baseSelect = `
+      SELECT d.*,
+             dc.label AS category_label,
+             dc.behavior AS category_behavior,
+             dc.color AS category_color,
+             dc.display_order AS category_order
+      FROM dispositions d
+      LEFT JOIN disposition_categories dc ON d.category = dc.id
+    `;
+    const orderSql = `ORDER BY COALESCE(dc.display_order, 999) ASC, d.display_order ASC, d.score DESC`;
+
     if (campaignId) {
       rows = db
         .prepare(
-          `SELECT d.* 
-           FROM dispositions d
+          `${baseSelect}
            INNER JOIN campaign_dispositions cd ON d.id = cd.disposition_id
            WHERE cd.campaign_id = ? AND d.is_active = 1
-           ORDER BY d.display_order ASC, d.score DESC`
+           ${orderSql}`
         )
         .all(campaignId) as any[];
 
       // If no campaign-specific dispositions found, fallback to all active
       if (rows.length === 0) {
         rows = db
-          .prepare(`SELECT * FROM dispositions WHERE is_active = 1 ORDER BY display_order ASC, score DESC`)
+          .prepare(`${baseSelect} WHERE d.is_active = 1 ${orderSql}`)
           .all() as any[];
       }
     } else {
       rows = db
-        .prepare(`SELECT * FROM dispositions ORDER BY display_order ASC, score DESC`)
+        .prepare(`${baseSelect} ${orderSql}`)
         .all() as any[];
     }
 
@@ -2961,13 +2971,15 @@ export class LeadsService {
 
     let disp: Disposition | undefined = undefined;
     let dispBehavior: string | undefined = undefined;
+    let stageTargetStatus: string | null = null;
     if (dispositionId) {
       disp = db.prepare("SELECT * FROM dispositions WHERE id = ?").get(dispositionId) as Disposition | undefined;
       if (disp?.category) {
         const catRow = db
-          .prepare("SELECT behavior FROM disposition_categories WHERE id = ?")
-          .get(disp.category) as { behavior: string } | undefined;
+          .prepare("SELECT behavior, target_status FROM disposition_categories WHERE id = ?")
+          .get(disp.category) as { behavior: string; target_status?: string | null } | undefined;
         dispBehavior = catRow?.behavior || disp.category;
+        stageTargetStatus = catRow?.target_status || null;
       }
     }
 
@@ -3004,7 +3016,8 @@ export class LeadsService {
       // Call connected / answered!
       cooldownUntil = null;
       if (!status) {
-        if (disp.code === "ADM_SUBMITTED") targetStatus = "Admitted";
+        if (stageTargetStatus) targetStatus = stageTargetStatus;
+        else if (disp.code === "ADM_SUBMITTED") targetStatus = "Admitted";
         else if (disp.code === "COUNS_BOOKED" || disp.code === "INT_HIGH") targetStatus = "Interested";
         else if (disp.requires_callback) targetStatus = "Follow-up";
         else if (dispBehavior === "negative" || disp.category === "negative") targetStatus = "Not Interested";

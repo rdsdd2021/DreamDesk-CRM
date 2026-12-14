@@ -1008,17 +1008,12 @@ export function EnhancedLeadDrawer({
       return;
     }
 
+    const targetBehavior = targetDisp.category_behavior || targetDisp.category;
     const isUnreach =
-      targetDisp.category === "unreachable" ||
+      targetBehavior === "unreachable" ||
       ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(targetDisp.code);
 
-    let targetStatus: string | undefined = undefined;
-    if (targetDisp.code === "ADM_SUBMITTED") targetStatus = "Admitted";
-    else if (targetDisp.category === "positive" || targetDisp.code === "INT_HIGH") targetStatus = "Interested";
-    else if (targetDisp.requires_callback) targetStatus = "Follow-up";
-    else if (targetDisp.category === "negative") targetStatus = "Not Interested";
-    else if (isUnreach) targetStatus = undefined; // backend handles retry count / max attempts
-    else targetStatus = "Contacted";
+    const targetStatus: string | undefined = undefined; // Server resolves target_status from Funnel Stage / behavior
 
     let notesToSave = callNotes.trim();
     if (selectedSubDispId) {
@@ -1108,13 +1103,38 @@ export function EnhancedLeadDrawer({
     }
   };
 
-  // Active dispositions for dynamic rendering
+  // Active dispositions for dynamic rendering (resolved by category_behavior so custom stages appear!)
   const activeReachableDisps = campaignDispositions.filter(
-    (d) => d.is_active !== 0 && d.category !== "unreachable"
+    (d) => d.is_active !== 0 && (d.category_behavior || d.category) !== "unreachable"
   );
   const dynamicUnreachableDisps = campaignDispositions.filter(
-    (d) => d.category === "unreachable" && d.is_active !== 0
+    (d) => (d.category_behavior || d.category) === "unreachable" && d.is_active !== 0
   );
+  const groupedReachableStages = (() => {
+    const map = new Map<
+      string,
+      { id: string; label: string; behavior: string; order: number; items: Disposition[] }
+    >();
+    for (const d of activeReachableDisps) {
+      const catId = d.category || "neutral";
+      const behavior = d.category_behavior || catId;
+      const defaultLabel =
+        behavior === "positive" ? "Progressing" : behavior === "negative" ? "Closed" : "Follow-up";
+      const existing = map.get(catId);
+      if (existing) {
+        existing.items.push(d);
+      } else {
+        map.set(catId, {
+          id: catId,
+          label: d.category_label || defaultLabel,
+          behavior,
+          order: d.category_order ?? 999,
+          items: [d],
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.order - b.order);
+  })();
 
   const renderUnreachableIcon = (code: string) => {
     switch (code) {
@@ -1177,10 +1197,11 @@ export function EnhancedLeadDrawer({
   const getDispTone = (): "positive" | "warning" | "info" | "danger" | "neutral" => {
     const matched = campaignDispositions.find((d) => d.id === lead.disposition_id);
     if (!matched) return getStatusTone(lead.status);
-    if (matched.category === "positive") return "positive";
-    if (matched.category === "negative") return "danger";
-    if (matched.category === "unreachable") return "warning";
-    if (matched.category === "neutral") return "info";
+    const behavior = matched.category_behavior || matched.category;
+    if (behavior === "positive") return "positive";
+    if (behavior === "negative") return "danger";
+    if (behavior === "unreachable") return "warning";
+    if (behavior === "neutral") return "info";
     return "neutral";
   };
 
@@ -2182,8 +2203,8 @@ export function EnhancedLeadDrawer({
                   )}
                 </div>
 
-                {/* Dynamic Disposition Outcome Trays */}
-                {activeReachableDisps.length === 0 ? (
+                {/* Dynamic Funnel Stage Outcome Trays */}
+                {groupedReachableStages.length === 0 ? (
                   <div className="p-3 rounded-md border border-dashed border-border text-center text-xs text-muted-foreground">
                     No active call dispositions configured for this campaign.
                   </div>
@@ -2194,60 +2215,28 @@ export function EnhancedLeadDrawer({
                       callSource === "callsync" && effectiveDurationTier === "unanswered" && "opacity-85"
                     )}
                   >
-                    {/* Positive */}
-                    {activeReachableDisps.some((d) => d.category === "positive") && (
-                      <div className="space-y-1.5">
-                        <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                          <Flame className="w-3 h-3" />
-                          <span>Positive</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeReachableDisps
-                            .filter((d) => d.category === "positive")
-                            .map((disp) => {
-                              const isSelected = selectedDispId === disp.id;
-                              return (
-                                <button
-                                  key={disp.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (isSelected) {
-                                      setSelectedDispId("");
-                                      setSelectedSubDispId("");
-                                      setCallbackDate("");
-                                    } else {
-                                      setSelectedDispId(disp.id);
-                                      setSelectedSubDispId("");
-                                      setCallbackDate("");
-                                    }
-                                  }}
-                                  className={cn(
-                                    "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium border transition-colors cursor-pointer select-none",
-                                    isSelected
-                                      ? "bg-foreground text-background border-foreground"
-                                      : "bg-background border-border hover:bg-muted text-foreground"
-                                  )}
-                                >
-                                  <CheckCircle2 className={cn("w-3 h-3 shrink-0", isSelected ? "text-background" : "text-muted-foreground")} />
-                                  <span>{disp.name}</span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                      </div>
-                    )}
+                    {groupedReachableStages.map((stageGroup) => {
+                      const StageIcon =
+                        stageGroup.behavior === "positive"
+                          ? Flame
+                          : stageGroup.behavior === "negative"
+                          ? XCircle
+                          : Clock;
+                      const ItemIcon =
+                        stageGroup.behavior === "positive"
+                          ? CheckCircle2
+                          : stageGroup.behavior === "negative"
+                          ? XCircle
+                          : Clock;
 
-                    {/* Follow-up */}
-                    {activeReachableDisps.some((d) => d.category === "neutral" || (d.requires_callback && d.category !== "positive")) && (
-                      <div className="space-y-1.5">
-                        <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                          <Clock className="w-3 h-3" />
-                          <span>Follow-up</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeReachableDisps
-                            .filter((d) => d.category === "neutral" || (d.requires_callback && d.category !== "positive"))
-                            .map((disp) => {
+                      return (
+                        <div key={stageGroup.id} className="space-y-1.5">
+                          <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                            <StageIcon className="w-3 h-3" />
+                            <span>{stageGroup.label}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {stageGroup.items.map((disp) => {
                               const isSelected = selectedDispId === disp.id;
                               return (
                                 <button
@@ -2271,57 +2260,20 @@ export function EnhancedLeadDrawer({
                                       : "bg-background border-border hover:bg-muted text-foreground"
                                   )}
                                 >
-                                  <Clock className={cn("w-3 h-3 shrink-0", isSelected ? "text-background" : "text-muted-foreground")} />
+                                  <ItemIcon
+                                    className={cn(
+                                      "w-3 h-3 shrink-0",
+                                      isSelected ? "text-background" : "text-muted-foreground"
+                                    )}
+                                  />
                                   <span>{disp.name}</span>
                                 </button>
                               );
                             })}
+                          </div>
                         </div>
-                      </div>
-                    )}
-
-                    {/* Closed / Disqualified */}
-                    {activeReachableDisps.some((d) => d.category === "negative") && (
-                      <div className="space-y-1.5">
-                        <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                          <XCircle className="w-3 h-3" />
-                          <span>Closed / Disqualified</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {activeReachableDisps
-                            .filter((d) => d.category === "negative")
-                            .map((disp) => {
-                              const isSelected = selectedDispId === disp.id;
-                              return (
-                                <button
-                                  key={disp.id}
-                                  type="button"
-                                  onClick={() => {
-                                    if (isSelected) {
-                                      setSelectedDispId("");
-                                      setSelectedSubDispId("");
-                                      setCallbackDate("");
-                                    } else {
-                                      setSelectedDispId(disp.id);
-                                      setSelectedSubDispId("");
-                                      setCallbackDate("");
-                                    }
-                                  }}
-                                  className={cn(
-                                    "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium border transition-colors cursor-pointer select-none",
-                                    isSelected
-                                      ? "bg-foreground text-background border-foreground"
-                                      : "bg-background border-border hover:bg-muted text-foreground"
-                                  )}
-                                >
-                                  <XCircle className={cn("w-3 h-3 shrink-0", isSelected ? "text-background" : "text-muted-foreground")} />
-                                  <span>{disp.name}</span>
-                                </button>
-                              );
-                            })}
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })}
                   </div>
                 )}
 
@@ -2738,13 +2690,15 @@ export function EnhancedLeadDrawer({
             <DialogDescription className="text-xs text-muted-foreground">
               Stage updates to{" "}
               <strong className="text-foreground font-medium">
-                {selectedDispObj.code === "ADM_SUBMITTED"
+                {selectedDispObj.category_label
+                  ? `${selectedDispObj.category_label} (${selectedDispObj.name})`
+                  : selectedDispObj.code === "ADM_SUBMITTED"
                   ? "Admitted"
-                  : selectedDispObj.category === "positive" || selectedDispObj.code === "INT_HIGH"
+                  : (selectedDispObj.category_behavior || selectedDispObj.category) === "positive" || selectedDispObj.code === "INT_HIGH"
                   ? "Interested"
                   : selectedDispObj.requires_callback
                   ? "Follow-up"
-                  : selectedDispObj.category === "negative"
+                  : (selectedDispObj.category_behavior || selectedDispObj.category) === "negative"
                   ? "Not Interested"
                   : "Contacted"}
               </strong>
@@ -2845,7 +2799,7 @@ export function EnhancedLeadDrawer({
             {/* Non-blocking Inline Guardrail for 0s or 1-4s calls */}
             {(() => {
               const isSelectedDispUnreachable =
-                selectedDispObj.category === "unreachable" ||
+                (selectedDispObj.category_behavior || selectedDispObj.category) === "unreachable" ||
                 ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(selectedDispObj.code);
               const showGuardrail =
                 !isSelectedDispUnreachable &&
