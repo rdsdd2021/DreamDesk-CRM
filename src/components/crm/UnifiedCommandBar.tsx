@@ -333,20 +333,48 @@ export function UnifiedCommandBar({
               </DropdownMenuItem>
               <DropdownMenuSeparator className="my-1" />
               <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground px-2 py-1">
-                Visible Columns
+                Core Columns
               </DropdownMenuLabel>
-              <div className="max-h-48 overflow-y-auto space-y-0.5">
-                {schemaMeta.map((col) => (
+              <div className="space-y-0.5">
+                {[
+                  { key: "lead_code", label: "Code" },
+                  { key: "name", label: "Student Name" },
+                  { key: "phone", label: "Contact" },
+                  { key: "status", label: "Stage" },
+                  { key: "disposition", label: "Call Outcome" },
+                  { key: "campaign", label: "Campaign" },
+                  { key: "assigned_to", label: "Counselor" },
+                ].map((col) => (
                   <DropdownMenuCheckboxItem
-                    key={col.key_name}
-                    checked={visibleColumns.includes(col.key_name)}
-                    onCheckedChange={() => onToggleColumnVisibility(col.key_name)}
+                    key={col.key}
+                    checked={visibleColumns.includes(col.key)}
+                    onCheckedChange={() => onToggleColumnVisibility(col.key)}
                     className="text-xs cursor-pointer rounded-md py-1 px-2"
                   >
-                    {col.display_label}
+                    {col.label}
                   </DropdownMenuCheckboxItem>
                 ))}
               </div>
+              {schemaMeta.length > 0 && (
+                <>
+                  <DropdownMenuSeparator className="my-1" />
+                  <DropdownMenuLabel className="text-[11px] font-medium text-muted-foreground px-2 py-1">
+                    Dynamic Fields
+                  </DropdownMenuLabel>
+                  <div className="max-h-44 overflow-y-auto space-y-0.5">
+                    {schemaMeta.map((col) => (
+                      <DropdownMenuCheckboxItem
+                        key={col.key_name}
+                        checked={visibleColumns.includes(col.key_name)}
+                        onCheckedChange={() => onToggleColumnVisibility(col.key_name)}
+                        className="text-xs cursor-pointer rounded-md py-1 px-2"
+                      >
+                        {col.display_label}
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </div>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

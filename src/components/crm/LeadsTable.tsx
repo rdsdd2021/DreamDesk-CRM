@@ -450,8 +450,8 @@ export function LeadsTable({
     );
   };
 
-  const dynamicColumns = schemaMeta.filter(
-    (m) => m.is_visible && visibleColumns.includes(m.key_name)
+  const dynamicColumns = schemaMeta.filter((m) =>
+    visibleColumns.includes(m.key_name)
   );
 
   // Mobile Card View optimized for phone dialing, WhatsApp, and fast call dispositions
