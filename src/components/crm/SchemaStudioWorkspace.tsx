@@ -578,18 +578,18 @@ export function SchemaStudioWorkspace({
 
       {/* Add / Edit Field Dialog */}
       <Dialog open={isAddFieldOpen} onOpenChange={setIsAddFieldOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+        <DialogContent className="max-w-lg p-0 overflow-hidden">
+          <DialogHeader className="px-5 py-4">
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <SlidersHorizontal className="w-4 h-4 text-primary" />
               <span>{editingField ? "Edit Dynamic Field" : "Create Dynamic Field"}</span>
             </DialogTitle>
-            <DialogDescription className="text-xs">
+            <DialogDescription className="text-xs text-muted-foreground">
               Configure how this custom attribute is captured, indexed, and displayed.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSaveField} className="space-y-4 pt-2">
+          <form onSubmit={handleSaveField} className="p-5 space-y-4">
             {fieldError && (
               <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0" />
@@ -608,7 +608,7 @@ export function SchemaStudioWorkspace({
                   }
                 }}
                 placeholder="e.g. Desired Major, Score Percentile, Hostel Needed"
-                className="text-xs"
+                className="h-9 text-xs"
                 required
               />
             </div>
@@ -626,20 +626,20 @@ export function SchemaStudioWorkspace({
                   setFieldKey(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))
                 }
                 placeholder="e.g. desired_major"
-                className="text-xs font-mono"
+                className="h-9 text-xs font-mono"
                 disabled={Boolean(editingField)}
                 required
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-foreground">Data Type</label>
                 <Select
                   value={fieldDataType}
                   onValueChange={(val: any) => setFieldDataType(val)}
                 >
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger className="w-full h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -657,7 +657,7 @@ export function SchemaStudioWorkspace({
                   value={fieldFilterType}
                   onValueChange={(val: any) => setFieldFilterType(val)}
                 >
-                  <SelectTrigger className="text-xs">
+                  <SelectTrigger className="w-full h-9 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -669,8 +669,8 @@ export function SchemaStudioWorkspace({
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-border/60">
-              <label className="flex items-center gap-2 cursor-pointer">
+            <div className="space-y-2 pt-3 border-t border-border/60">
+              <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-border/60 bg-muted/20 cursor-pointer">
                 <Checkbox
                   checked={fieldIsFilterable}
                   onCheckedChange={(checked) => setFieldIsFilterable(Boolean(checked))}
@@ -680,7 +680,7 @@ export function SchemaStudioWorkspace({
                 </span>
               </label>
 
-              <label className="flex items-center gap-2 cursor-pointer">
+              <label className="flex items-center gap-2.5 p-2.5 rounded-lg border border-border/60 bg-muted/20 cursor-pointer">
                 <Checkbox
                   checked={fieldIsVisible}
                   onCheckedChange={(checked) => setFieldIsVisible(Boolean(checked))}
@@ -691,7 +691,7 @@ export function SchemaStudioWorkspace({
               </label>
             </div>
 
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-border/60">
+            <div className="flex items-center justify-end gap-2 -mx-5 -mb-5 px-5 py-3 border-t border-border/60 bg-muted/20">
               <Button
                 type="button"
                 variant="outline"
@@ -716,10 +716,10 @@ export function SchemaStudioWorkspace({
 
       {/* Delete Field Confirmation Dialog */}
       <Dialog open={Boolean(fieldToDelete)} onOpenChange={() => setFieldToDelete(null)}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-rose-600">
-              <ShieldAlert className="w-5 h-5 text-rose-600" />
+        <DialogContent className="max-w-md p-0 overflow-hidden">
+          <DialogHeader className="px-5 py-4">
+            <DialogTitle className="flex items-center gap-2 text-sm font-semibold text-rose-600">
+              <ShieldAlert className="w-4 h-4 text-rose-600" />
               <span>Delete Dynamic Field</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
@@ -728,7 +728,7 @@ export function SchemaStudioWorkspace({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
+          <div className="p-5 space-y-4">
             <div className="p-3 rounded-lg bg-muted/50 border border-border/80 text-foreground text-xs space-y-1">
               <div className="font-semibold flex items-center gap-1.5">
                 <AlertCircle className="w-4 h-4 text-muted-foreground" />
@@ -739,7 +739,7 @@ export function SchemaStudioWorkspace({
               </p>
             </div>
 
-            <label className="flex items-start gap-2.5 p-2 rounded-lg border border-border/80 bg-muted/20 cursor-pointer">
+            <label className="flex items-start gap-2.5 p-3 rounded-lg border border-border/80 bg-muted/20 cursor-pointer">
               <Checkbox
                 checked={purgeDataFromLeads}
                 onCheckedChange={(checked) => setPurgeDataFromLeads(Boolean(checked))}
@@ -755,7 +755,7 @@ export function SchemaStudioWorkspace({
               </div>
             </label>
 
-            <div className="flex items-center justify-end gap-2 pt-2">
+            <div className="flex items-center justify-end gap-2 -mx-5 -mb-5 px-5 py-3 border-t border-border/60 bg-muted/20">
               <Button
                 type="button"
                 variant="outline"

@@ -889,7 +889,7 @@ export function CampaignsSchemaStudio({
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-foreground">Data Type</label>
                 <Select value={fieldDataType} onValueChange={(val: any) => setFieldDataType(val)}>
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="w-full h-8 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -904,7 +904,7 @@ export function CampaignsSchemaStudio({
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-foreground">Filter Style</label>
                 <Select value={fieldFilterType} onValueChange={(val: any) => setFieldFilterType(val)}>
-                  <SelectTrigger className="h-8 text-xs">
+                  <SelectTrigger className="w-full h-8 text-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>

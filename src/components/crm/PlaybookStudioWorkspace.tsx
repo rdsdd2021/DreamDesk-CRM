@@ -1,20 +1,36 @@
 "use client";
 
 import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
-import React, { useState, useEffect, useCallback, useMemo } from "react";
-import { Disposition, Campaign, DispositionCategory } from "@/types/crm";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import {
+  Disposition,
+  Campaign,
+  DispositionCategory,
+  DispositionCategoryBehavior,
+  DispositionSopRule,
+} from "@/types/crm";
 import { DispositionSopRulesPanel } from "@/components/crm/DispositionSopRulesPanel";
 import { ScoringEnginePanel } from "@/components/crm/ScoringEnginePanel";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { PlaybookOutcomeModal } from "@/components/crm/PlaybookOutcomeModal";
-import { VisualSalesFunnel } from "@/components/crm/VisualSalesFunnel";
-import { getFunnelIcon } from "@/lib/utils/funnelTheme";
+import {
+  FUNNEL_COLOR_OPTIONS,
+  FUNNEL_ICON_OPTIONS,
+  getFunnelColorClasses,
+  getFunnelIcon,
+} from "@/lib/utils/funnelTheme";
 import { StatusDotBadge, type StatusDotTone } from "@/components/ui/StatusDotBadge";
 import { InfoTip } from "@/components/ui/InfoTip";
 import {
-  Sparkles,
   Plus,
   Search,
   CheckCircle2,
@@ -26,17 +42,20 @@ import {
   Sliders,
   BookOpen,
   ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  ChevronsUpDown,
-  LayoutGrid,
-  List,
-  Filter,
+  ArrowUp,
+  ArrowDown,
+  ArrowRight,
+  GitBranch,
+  Layers,
+  Zap,
+  XCircle,
 } from "lucide-react";
 
 interface PlaybookStudioWorkspaceProps {
   onFilterByDisposition?: (dispositionName: string) => void;
 }
+
+type StudioTab = "pipeline" | "scoring" | "automations";
 
 function getBehaviorTone(behavior?: string): StatusDotTone {
   switch (behavior) {
@@ -53,50 +72,58 @@ function getBehaviorTone(behavior?: string): StatusDotTone {
   }
 }
 
+const BEHAVIOR_LABELS: Record<DispositionCategoryBehavior, string> = {
+  positive: "Progressing (Positive)",
+  neutral: "Follow-up (Neutral)",
+  unreachable: "Unreachable (Auto-Retry)",
+  negative: "Exit Bucket (Negative / Lost)",
+};
+
 const STARTER_PLAYBOOKS = [
   {
     id: "b2b_sales",
-    title: "B2B Sales",
-    description: "End-to-end B2B pipeline: Closed won deals, booked demos, sent proposals, follow-ups, and opt-outs.",
+    title: "B2B Sales & SaaS",
+    description: "Discovery, Demo Booked, Proposal Sent, Won & Churned.",
     outcomes: [
-      { name: "Closed Won", category: "positive", score: 100, requires_callback: 0, chips: ["Contract Signed", "Invoice Paid", "Onboarding Started"] },
-      { name: "Demo Booked", category: "positive", score: 85, requires_callback: 1, chips: ["Discovery Completed", "Technical Demo", "Stakeholder Call"] },
-      { name: "Proposal Sent", category: "neutral", score: 65, requires_callback: 1, chips: ["Pricing Review", "Legal / Procurement", "Awaiting Sign-off"] },
-      { name: "Follow-up", category: "neutral", score: 35, requires_callback: 1, chips: ["Callback Requested", "Sent Case Study", "Evaluating Vendors"] },
-      { name: "Not Interested", category: "negative", score: -30, requires_callback: 0, chips: ["No Budget", "Using Competitor", "Wrong Timing"] },
+      { name: "🔥 Discovery Qualified", category: "positive" as const, score: 80, requires_callback: 1, chips: ["Budget Approved", "Decision Maker", "Timeline < 30d"] },
+      { name: "📅 Demo Scheduled", category: "positive" as const, score: 90, requires_callback: 1, chips: ["Calendar Invite Sent", "Technical Team Joining"] },
+      { name: "📄 Proposal Sent", category: "positive" as const, score: 95, requires_callback: 1, chips: ["Contract Reviewing", "Legal Check"] },
+      { name: "⏳ Follow-up Requested", category: "neutral" as const, score: 45, requires_callback: 1, chips: ["Call Next Week", "Send Case Study"] },
+      { name: "📵 No Answer / Voicemail", category: "unreachable" as const, score: 5, requires_callback: 1, chips: ["Left Voicemail", "Busy"] },
+      { name: "🛑 Closed Lost", category: "negative" as const, score: -30, requires_callback: 0, chips: ["No Budget", "Chose Competitor", "Bad Timing"] },
     ],
   },
   {
     id: "real_estate",
-    title: "Real Estate",
-    description: "Property sales pipeline: Bookings, site visits, price negotiations, callbacks, and lost leads.",
+    title: "Real Estate & Brokerage",
+    description: "Site Visit Booked, Token Paid, Loan Processing & Not Interested.",
     outcomes: [
-      { name: "Booking Confirmed", category: "positive", score: 100, requires_callback: 0, chips: ["Token Paid", "Unit Allotted", "Agreement Initiated"] },
-      { name: "Site Visit Scheduled", category: "positive", score: 85, requires_callback: 1, chips: ["Weekend Visit", "Virtual Tour", "Family Viewing"] },
-      { name: "Price Negotiation", category: "neutral", score: 60, requires_callback: 1, chips: ["Payment Plan", "Discount Requested", "Loan Pre-Approval"] },
-      { name: "Callback", category: "neutral", score: 30, requires_callback: 1, chips: ["Busy Right Now", "Comparing Locations", "Evening Callback"] },
-      { name: "Lost", category: "negative", score: -30, requires_callback: 0, chips: ["Budget Mismatch", "Location Issue", "Bought Elsewhere"] },
+      { name: "🏠 Site Visit Booked", category: "positive" as const, score: 85, requires_callback: 1, chips: ["Weekend Visit", "Family Accompanying", "Pick-up Requested"] },
+      { name: "💰 Token / Booking Paid", category: "positive" as const, score: 100, requires_callback: 0, chips: ["Unit Locked", "Cheque Collected"] },
+      { name: "🏦 Home Loan Check", category: "neutral" as const, score: 55, requires_callback: 1, chips: ["Checking Eligibility", "Sending Floor Plan"] },
+      { name: "📵 Ringing - No Answer", category: "unreachable" as const, score: 10, requires_callback: 1, chips: ["Busy on Call", "Evening Callback"] },
+      { name: "🚫 Dropped / Budget Mismatch", category: "negative" as const, score: -25, requires_callback: 0, chips: ["Location Issue", "Bought Elsewhere"] },
     ],
   },
   {
     id: "admissions",
-    title: "Admissions",
-    description: "Optional education admissions pack: Form submissions, campus visits, parent discussions, and fee inquiries.",
+    title: "Education & Admissions",
+    description: "Campus Visit, Fee Consultation, Enrolled & Parent Discussion.",
     outcomes: [
-      { name: "Admission Form Submitted", category: "positive", score: 100, requires_callback: 0, chips: ["Registration Fee Paid", "Documents Verified", "Provisional Issued"] },
-      { name: "Campus Visit Scheduled", category: "positive", score: 85, requires_callback: 1, chips: ["Weekend Tour", "Facility Inspection", "Counselor Meeting"] },
-      { name: "Ready to Apply / High Intent", category: "positive", score: 75, requires_callback: 1, chips: ["Brochure Reviewed", "Portal Help", "Scholarship Inquiry"] },
-      { name: "Family / Sponsor Consultation", category: "neutral", score: 35, requires_callback: 1, chips: ["Evening Callback", "Fee Review", "Guardian Call"] },
-      { name: "Fee & Installment Inquiry", category: "neutral", score: 30, requires_callback: 1, chips: ["Education Loan", "Installment Plan", "Merit Waiver"] },
-      { name: "Ringing - No Response", category: "unreachable", score: 5, requires_callback: 1, chips: ["Attempt 1", "Attempt 2", "Evening Retry"] },
-      { name: "Not Interested / Opt-Out", category: "negative", score: -30, requires_callback: 0, chips: ["Location Too Far", "Program Mismatch", "Wrong Number"] },
+      { name: "🔥 Interested in Admission", category: "positive" as const, score: 80, requires_callback: 1, chips: ["Campus Visit", "Fee Structure", "Hostel Query"] },
+      { name: "🎓 Enrolled / Fee Paid", category: "positive" as const, score: 100, requires_callback: 0, chips: ["Seat Locked", "Docs Verified"] },
+      { name: "👨‍👩‍👧 Discussing with Parents", category: "neutral" as const, score: 45, requires_callback: 1, chips: ["Father Reviewing", "Evening Callback"] },
+      { name: "📵 No Answer", category: "unreachable" as const, score: 5, requires_callback: 1, chips: ["Switched Off", "Busy"] },
+      { name: "🛑 Not Interested", category: "negative" as const, score: -30, requires_callback: 0, chips: ["Joined Other College", "High Fees"] },
     ],
   },
 ];
 
-export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudioWorkspaceProps) {
+export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisposition }: PlaybookStudioWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<StudioTab>("pipeline");
   const [dispositions, setDispositions] = useState<Disposition[]>([]);
   const [categories, setCategories] = useState<DispositionCategory[]>([]);
+  const [sopRules, setSopRules] = useState<DispositionSopRule[]>([]);
   const [funnelLeadTotals, setFunnelLeadTotals] = useState<{ totalLeads: number; unloggedLeads: number }>({
     totalLeads: 0,
     unloggedLeads: 0,
@@ -104,53 +131,51 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeTrayFilter, setActiveTrayFilter] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<"grid" | "table" | "funnel">("grid");
-  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
-  const [hasUserToggledStages, setHasUserToggledStages] = useState(false);
+  const [selectedStageId, setSelectedStageId] = useState<string>("all");
 
-  const toggleStageExpanded = (catId: string, currentlyOpen: boolean) => {
-    setHasUserToggledStages(true);
-    setExpandedStages((prev) => ({ ...prev, [catId]: !currentlyOpen }));
-  };
-
-  const allStagesExpanded = useMemo(() => {
-    const visible = categories.filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id);
-    if (visible.length === 0) return false;
-    return visible.every((c, idx) =>
-      hasUserToggledStages ? Boolean(expandedStages[c.id]) : activeTrayFilter !== "all" || idx === 0
-    );
-  }, [categories, activeTrayFilter, expandedStages, hasUserToggledStages]);
-
-  const handleToggleAllStages = () => {
-    const nextOpen = !allStagesExpanded;
-    const next: Record<string, boolean> = {};
-    categories.forEach((c) => {
-      next[c.id] = nextOpen;
-    });
-    setHasUserToggledStages(true);
-    setExpandedStages(next);
-  };
-
-  // Modal State
+  // Outcome Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedDisposition, setSelectedDisposition] = useState<Disposition | null>(null);
   const [defaultModalCategory, setDefaultModalCategory] = useState<string | undefined>(undefined);
 
-  // Template Loader State
+  // Stage Modal State
+  const [isStageModalOpen, setIsStageModalOpen] = useState(false);
+  const [editingStage, setEditingStage] = useState<DispositionCategory | null>(null);
+  const [stageLabel, setStageLabel] = useState("");
+  const [stageSubtitle, setStageSubtitle] = useState("");
+  const [stageBehavior, setStageBehavior] = useState<DispositionCategoryBehavior>("positive");
+  const [stageColor, setStageColor] = useState("emerald");
+  const [stageIcon, setStageIcon] = useState("flame");
+  const [stageIsFunnel, setStageIsFunnel] = useState(true);
+  const [stageTargetStatus, setStageTargetStatus] = useState("");
+  const [savingStage, setSavingStage] = useState(false);
+
+  // Starter Packs Popover State
+  const [showPacksMenu, setShowPacksMenu] = useState(false);
   const [applyingTemplate, setApplyingTemplate] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const packsMenuRef = useRef<HTMLDivElement>(null);
 
-  // Scoring Drawer State
-  const [isScoringExpanded, setIsScoringExpanded] = useState(false);
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (packsMenuRef.current && !packsMenuRef.current.contains(e.target as Node)) {
+        setShowPacksMenu(false);
+      }
+    }
+    if (showPacksMenu) document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showPacksMenu]);
 
   const loadData = useCallback(async () => {
     try {
       setLoading(true);
-      const [dispRes, catRes, campRes] = await Promise.all([
+      const [dispRes, catRes, campRes, sopRes] = await Promise.all([
         fetch("/api/dispositions").then((r) => r.json()),
         fetch("/api/dispositions/categories").then((r) => r.json()).catch(() => null),
         fetch("/api/campaigns").then((r) => r.json()),
+        fetch("/api/dispositions/sop-rules", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
       ]);
 
       if (Array.isArray(dispRes)) setDispositions(dispRes);
@@ -162,6 +187,7 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         });
       }
       if (Array.isArray(campRes)) setCampaigns(campRes);
+      if (sopRes && Array.isArray(sopRes.rules)) setSopRules(sopRes.rules);
     } catch (err) {
       console.error("Failed to load playbook data:", err);
     } finally {
@@ -173,38 +199,23 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
     loadData();
   }, [loadData]);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
-  };
+  // Default to first stage once loaded if "all" wasn't explicitly chosen and stages exist
+  const funnelStages = useMemo(
+    () => categories.filter((c) => c.is_funnel_stage === 1),
+    [categories]
+  );
+  const exitBuckets = useMemo(
+    () => categories.filter((c) => c.is_funnel_stage !== 1),
+    [categories]
+  );
 
-  // Group dispositions dynamically by configured categories
-  const groupedDispositions = useMemo(() => {
-    const groups: Record<string, Disposition[]> = {};
+  const categoryMap = useMemo(() => {
+    const map: Record<string, DispositionCategory> = {};
     categories.forEach((c) => {
-      groups[c.id] = [];
+      map[c.id] = c;
     });
-
-    dispositions.forEach((d) => {
-      const matchSearch =
-        searchQuery.trim() === "" ||
-        d.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        d.code.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (d.sub_dispositions && d.sub_dispositions.some((s) => s.name.toLowerCase().includes(searchQuery.toLowerCase())));
-
-      if (!matchSearch) return;
-
-      if (groups[d.category]) {
-        groups[d.category].push(d);
-      } else {
-        const fallbackId = categories[0]?.id || "neutral";
-        if (!groups[fallbackId]) groups[fallbackId] = [];
-        groups[fallbackId].push(d);
-      }
-    });
-
-    return groups;
-  }, [dispositions, categories, searchQuery]);
+    return map;
+  }, [categories]);
 
   const categoryCountMap = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -214,9 +225,41 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
     return counts;
   }, [dispositions]);
 
+  const sopCountByDisposition = useMemo(() => {
+    const counts: Record<string, number> = {};
+    sopRules.forEach((r) => {
+      if (r.is_active !== false && r.disposition_id) {
+        counts[r.disposition_id] = (counts[r.disposition_id] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [sopRules]);
+
+  const activeStage = selectedStageId === "all" ? null : categoryMap[selectedStageId] || null;
+
+  const visibleDispositions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return dispositions.filter((d) => {
+      const stageMatch = selectedStageId === "all" || d.category === selectedStageId;
+      if (!stageMatch) return false;
+      if (!q) return true;
+      return (
+        d.name.toLowerCase().includes(q) ||
+        d.code.toLowerCase().includes(q) ||
+        (d.sub_dispositions && d.sub_dispositions.some((s) => s.name.toLowerCase().includes(q)))
+      );
+    });
+  }, [dispositions, selectedStageId, searchQuery]);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 4000);
+  };
+
+  // Outcome CRUD
   const handleOpenCreate = (catId?: string) => {
     setSelectedDisposition(null);
-    setDefaultModalCategory(catId);
+    setDefaultModalCategory(catId || (selectedStageId !== "all" ? selectedStageId : undefined));
     setIsModalOpen(true);
   };
 
@@ -226,13 +269,13 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!await appConfirm(`Are you sure you want to delete "${name}"? Callers will no longer see this outcome.`)) return;
+    if (!(await appConfirm(`Are you sure you want to delete "${name}"? Callers will no longer see this outcome.`))) return;
     try {
       const res = await fetch(`/api/dispositions?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
       });
       if (res.ok) {
-        showToast(`Deleted outcome recipe "${name}".`);
+        showToast(`Deleted outcome "${name}".`);
         loadData();
       } else {
         const err = await res.json();
@@ -243,12 +286,114 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
     }
   };
 
+  // Stage CRUD
+  const openAddStageModal = (isFunnel = true) => {
+    setEditingStage(null);
+    setStageLabel("");
+    setStageSubtitle("");
+    setStageBehavior(isFunnel ? "positive" : "negative");
+    setStageColor(isFunnel ? "purple" : "rose");
+    setStageIcon(isFunnel ? "target" : "x-circle");
+    setStageIsFunnel(isFunnel);
+    setStageTargetStatus("");
+    setIsStageModalOpen(true);
+  };
+
+  const openEditStageModal = (cat: DispositionCategory) => {
+    setEditingStage(cat);
+    setStageLabel(cat.label);
+    setStageSubtitle(cat.subtitle || "");
+    setStageBehavior(cat.behavior || "neutral");
+    setStageColor(cat.color || "emerald");
+    setStageIcon(cat.icon || "flame");
+    setStageIsFunnel(cat.is_funnel_stage === 1);
+    setStageTargetStatus(cat.target_status || "");
+    setIsStageModalOpen(true);
+  };
+
+  const handleSaveStage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stageLabel.trim()) return;
+    setSavingStage(true);
+    try {
+      const method = editingStage ? "PATCH" : "POST";
+      const payload = {
+        ...(editingStage ? { id: editingStage.id } : {}),
+        label: stageLabel.trim(),
+        subtitle: stageSubtitle.trim(),
+        behavior: stageBehavior,
+        color: stageColor,
+        icon: stageIcon,
+        is_funnel_stage: stageIsFunnel ? 1 : 0,
+        target_status: stageTargetStatus.trim() || null,
+      };
+      const res = await fetch("/api/dispositions/categories", {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save stage");
+      showToast(editingStage ? `Updated stage "${stageLabel.trim()}".` : `Added stage "${stageLabel.trim()}".`);
+      setIsStageModalOpen(false);
+      await loadData();
+    } catch (err: any) {
+      appToast.error(err.message);
+    } finally {
+      setSavingStage(false);
+    }
+  };
+
+  const handleMoveStage = async (catId: string, direction: -1 | 1) => {
+    const idx = categories.findIndex((c) => c.id === catId);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= categories.length) return;
+    const reordered = [...categories];
+    const [moved] = reordered.splice(idx, 1);
+    reordered.splice(targetIdx, 0, moved);
+    try {
+      const res = await fetch("/api/dispositions/categories", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order: reordered.map((c) => c.id) }),
+      });
+      if (!res.ok) throw new Error("Failed to reorder stages");
+      loadData();
+    } catch (err: any) {
+      appToast.error(err.message);
+    }
+  };
+
+  const handleDeleteStage = async (cat: DispositionCategory) => {
+    const confirmed = await appConfirm({
+      title: `Delete stage "${cat.label}"?`,
+      description: "Only empty stages with no outcomes can be deleted.",
+      confirmLabel: "Delete",
+      destructive: true,
+    });
+    if (!confirmed) return;
+
+    try {
+      const res = await fetch(`/api/dispositions/categories?id=${encodeURIComponent(cat.id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to delete stage");
+      if (selectedStageId === cat.id) setSelectedStageId("all");
+      showToast(`Deleted stage "${cat.label}".`);
+      loadData();
+    } catch (err: any) {
+      appToast.error(err.message);
+    }
+  };
+
   // 1-Click Starter Playbook Loader
   const handleApplyStarterPlaybook = async (templateId: string) => {
     const template = STARTER_PLAYBOOKS.find((t) => t.id === templateId);
     if (!template) return;
+    setShowPacksMenu(false);
 
-    if (!await appConfirm(`Apply the "${template.title}" Playbook? This will register ${template.outcomes.length} curated human outcome recipes.`)) {
+    if (!(await appConfirm(`Apply the "${template.title}" pack? This adds ${template.outcomes.length} ready-to-use call outcomes.`))) {
       return;
     }
 
@@ -278,7 +423,6 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
 
         if (res.ok) {
           const created = await res.json();
-          // Add sub-chips
           for (const chip of outcome.chips) {
             await fetch("/api/dispositions/sub", {
               method: "POST",
@@ -293,17 +437,17 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         }
       }
 
-      showToast(`Successfully applied "${template.title}" Playbook!`);
+      showToast(`Applied "${template.title}" pack!`);
       loadData();
     } catch (err: any) {
-      appToast.error("Failed to apply playbook: " + err.message);
+      appToast.error("Failed to apply pack: " + err.message);
     } finally {
       setApplyingTemplate(null);
     }
   };
 
   return (
-    <div className="space-y-3.5 pb-8">
+    <div className="space-y-4 pb-8">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-6 right-6 z-50 px-3.5 py-2.5 rounded-xl bg-foreground text-background shadow-2xl text-xs font-semibold flex items-center gap-2 animate-in fade-in slide-in-from-bottom-3 duration-200">
@@ -312,40 +456,59 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         </div>
       )}
 
-      {/* COMPACT STUDIO BAR: Title + Quick Starter Packs + Primary Actions */}
-      <div className="bg-card border border-border rounded-lg px-3.5 py-2.5 shadow-none flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
-              Call Outcomes &amp; Sales Funnel
-            </h1>
-            <Badge variant="outline" className="font-mono text-[11px] h-5 px-2 border-primary/30 text-primary bg-primary/5">
-              {dispositions.length} Live
-            </Badge>
-            <span className="text-xs text-muted-foreground hidden xl:inline">
-              Configure what contacts said, intent score, and automated next steps for any team or domain.
-            </span>
+      {/* TOP HEADER + UNDERLINE SUB-TABS */}
+      <div className="bg-card border border-border rounded-lg px-4 pt-3 pb-0">
+        <div className="flex flex-wrap items-start sm:items-center justify-between gap-3 pb-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground">
+                Funnel &amp; Outcomes
+              </h1>
+              <Badge variant="outline" className="font-mono text-[11px] h-5 px-2 border-primary/30 text-primary bg-primary/5">
+                {categories.length} Stages · {dispositions.length} Outcomes
+              </Badge>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Configure your pipeline stages, call outcomes, lead scoring, and automated follow-up rules.
+            </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="hidden md:flex items-center gap-1 mr-1 pr-2 border-r border-border/70">
-              <span className="text-[11px] text-muted-foreground flex items-center gap-1 mr-0.5">
-                <BookOpen className="w-3 h-3 text-primary" />
-                Packs:
-              </span>
-              {STARTER_PLAYBOOKS.map((pb) => (
-                <Button
-                  key={pb.id}
-                  size="sm"
-                  variant="ghost"
-                  disabled={Boolean(applyingTemplate)}
-                  onClick={() => handleApplyStarterPlaybook(pb.id)}
-                  className="h-7 px-2 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                  title={pb.description}
-                >
-                  {pb.title}
-                </Button>
-              ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Industry Packs Popover */}
+            <div className="relative" ref={packsMenuRef}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={Boolean(applyingTemplate)}
+                onClick={() => setShowPacksMenu((v) => !v)}
+                className="h-8 px-2.5 text-xs gap-1.5 cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-primary" />
+                <span>{applyingTemplate ? "Applying..." : "Industry Packs"}</span>
+                <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+              </Button>
+
+              {showPacksMenu && (
+                <div className="absolute right-0 mt-1.5 w-72 rounded-lg border border-border bg-popover p-1.5 shadow-xl z-40 animate-in fade-in-50 zoom-in-95">
+                  <div className="px-2 py-1.5 text-[11px] font-semibold text-muted-foreground border-b border-border/60 mb-1">
+                    1-Click Starter Outcome Packs
+                  </div>
+                  {STARTER_PLAYBOOKS.map((pb) => (
+                    <button
+                      key={pb.id}
+                      type="button"
+                      onClick={() => handleApplyStarterPlaybook(pb.id)}
+                      className="w-full text-left px-2.5 py-2 rounded-md hover:bg-muted/60 transition-colors cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-foreground">{pb.title}</div>
+                      <div className="text-[11px] text-muted-foreground leading-snug mt-0.5">
+                        {pb.description}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             <Button
@@ -365,422 +528,514 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
               className="h-8 px-3 text-xs font-semibold gap-1.5 rounded-md bg-primary text-primary-foreground shadow-none hover:bg-primary/90 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Create Recipe</span>
+              <span>New Outcome</span>
             </Button>
           </div>
         </div>
 
-        {/* UNIFIED SEARCH + CLICKABLE TRAY SUMMARY PILLS + VIEW TOGGLE */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pt-2 border-t border-border/60">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-            <Input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search recipes, codes, or reason chips..."
-              className="h-8 pl-8 text-xs rounded-md bg-muted/30 border-border"
-            />
-          </div>
+        {/* 3 FOCUSED SUB-TABS */}
+        <div className="flex items-center gap-5 border-t border-border/70 -mx-4 px-4 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setActiveTab("pipeline")}
+            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === "pipeline"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>Pipeline &amp; Outcomes</span>
+          </button>
 
-          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-2">
-            <div className="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-md bg-muted/50 border border-border">
+          <button
+            type="button"
+            onClick={() => setActiveTab("scoring")}
+            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === "scoring"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>Lead Scoring</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("automations")}
+            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === "automations"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <GitBranch className="w-3.5 h-3.5" />
+            <span>SOP Automations</span>
+            {sopRules.length > 0 && (
+              <span className="text-[10px] font-mono px-1.5 py-0 rounded-full bg-muted text-muted-foreground tabular-nums">
+                {sopRules.length}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* TAB 1: PIPELINE & OUTCOMES (2-PANE MASTER-DETAIL) */}
+      {activeTab === "pipeline" && (
+        <div className="flex flex-col lg:flex-row gap-3.5 items-start">
+          {/* LEFT RAIL: PIPELINE STAGES & EXIT BUCKETS */}
+          <aside className="w-full lg:w-80 xl:w-[340px] shrink-0 bg-card border border-border rounded-lg overflow-hidden">
+            <div className="px-3 py-2.5 border-b border-border flex items-center justify-between bg-muted/30">
+              <div>
+                <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  Pipeline Stages
+                </h2>
+                <p className="text-[11px] text-muted-foreground">
+                  Click a stage to view or add outcomes
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => openAddStageModal(true)}
+                className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                Stage
+              </Button>
+            </div>
+
+            <div className="p-2 space-y-1">
+              {/* All Stages Row */}
               <button
                 type="button"
-                onClick={() => setActiveTrayFilter("all")}
-                className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer inline-flex items-center gap-1.5 border ${
-                  activeTrayFilter === "all"
-                    ? "bg-background text-foreground shadow-none border-border"
-                    : "border-transparent text-muted-foreground hover:text-foreground"
+                onClick={() => setSelectedStageId("all")}
+                className={`w-full px-2.5 py-2 rounded-md text-left transition-colors flex items-center justify-between gap-2 cursor-pointer border ${
+                  selectedStageId === "all"
+                    ? "bg-primary/10 border-primary/40 text-foreground"
+                    : "bg-transparent border-transparent hover:bg-muted/50 text-foreground"
                 }`}
               >
-                <span>All</span>
-                <span className="font-mono text-[10px] opacity-80 tabular-nums">{dispositions.length}</span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold">All Stages</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    {funnelLeadTotals.totalLeads.toLocaleString()} total leads · {funnelLeadTotals.unloggedLeads.toLocaleString()} unlogged
+                  </div>
+                </div>
+                <Badge variant="outline" className="font-mono text-[11px] h-5 px-1.5 tabular-nums shrink-0">
+                  {dispositions.length}
+                </Badge>
               </button>
-              {categories.map((cat) => {
-                const Icon = getFunnelIcon(cat.icon);
-                const count = categoryCountMap[cat.id] || 0;
+
+              {/* Active Funnel Stages */}
+              <div className="pt-2 pb-1 px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Active Funnel ({funnelStages.length})
+              </div>
+              {funnelStages.map((stage, idx) => {
+                const Icon = getFunnelIcon(stage.icon);
+                const styles = getFunnelColorClasses(stage.color);
+                const isSelected = selectedStageId === stage.id;
+                const outcomeCount = categoryCountMap[stage.id] || 0;
+                const leadCount = stage.lead_count || 0;
+
                 return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => setActiveTrayFilter(cat.id)}
-                    className={`px-2.5 py-1 text-[11px] font-semibold rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer inline-flex items-center gap-1.5 border ${
-                      activeTrayFilter === cat.id
-                        ? "bg-background text-foreground shadow-none border-border"
-                        : "border-transparent text-muted-foreground hover:text-foreground"
+                  <div
+                    key={stage.id}
+                    className={`group rounded-md border transition-colors ${
+                      isSelected
+                        ? "bg-primary/8 border-primary/40"
+                        : "bg-transparent border-transparent hover:bg-muted/50"
                     }`}
                   >
-                    <Icon className="w-3 h-3 text-muted-foreground" />
-                    <span>{cat.label}</span>
-                    <span className="font-mono text-[10px] opacity-80 tabular-nums">{count}</span>
-                  </button>
+                    <div className="flex items-center gap-2 px-2.5 py-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStageId(stage.id)}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <span className="text-[11px] font-mono text-muted-foreground w-4 shrink-0 tabular-nums">
+                          {idx + 1}.
+                        </span>
+                        <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${styles.badge}`}>
+                          <Icon className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-foreground truncate">{stage.label}</div>
+                          <div className="text-[11px] text-muted-foreground truncate">
+                            {leadCount.toLocaleString()} {leadCount === 1 ? "lead" : "leads"}
+                            {stage.subtitle ? ` · ${stage.subtitle}` : ""}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <div className="hidden group-hover:flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => handleMoveStage(stage.id, -1)}
+                            disabled={idx === 0}
+                            className="h-6 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                            title="Move up"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleMoveStage(stage.id, 1)}
+                            className="h-6 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Move down"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openEditStageModal(stage)}
+                            className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                            title="Edit stage"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStage(stage)}
+                            className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                            title="Delete stage"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[10px] h-5 px-1.5 tabular-nums"
+                          title={`${outcomeCount} outcomes`}
+                        >
+                          {outcomeCount}
+                        </Badge>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Exit Buckets */}
+              <div className="pt-2.5 pb-1 px-2 flex items-center justify-between">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Exit Buckets ({exitBuckets.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => openAddStageModal(false)}
+                  className="text-[10px] font-semibold text-primary hover:underline cursor-pointer"
+                >
+                  + Add Exit
+                </button>
+              </div>
+              {exitBuckets.map((bucket) => {
+                const Icon = getFunnelIcon(bucket.icon);
+                const styles = getFunnelColorClasses(bucket.color);
+                const isSelected = selectedStageId === bucket.id;
+                const outcomeCount = categoryCountMap[bucket.id] || 0;
+                const leadCount = bucket.lead_count || 0;
+
+                return (
+                  <div
+                    key={bucket.id}
+                    className={`group rounded-md border transition-colors ${
+                      isSelected
+                        ? "bg-primary/8 border-primary/40"
+                        : "bg-transparent border-transparent hover:bg-muted/50"
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 px-2.5 py-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedStageId(bucket.id)}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <XCircle className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                        <span className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 border ${styles.badge}`}>
+                          <Icon className="w-3.5 h-3.5" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-foreground truncate">{bucket.label}</div>
+                          <div className="text-[11px] text-muted-foreground truncate">
+                            {leadCount.toLocaleString()} {leadCount === 1 ? "lead" : "leads"}
+                          </div>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <div className="hidden group-hover:flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditStageModal(bucket)}
+                            className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                            title="Edit exit bucket"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteStage(bucket)}
+                            className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                            title="Delete exit bucket"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <Badge variant="outline" className="font-mono text-[10px] h-5 px-1.5 tabular-nums">
+                          {outcomeCount}
+                        </Badge>
+                      </div>
+                    </div>
+                  </div>
                 );
               })}
             </div>
+          </aside>
 
-            <div className="inline-flex items-center p-0.5 rounded-md bg-muted/50 border border-border">
-              <button
-                type="button"
-                onClick={() => setViewMode("grid")}
-                className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  viewMode === "grid" ? "bg-background text-foreground shadow-none" : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Compact grid view"
-              >
-                <LayoutGrid className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Grid</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("table")}
-                className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  viewMode === "table" ? "bg-background text-foreground shadow-none" : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Dense table view"
-              >
-                <List className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Table</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode("funnel")}
-                className={`h-7 px-2 rounded-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors ${
-                  viewMode === "funnel" ? "bg-background text-foreground shadow-none" : "text-muted-foreground hover:text-foreground"
-                }`}
-                title="Visual Sales Funnel & Stage Customizer"
-              >
-                <Filter className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Funnel</span>
-              </button>
-            </div>
-
-            {viewMode === "grid" && categories.length > 1 && (
-              <button
-                type="button"
-                onClick={handleToggleAllStages}
-                className="h-7 px-2 rounded-md border border-border bg-card text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 inline-flex items-center gap-1 cursor-pointer transition-colors"
-                title={allStagesExpanded ? "Collapse all stages" : "Expand all stages"}
-              >
-                <ChevronsUpDown className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{allStagesExpanded ? "Collapse" : "Expand all"}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* DYNAMIC REACTION TRAYS (FUNNEL, DENSE TABLE, OR COMPACT GRID) */}
-      {viewMode === "funnel" ? (
-        <VisualSalesFunnel
-          categories={categories}
-          dispositions={dispositions}
-          totalLeads={funnelLeadTotals.totalLeads}
-          unloggedLeads={funnelLeadTotals.unloggedLeads}
-          editable
-          onCategoriesChanged={loadData}
-          onEditRecipe={handleOpenEdit}
-          onCreateRecipeForCategory={(catId) => handleOpenCreate(catId)}
-        />
-      ) : viewMode === "table" ? (
-        <div className="bg-card border border-border rounded-lg overflow-hidden shadow-none">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-[13px]">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-xs font-medium text-muted-foreground">
-                  <th className="py-1.5 px-3 border-r border-border">Outcome Recipe</th>
-                  <th className="py-1.5 px-3 border-r border-border">Stage / Tray</th>
-                  <th className="py-1.5 px-3 border-r border-border text-right">
-                    <span className="inline-flex items-center gap-1 justify-end">
-                      <span>Score</span>
-                      <InfoTip
-                        label="Outcome Recipe Score"
-                        formula="Lead Priority = Profile Weight + Outcome Score − Attempt Penalty"
-                        description="Points (+pts) contributed by this disposition when a counselor logs a call outcome. Higher values push the lead up the priority queue; 90+ with a positive stage marks Converted."
-                      />
-                    </span>
-                  </th>
-                  <th className="py-1.5 px-3 border-r border-border">Automation</th>
-                  <th className="py-1.5 px-3 border-r border-border">Sub-Reason Chips</th>
-                  <th className="py-1.5 px-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {categories
-                  .filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id)
-                  .flatMap((cat) => {
-                    const items = groupedDispositions[cat.id] || [];
-                    return items.map((disp) => {
-                      const chips = disp.sub_dispositions || [];
-                      const score = disp.score ?? 50;
-                      return (
-                        <tr key={disp.id} className="hover:bg-muted/30 transition-colors group">
-                          <td className="py-1.5 px-3 border-r border-border">
-                            <div className="font-medium text-foreground">{disp.name}</div>
-                            <div className="text-[11px] font-mono text-muted-foreground">{disp.code}</div>
-                          </td>
-                          <td className="py-1.5 px-3 border-r border-border">
-                            <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[11px]">
-                              {cat.label}
-                            </StatusDotBadge>
-                          </td>
-                          <td className="py-1.5 px-3 border-r border-border text-right font-mono font-medium tabular-nums text-foreground">
-                            {score > 0 ? `+${score}` : score}
-                          </td>
-                          <td className="py-1.5 px-3 border-r border-border">
-                            <div className="flex flex-wrap gap-1">
-                              {disp.requires_callback === 1 && (
-                                <StatusDotBadge tone="warning" className="text-[10px] py-0">
-                                  Callback
-                                </StatusDotBadge>
-                              )}
-                              {cat.behavior === "unreachable" && (
-                                <StatusDotBadge tone="info" className="text-[10px] py-0">
-                                  1-Tap Retry
-                                </StatusDotBadge>
-                              )}
-                              {cat.behavior === "positive" && score >= 90 && (
-                                <StatusDotBadge tone="positive" className="text-[10px] py-0">
-                                  Converted
-                                </StatusDotBadge>
-                              )}
-                              {disp.requires_callback !== 1 && cat.behavior !== "unreachable" && !(cat.behavior === "positive" && score >= 90) && (
-                                <span className="text-[11px] text-muted-foreground">—</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-1.5 px-3 border-r border-border max-w-xs">
-                            {chips.length > 0 ? (
-                              <div className="flex flex-wrap gap-1">
-                                {chips.slice(0, 3).map((c) => (
-                                  <span key={c.id} className="text-[11px] px-1.5 py-0.5 rounded-md bg-muted text-foreground border border-border">
-                                    {c.name}
-                                  </span>
-                                ))}
-                                {chips.length > 3 && (
-                                  <span className="text-[11px] text-muted-foreground self-center tabular-nums">+{chips.length - 3}</span>
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-[11px] text-muted-foreground italic">None</span>
-                            )}
-                          </td>
-                          <td className="py-1.5 px-3 text-right">
-                            <div className="inline-flex items-center gap-1">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleOpenEdit(disp)}
-                                className="h-7 px-2 text-xs hover:bg-muted cursor-pointer"
-                                title="Edit outcome"
-                                aria-label="Edit outcome"
-                              >
-                                <Edit2 className="w-3.5 h-3.5" />
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleDelete(disp.id, disp.name)}
-                                className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 cursor-pointer"
-                                title="Delete outcome"
-                                aria-label="Delete outcome"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </Button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    });
-                  })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {categories
-            .filter((c) => activeTrayFilter === "all" || activeTrayFilter === c.id)
-            .map((cat, idx) => {
-              const Icon = getFunnelIcon(cat.icon);
-              const items = groupedDispositions[cat.id] || [];
-              const isSearching = searchQuery.trim().length > 0;
-              const isOpen = isSearching
-                ? items.length > 0
-                : hasUserToggledStages
-                ? Boolean(expandedStages[cat.id])
-                : activeTrayFilter !== "all" || idx === 0;
-              const scores = items.map((d) => d.score ?? 0);
-              const minScore = scores.length > 0 ? Math.min(...scores) : null;
-              const maxScore = scores.length > 0 ? Math.max(...scores) : null;
-              const scoreRange =
-                minScore !== null && maxScore !== null
-                  ? minScore === maxScore
-                    ? `${maxScore > 0 ? "+" : ""}${maxScore}`
-                    : `${minScore > 0 ? "+" : ""}${minScore} to ${maxScore > 0 ? "+" : ""}${maxScore}`
-                  : null;
-
-              return (
-                <div key={cat.id} className="rounded-lg border border-border bg-card overflow-hidden">
-                  {/* Smart Collapsible Stage Header */}
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => toggleStageExpanded(cat.id, isOpen)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        toggleStageExpanded(cat.id, isOpen);
-                      }
-                    }}
-                    className="w-full h-10 px-3 flex items-center justify-between gap-3 hover:bg-muted/40 transition-colors cursor-pointer select-none"
-                    aria-expanded={isOpen}
-                  >
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      {isOpen ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      )}
-                      <span className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 bg-muted text-muted-foreground border border-border">
-                        <Icon className="w-3 h-3" />
-                      </span>
-                      <h3 className="text-[13px] font-semibold text-foreground whitespace-nowrap">
-                        Stage {idx + 1} · {cat.label}
-                      </h3>
-                      {scoreRange && (
-                        <span className="hidden md:inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded bg-muted/60 border border-border text-muted-foreground shrink-0">
-                          <span>{scoreRange} pts</span>
-                          <InfoTip
-                            label="Stage Score Range"
-                            description="Min-to-max outcome recipe points (+pts) configured across dispositions in this stage."
-                          />
-                        </span>
-                      )}
-                      {/* Collapsed Preview Pills OR Expanded Subtitle */}
-                      {!isOpen && items.length > 0 ? (
-                        <div className="hidden lg:flex items-center gap-1 min-w-0 overflow-hidden ml-1">
-                          {items.slice(0, 3).map((d) => (
-                            <span
-                              key={d.id}
-                              className="text-[11px] px-1.5 py-0.5 rounded bg-muted/50 text-muted-foreground border border-border/70 truncate max-w-[160px]"
-                            >
-                              {d.name}
-                            </span>
-                          ))}
-                          {items.length > 3 && (
-                            <span className="text-[11px] text-muted-foreground tabular-nums shrink-0 pl-0.5">
-                              +{items.length - 3} more
-                            </span>
-                          )}
-                        </div>
-                      ) : cat.subtitle ? (
-                        <span className="text-[11px] text-muted-foreground hidden sm:inline truncate">
-                          {cat.subtitle}
-                        </span>
-                      ) : null}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenCreate(cat.id)}
-                        className="h-6 text-[11px] font-medium text-muted-foreground hover:text-foreground px-2 rounded-md hover:bg-muted cursor-pointer transition-colors"
-                        title={`Add recipe to ${cat.label}`}
-                      >
-                        + Add
-                      </button>
-                      <StatusDotBadge tone={getBehaviorTone(cat.behavior)} className="text-[11px] h-5 px-1.5 font-mono tabular-nums">
-                        {items.length}
-                      </StatusDotBadge>
-                    </div>
-                  </div>
-
-                  {/* Expanded Stage Body */}
-                  {isOpen && (
-                    <div className="border-t border-border bg-muted/15 p-2.5">
-                      {items.length === 0 ? (
-                        <div className="py-3 px-4 rounded-md border border-dashed border-border text-center text-xs text-muted-foreground bg-card">
-                          No outcomes in this stage. Click &quot;+ Add&quot; to create one.
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-                          {items.map((disp) => (
-                            <OutcomeCard
-                              key={disp.id}
-                              disposition={disp}
-                              behavior={cat.behavior}
-                              onEdit={() => handleOpenEdit(disp)}
-                              onDelete={() => handleDelete(disp.id, disp.name)}
-                              trayColor={cat.color}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
+          {/* RIGHT PANE: OUTCOME RECIPES (CAUSE -> EFFECT) */}
+          <section className="flex-1 min-w-0 w-full bg-card border border-border rounded-lg overflow-hidden">
+            {/* Right Pane Header */}
+            <div className="px-4 py-3 border-b border-border bg-muted/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm font-bold text-foreground truncate">
+                    {activeStage ? `Outcomes for: ${activeStage.label}` : "All Call Outcomes"}
+                  </h2>
+                  {activeStage && (
+                    <StatusDotBadge tone={getBehaviorTone(activeStage.behavior)} className="text-[11px]">
+                      {activeStage.behavior}
+                    </StatusDotBadge>
                   )}
                 </div>
-              );
-            })}
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  {activeStage?.subtitle
+                    ? activeStage.subtitle
+                    : "Each outcome defines sub-reasons, score impact, and automatic follow-up tasks."}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="relative w-full sm:w-52">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Input
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search outcomes or reasons..."
+                    className="h-8 pl-8 text-xs bg-background"
+                  />
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => handleOpenCreate(activeStage?.id)}
+                  className="h-8 px-2.5 text-xs font-semibold gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Outcome</span>
+                </Button>
+              </div>
+            </div>
+
+            {/* Outcomes List */}
+            <div className="p-3 space-y-2.5">
+              {visibleDispositions.length === 0 ? (
+                <div className="py-10 px-4 rounded-lg border border-dashed border-border text-center space-y-2 bg-muted/10">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {searchQuery
+                      ? `No outcomes matching "${searchQuery}".`
+                      : `No outcomes configured for ${activeStage ? `"${activeStage.label}"` : "this pipeline"} yet.`}
+                  </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => handleOpenCreate(activeStage?.id)}
+                    className="h-8 text-xs gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Add First Outcome
+                  </Button>
+                </div>
+              ) : (
+                visibleDispositions.map((disp) => {
+                  const stage = categoryMap[disp.category];
+                  const behavior = stage?.behavior || disp.category;
+                  const tone = getBehaviorTone(behavior);
+                  const score = disp.score ?? 50;
+                  const chips = disp.sub_dispositions || [];
+                  const sopCount = sopCountByDisposition[disp.id] || 0;
+
+                  return (
+                    <div
+                      key={disp.id}
+                      className="rounded-lg border border-border bg-card hover:border-foreground/25 transition-colors p-3 space-y-2"
+                    >
+                      {/* Row 1: Title + Code + Actions */}
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`h-2 w-2 rounded-full shrink-0 ${
+                              tone === "positive"
+                                ? "bg-emerald-500"
+                                : tone === "warning"
+                                ? "bg-amber-500"
+                                : tone === "info"
+                                ? "bg-blue-500"
+                                : tone === "danger"
+                                ? "bg-rose-500"
+                                : "bg-slate-400"
+                            }`}
+                          />
+                          <h3 className="text-[13px] font-semibold text-foreground truncate">
+                            {disp.name}
+                          </h3>
+                          <span className="text-[10px] font-mono text-muted-foreground px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 hidden sm:inline">
+                            {disp.code}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleOpenEdit(disp)}
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5 mr-1" />
+                            Edit
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => handleDelete(disp.id, disp.name)}
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                            aria-label={`Delete ${disp.name}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </div>
+                      </div>
+
+                      {/* Row 2: Reasons (Sub-dispositions) */}
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
+                          Reasons:
+                        </span>
+                        {chips.length > 0 ? (
+                          chips.map((chip) => (
+                            <span
+                              key={chip.id}
+                              className="text-[11px] px-2 py-0.5 rounded-md bg-muted/70 text-foreground border border-border/70"
+                            >
+                              {chip.name}
+                            </span>
+                          ))
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEdit(disp)}
+                            className="text-[11px] text-muted-foreground hover:text-primary underline decoration-dashed cursor-pointer"
+                          >
+                            + Add sub-reasons
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Row 3: Cause -> Effect Strip */}
+                      <div className="pt-2 border-t border-border/60 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        <span className="font-semibold text-foreground inline-flex items-center gap-1">
+                          <ArrowRight className="w-3 h-3 text-primary" />
+                          Effect:
+                        </span>
+
+                        <StatusDotBadge tone={tone} className="text-[11px]">
+                          Stage: {stage?.label || disp.category}
+                          {stage?.target_status ? ` (${stage.target_status})` : ""}
+                        </StatusDotBadge>
+
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border bg-muted/40 font-mono font-semibold text-foreground tabular-nums">
+                          <span>Score {score > 0 ? `+${score}` : score}</span>
+                          <InfoTip
+                            label="Outcome Score Impact"
+                            formula="Lead Priority = Profile Weight + Outcome Score − Attempt Penalty"
+                            description="Points added to or subtracted from the lead's priority score when this outcome is logged."
+                          />
+                        </span>
+
+                        {disp.requires_callback === 1 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-medium">
+                            <Clock className="w-3 h-3" />
+                            Schedules Callback
+                          </span>
+                        )}
+
+                        {behavior === "unreachable" && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-medium">
+                            <PhoneCall className="w-3 h-3" />
+                            1-Tap Retry
+                          </span>
+                        )}
+
+                        {behavior === "positive" && score >= 90 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium">
+                            <CheckCircle2 className="w-3 h-3" />
+                            Marks Converted
+                          </span>
+                        )}
+
+                        {sopCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("automations")}
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-primary/30 bg-primary/10 text-primary font-medium hover:bg-primary/15 cursor-pointer"
+                          >
+                            <Zap className="w-3 h-3" />
+                            Auto-creates {sopCount} {sopCount === 1 ? "Task" : "Tasks"}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("automations")}
+                            className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                          >
+                            + Link SOP Task
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
         </div>
       )}
 
-      {/* LEAD SCORING & RANKING ENGINE (POWER-USER DRAWER) */}
-      <div className="border border-border rounded-lg bg-card overflow-hidden shadow-none">
-        <div
-          role="button"
-          tabIndex={0}
-          onClick={() => setIsScoringExpanded((prev) => !prev)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              setIsScoringExpanded((prev) => !prev);
-            }
-          }}
-          aria-expanded={isScoringExpanded}
-          className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-md bg-muted text-muted-foreground border border-border flex items-center justify-center">
-              <Sliders className="w-3.5 h-3.5" />
-            </div>
-            <div>
-              <div className="text-xs font-bold text-foreground inline-flex items-center gap-1.5">
-                <span>Lead Priority & Scoring Engine (Under the Hood)</span>
-                <InfoTip
-                  label="Lead Priority Scoring Engine"
-                  formula="Score (0–100) = Primary/Academic Weight + Call Outcome Weight − Attempt Penalty"
-                  description="Combines profile baseline completeness (Primary/Academic Weight) with disposition outcome points (Call Outcome Weight), minus Attempt Penalty per unanswered dial. Leads at or above the High-Intent Threshold are flagged as high priority."
-                />
-              </div>
-              <p className="text-[11px] text-muted-foreground">
-                How contact intent temperatures and profile baseline weights automatically rank your leads (0 - 100 points).
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-            <span>{isScoringExpanded ? "Hide Engine Settings" : "Configure Engine"}</span>
-            {isScoringExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </div>
+      {/* TAB 2: LEAD SCORING */}
+      {activeTab === "scoring" && (
+        <div className="bg-card border border-border rounded-lg p-4">
+          <ScoringEnginePanel
+            campaigns={campaigns}
+            onToast={(msg, type) => {
+              if (type === "error") appToast.error(msg);
+              else showToast(msg);
+            }}
+          />
         </div>
+      )}
 
-        {isScoringExpanded && (
-          <div className="p-4 pt-3 border-t border-border/70 bg-muted/10">
-            <ScoringEnginePanel
-              campaigns={campaigns}
-              onToast={(msg, type) => {
-                if (type === "error") appToast.error(msg);
-                else showToast(msg);
-              }}
-            />
-          </div>
-        )}
-      </div>
+      {/* TAB 3: SOP AUTOMATIONS */}
+      {activeTab === "automations" && (
+        <DispositionSopRulesPanel dispositions={dispositions} />
+      )}
 
-      {/* DISPOSITION -> SOP AUTOMATION RULES */}
-      <DispositionSopRulesPanel dispositions={dispositions} />
-
-      {/* RECIPE BUILDER MODAL */}
+      {/* OUTCOME RECIPE MODAL */}
       <PlaybookOutcomeModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
@@ -789,140 +1044,150 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition }: PlaybookStudi
         categories={categories}
         defaultCategory={defaultModalCategory}
         onSaved={() => {
-          showToast(selectedDisposition ? "Outcome recipe updated!" : "New outcome recipe created!");
+          showToast(selectedDisposition ? "Outcome updated!" : "New outcome created!");
           loadData();
         }}
       />
-    </div>
-  );
-}
 
-// Visual Outcome Recipe Card Component
-interface OutcomeCardProps {
-  disposition: Disposition;
-  behavior?: string;
-  onEdit: () => void;
-  onDelete: () => void;
-  trayColor: string;
-}
+      {/* STAGE ADD / EDIT MODAL */}
+      <Dialog open={isStageModalOpen} onOpenChange={(open) => !open && setIsStageModalOpen(false)}>
+        <DialogContent className="max-w-lg p-0 overflow-hidden">
+          <DialogHeader className="px-5 py-4">
+            <DialogTitle className="text-sm font-semibold text-foreground">
+              {editingStage ? `Edit Stage: ${editingStage.label}` : "Add Pipeline Stage"}
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Stages organize your call outcomes and move leads through your funnel.
+            </DialogDescription>
+          </DialogHeader>
 
-function OutcomeCard({ disposition, behavior, onEdit, onDelete }: OutcomeCardProps) {
-  const chips = disposition.sub_dispositions || [];
-  const score = disposition.score ?? 50;
-  const resolvedBehavior = behavior || disposition.category;
-  const tone = getBehaviorTone(resolvedBehavior);
+          <form onSubmit={handleSaveStage} className="p-5 space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Stage Name *</label>
+              <Input
+                value={stageLabel}
+                onChange={(e) => setStageLabel(e.target.value)}
+                placeholder="e.g., Already Visited, Proposal Sent"
+                className="h-9 text-xs"
+                required
+              />
+            </div>
 
-  return (
-    <div
-      className="rounded-md bg-card border border-border hover:border-foreground/25 transition-colors px-2.5 py-2 flex flex-col justify-between gap-1.5 h-full group"
-    >
-      {/* Row 1: Dot + 1-line truncated Title + Score + Hover Actions */}
-      <div className="flex items-center justify-between gap-1.5 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          <span
-            className={`h-1.5 w-1.5 rounded-full shrink-0 ${
-              tone === "positive"
-                ? "bg-emerald-500"
-                : tone === "warning"
-                ? "bg-amber-500"
-                : tone === "info"
-                ? "bg-blue-500"
-                : tone === "danger"
-                ? "bg-rose-500"
-                : "bg-slate-400 dark:bg-slate-500"
-            }`}
-          />
-          <div className="text-[13px] font-medium text-foreground leading-tight truncate" title={disposition.name}>
-            {disposition.name}
-          </div>
-        </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Short Description</label>
+              <Input
+                value={stageSubtitle}
+                onChange={(e) => setStageSubtitle(e.target.value)}
+                placeholder="e.g., Contact has completed first demo or visit"
+                className="h-9 text-xs"
+              />
+            </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
-          <div className="hidden group-hover:flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={onEdit}
-              className="h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-              title="Edit outcome"
-              aria-label="Edit outcome"
-            >
-              <Edit2 className="w-3 h-3" />
-            </button>
-            <button
-              type="button"
-              onClick={onDelete}
-              className="h-5 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors cursor-pointer"
-              title="Delete outcome"
-              aria-label="Delete outcome"
-            >
-              <Trash2 className="w-3 h-3" />
-            </button>
-          </div>
-          <span className="text-[11px] font-mono font-semibold h-5 px-1.5 rounded border border-border bg-muted/40 text-foreground tabular-nums inline-flex items-center">
-            {score > 0 ? `+${score}` : score}
-          </span>
-        </div>
-      </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">CRM Behavior</label>
+                <select
+                  value={stageBehavior}
+                  onChange={(e) => setStageBehavior(e.target.value as DispositionCategoryBehavior)}
+                  className="w-full h-9 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                  {(Object.keys(BEHAVIOR_LABELS) as DispositionCategoryBehavior[]).map((b) => (
+                    <option key={b} value={b}>
+                      {BEHAVIOR_LABELS[b]}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-      {/* Row 2: Single-line Code + Compact Automation Hint */}
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <span className="text-[10px] font-mono text-muted-foreground truncate" title={disposition.code}>
-          {disposition.code}
-        </span>
-        <div className="flex items-center gap-1 shrink-0">
-          {disposition.requires_callback === 1 && (
-            <span className="text-[10px] px-1.5 py-0 rounded border border-border bg-muted/40 text-muted-foreground inline-flex items-center gap-0.5">
-              <Clock className="w-2.5 h-2.5" />
-              CB
-            </span>
-          )}
-          {resolvedBehavior === "unreachable" && (
-            <span className="text-[10px] px-1.5 py-0 rounded border border-border bg-muted/40 text-muted-foreground inline-flex items-center gap-0.5">
-              <PhoneCall className="w-2.5 h-2.5" />
-              Retry
-            </span>
-          )}
-          {resolvedBehavior === "positive" && score >= 90 && (
-            <span className="text-[10px] px-1.5 py-0 rounded border border-border bg-muted/40 text-muted-foreground inline-flex items-center gap-0.5">
-              <CheckCircle2 className="w-2.5 h-2.5" />
-              Won
-            </span>
-          )}
-        </div>
-      </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">Target Lead Status</label>
+                <Input
+                  value={stageTargetStatus}
+                  onChange={(e) => setStageTargetStatus(e.target.value)}
+                  placeholder="Optional (auto from behavior)"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
 
-      {/* Row 3: Compact Single-Line Reason Chips */}
-      <div className="flex items-center gap-1 pt-1 border-t border-border/60 min-h-[22px] overflow-hidden">
-        {chips.length > 0 ? (
-          <>
-            {chips.slice(0, 2).map((c) => (
-              <span
-                key={c.id}
-                className="text-[10px] px-1.5 py-0 rounded bg-muted/70 text-foreground border border-border/60 truncate max-w-[120px]"
-                title={c.name}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground">Color</label>
+                <div className="flex flex-wrap gap-2">
+                  {FUNNEL_COLOR_OPTIONS.map((c) => {
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setStageColor(c.id)}
+                        style={{ backgroundColor: c.hex }}
+                        className={`w-6 h-6 rounded-full border border-white/20 transition-transform cursor-pointer ${
+                          stageColor === c.id ? "ring-2 ring-offset-2 ring-foreground scale-110" : "opacity-75 hover:opacity-100"
+                        }`}
+                        title={c.label}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground">Icon</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {FUNNEL_ICON_OPTIONS.map((opt) => {
+                    const IconComp = getFunnelIcon(opt.id);
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setStageIcon(opt.id)}
+                        className={`w-7 h-7 rounded-md border flex items-center justify-center cursor-pointer transition-colors ${
+                          stageIcon === opt.id
+                            ? "border-foreground bg-muted text-foreground"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground"
+                        }`}
+                        title={opt.label}
+                      >
+                        <IconComp className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 p-3 rounded-lg border border-border/70 bg-muted/20 text-xs text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={stageIsFunnel}
+                onChange={(e) => setStageIsFunnel(e.target.checked)}
+                className="rounded border-border"
+              />
+              <span>Show as an active Funnel Stage (uncheck for Exit Bucket like Lost/Junk)</span>
+            </label>
+
+            <div className="flex items-center justify-end gap-2 -mx-5 -mb-5 px-5 py-3 border-t border-border/60 bg-muted/20">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setIsStageModalOpen(false)}
+                className="h-8 text-xs cursor-pointer"
               >
-                {c.name}
-              </span>
-            ))}
-            {chips.length > 2 && (
-              <span
-                className="text-[10px] font-medium text-muted-foreground tabular-nums shrink-0 pl-0.5"
-                title={chips.slice(2).map((c) => c.name).join(", ")}
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={savingStage || !stageLabel.trim()}
+                className="h-8 text-xs font-semibold cursor-pointer"
               >
-                +{chips.length - 2}
-              </span>
-            )}
-          </>
-        ) : (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="text-[10px] text-muted-foreground/70 hover:text-foreground cursor-pointer transition-colors"
-          >
-            + Add chips
-          </button>
-        )}
-      </div>
+                {savingStage ? "Saving..." : editingStage ? "Save Changes" : "Add Stage"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
