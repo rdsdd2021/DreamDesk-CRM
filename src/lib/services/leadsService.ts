@@ -2089,6 +2089,21 @@ export class LeadsService {
   }
 
   /**
+   * Reorders schema metadata fields by updating display_order sequentially.
+   */
+  static reorderSchemaMeta(order: string[]): void {
+    if (!Array.isArray(order) || order.length === 0) return;
+    const db = getDatabase();
+    const stmt = db.prepare(`UPDATE lead_schema_meta SET display_order = @order WHERE key_name = @keyName`);
+    const tx = db.transaction((keys: string[]) => {
+      keys.forEach((keyName, idx) => {
+        stmt.run({ order: idx + 1, keyName });
+      });
+    });
+    tx(order);
+  }
+
+  /**
    * Retrieves active users/counselors with their current assigned lead counts.
    */
   static getUsers(): User[] {

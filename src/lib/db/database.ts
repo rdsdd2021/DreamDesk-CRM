@@ -641,6 +641,7 @@ function initializeSchema(db: Database.Database) {
       default_country_code TEXT NOT NULL DEFAULT '+91',
       timezone TEXT NOT NULL DEFAULT 'Asia/Kolkata',
       guide_dismissed INTEGER NOT NULL DEFAULT 0,
+      seed_completed INTEGER NOT NULL DEFAULT 0,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -1257,6 +1258,27 @@ function seedInitialData(db: Database.Database) {
     }
   }
 
+  // Ensure crm_settings has seed_completed column (safe idempotent migration)
+  try {
+    const crmCols = db.prepare("PRAGMA table_info(crm_settings)").all() as { name: string }[];
+    if (!crmCols.some((c) => c.name === "seed_completed")) {
+      db.exec("ALTER TABLE crm_settings ADD COLUMN seed_completed INTEGER NOT NULL DEFAULT 0;");
+    }
+  } catch {}
+  db.prepare("INSERT OR IGNORE INTO crm_settings (id) VALUES (1)").run();
+
+  const existingLeadCount = (db.prepare("SELECT COUNT(*) as count FROM leads").get() as { count: number }).count;
+  const seedFlagRow = db.prepare("SELECT seed_completed FROM crm_settings WHERE id = 1").get() as
+    | { seed_completed?: number }
+    | undefined;
+  const alreadyInitialized = seedFlagRow?.seed_completed === 1 || userCount.count > 0 || existingLeadCount > 0;
+  if (alreadyInitialized) {
+    if (seedFlagRow?.seed_completed !== 1) {
+      db.prepare("UPDATE crm_settings SET seed_completed = 1 WHERE id = 1").run();
+    }
+    return;
+  }
+
   // Seed default metadata headers if empty
   const metaCount = db.prepare("SELECT COUNT(*) as count FROM lead_schema_meta").get() as { count: number };
   if (metaCount.count === 0) {
@@ -1593,7 +1615,7 @@ function seedInitialData(db: Database.Database) {
     for (const r of defaultRules) insertRule.run(r);
   }
 
-
+  db.prepare("UPDATE crm_settings SET seed_completed = 1 WHERE id = 1").run();
 }
 
 function initPolicies(db: Database.Database) {

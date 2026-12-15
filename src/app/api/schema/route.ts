@@ -57,7 +57,12 @@ export async function PATCH(request: NextRequest) {
   }
   try {
     const body = await request.json();
-    const { key_name, updates } = body;
+    const { key_name, updates, order } = body;
+
+    if (Array.isArray(order)) {
+      LeadsService.reorderSchemaMeta(order);
+      return NextResponse.json({ success: true, message: "Reordered schema fields" });
+    }
 
     if (!key_name || !updates) {
       return NextResponse.json({ error: "key_name and updates are required" }, { status: 400 });

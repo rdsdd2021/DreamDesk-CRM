@@ -39,51 +39,25 @@ interface ImportWorkspaceProps {
 
 const STANDARD_FIELD_OPTIONS = [
   { group: "Core Lead Fields", options: [
-    { value: "name", label: "Student Full Name (Core)" },
-    { value: "phone", label: "Primary Phone Number (Core)" },
-    { value: "email", label: "Email Address (Core)" },
-    { value: "status", label: "Lead Status (Core)" },
-    { value: "campaign_id", label: "Campaign ID (Core)" },
-  ]},
-  { group: "Academic & Profile Attributes", options: [
-    { value: "score", label: "Marks / 12th Percentage / CGPA" },
-    { value: "stream", label: "Academic Stream (Science, Commerce, Arts)" },
-    { value: "school", label: "School / Institution Name" },
-    { value: "board", label: "Education Board (CBSE, ICSE, State)" },
-    { value: "city", label: "Student City / Town" },
-    { value: "parent_phone", label: "Parent / Guardian Contact" },
-    { value: "preferred_branch", label: "Preferred Course / Branch" },
-    { value: "jee_percentile", label: "Entrance Exam Score / JEE" },
-    { value: "hostel_required", label: "Hostel Requirement (Yes/No)" },
-    { value: "scholarship_eligible", label: "Scholarship Tier" },
+    { value: "name", label: "Name (Core)" },
+    { value: "phone", label: "Phone Number (Core)" },
   ]},
 ];
 
-// Helper to auto-match CSV headers to target fields
-function autoDetectFieldMapping(csvHeaders: string[]): Record<string, string> {
+// Helper to auto-match CSV headers to core or dynamic schema fields
+function autoDetectFieldMapping(csvHeaders: string[], schemaMeta: SchemaMeta[] = []): Record<string, string> {
   const mapping: Record<string, string> = {};
 
-  const rules: { target: string; patterns: RegExp[] }[] = [
-    { target: "name", patterns: [/^(student|candidate|applicant)?_?name$/i, /^full_?name$/i, /^name$/i] },
+  const coreRules: { target: string; patterns: RegExp[] }[] = [
+    { target: "name", patterns: [/^(lead|student|candidate|applicant|contact|full)?_?name$/i, /^name$/i] },
     { target: "phone", patterns: [/^(mobile|phone|contact|whatsapp|cell|tel)(_?no|_?number)?$/i, /^phone_?number$/i] },
-    { target: "email", patterns: [/^(email|e_mail|student_email|mail)(_?id|_?address)?$/i] },
-    { target: "status", patterns: [/^(status|stage|lead_status)$/i] },
-    { target: "score", patterns: [/^(score|percentage|percent|marks|12th_percent|cgpa)$/i, /marks/i, /percent/i] },
-    { target: "stream", patterns: [/^(stream|branch|course|discipline)$/i] },
-    { target: "school", patterns: [/^(school|college|institute|institution)(_?name)?$/i] },
-    { target: "board", patterns: [/^(board|education_board)$/i] },
-    { target: "city", patterns: [/^(city|town|district|location|state|region)$/i] },
-    { target: "parent_phone", patterns: [/^(parent|guardian|father|mother)(_?phone|_?mobile|_?contact)?$/i] },
-    { target: "preferred_branch", patterns: [/^(preferred_branch|desired_branch|target_course)$/i] },
-    { target: "jee_percentile", patterns: [/^(jee|percentile|rank|entrance)$/i] },
-    { target: "hostel_required", patterns: [/^(hostel|accommodation)$/i] },
   ];
 
   csvHeaders.forEach((header) => {
     const clean = header.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
     let matched = false;
 
-    for (const rule of rules) {
+    for (const rule of coreRules) {
       if (rule.patterns.some((p) => p.test(clean) || p.test(header.trim()))) {
         mapping[header] = rule.target;
         matched = true;
@@ -91,8 +65,18 @@ function autoDetectFieldMapping(csvHeaders: string[]): Record<string, string> {
       }
     }
 
+    if (!matched && schemaMeta.length > 0) {
+      const schemaMatch = schemaMeta.find((m) => {
+        const cleanLabel = m.display_label.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+        return m.key_name.toLowerCase() === clean || cleanLabel === clean;
+      });
+      if (schemaMatch) {
+        mapping[header] = schemaMatch.key_name;
+        matched = true;
+      }
+    }
+
     if (!matched) {
-      // Default to keeping column name as dynamic attribute
       mapping[header] = clean;
     }
   });
@@ -162,7 +146,7 @@ export function ImportWorkspace({
         if (data.length > 0) {
           const headers = Object.keys(data[0]);
           setCsvHeaders(headers);
-          const autoMap = autoDetectFieldMapping(headers);
+          const autoMap = autoDetectFieldMapping(headers, schemaMeta);
           setFieldMapping(autoMap);
           setImportResult(null);
         } else {
@@ -304,11 +288,30 @@ export function ImportWorkspace({
   };
 
   const downloadSampleTemplate = () => {
+    const escapeCsv = (val: string) =>
+      /[",\n]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
+
+    const sampleValueForField = (field: SchemaMeta, rowIdx: number): string => {
+      switch (field.data_type) {
+        case "number":
+          return rowIdx === 0 ? "85" : "92";
+        case "date":
+          return rowIdx === 0 ? "2026-12-15" : "2026-12-20";
+        case "boolean":
+          return rowIdx === 0 ? "Yes" : "No";
+        default:
+          return `Sample ${field.display_label} ${rowIdx + 1}`;
+      }
+    };
+
+    const headers = ["Name", "Phone", ...schemaMeta.map((f) => f.display_label)];
+    const row1 = ["Aarav Sharma", "+91 9820112345", ...schemaMeta.map((f) => sampleValueForField(f, 0))];
+    const row2 = ["Priya Nair", "+91 9433012345", ...schemaMeta.map((f) => sampleValueForField(f, 1))];
+
     const csvContent =
-      "Candidate Name,Mobile Number,Email Address,12th Score,Stream,School Name,City,Parent Contact\n" +
-      "Rohan Deshmukh,+91 9820112345,rohan.deshmukh@gmail.com,88.5%,Science (PCM),Delhi Public School,Mumbai,+91 9820199999\n" +
-      "Priya Sen,+91 9433012345,priya.sen@gmail.com,92.0%,Commerce with Maths,La Martiniere,Kolkata,+91 9433099999\n" +
-      "Kavita Reddy,+91 9848012345,kavita.reddy@gmail.com,84.0%,Humanities / Arts,Hyderabad Public School,Hyderabad,+91 9848099999\n";
+      [headers, row1, row2]
+        .map((row) => row.map((cell) => escapeCsv(cell)).join(","))
+        .join("\n") + "\n";
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -649,7 +652,7 @@ export function ImportWorkspace({
 
                         {/* Existing Dynamic Schema Fields */}
                         {schemaMeta.length > 0 && (
-                          <optgroup label="Custom Dynamic Attributes">
+                          <optgroup label="Workspace Schema Fields">
                             {schemaMeta
                               .filter(
                                 (m) =>

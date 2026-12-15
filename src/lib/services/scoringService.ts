@@ -7,12 +7,7 @@ import {
   ScoreBreakdown,
 } from "@/types/crm";
 
-export const DEFAULT_BASELINE_FIELDS = [
-  "academic_score",
-  "percentage",
-  "jee_percentile",
-  "marks",
-];
+export const DEFAULT_BASELINE_FIELDS: string[] = [];
 
 export const DEFAULT_SCORING_CONFIG: LeadScoringPolicyConfig = {
   academic_weight: 40,

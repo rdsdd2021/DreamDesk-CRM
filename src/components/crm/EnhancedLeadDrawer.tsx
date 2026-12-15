@@ -129,15 +129,13 @@ interface EnhancedLeadDrawerProps {
 
 const PRESET_TAGS = [
   "High Priority",
-  "Hostel Required",
-  "Fee Sensitive",
-  "Scholarship",
-  "VIP Referral",
-  "Outstation",
-  "Parent Follow-up",
+  "VIP",
+  "Callback Requested",
+  "Follow-up Needed",
+  "Price Sensitive",
+  "Decision Maker",
   "Document Pending",
-  "Exam Cleared",
-  "Merit Candidate",
+  "Hot Lead",
 ];
 
 export function EnhancedLeadDrawer({
@@ -1987,45 +1985,33 @@ export function EnhancedLeadDrawer({
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Highlights</div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">School / College</span>
-                      <School className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                    </div>
-                    <div className="text-[13px] font-medium text-foreground truncate" title={lead.raw_attributes?.school ? String(lead.raw_attributes.school) : undefined}>
-                      {lead.raw_attributes?.school ? String(lead.raw_attributes.school) : "—"}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">Stream</span>
-                      <BookOpen className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                    </div>
-                    <div className="text-[13px] font-medium text-foreground truncate">
-                      {lead.raw_attributes?.stream ? String(lead.raw_attributes.stream) : "—"}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">Preferred Course</span>
-                      <GraduationCap className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                    </div>
-                    <div className="text-[13px] font-medium text-foreground truncate">
-                      {lead.raw_attributes?.course ? String(lead.raw_attributes.course) : "—"}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">City / Location</span>
-                      <MapPin className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                    </div>
-                    <div className="text-[13px] font-medium text-foreground truncate">
-                      {lead.raw_attributes?.city ? String(lead.raw_attributes.city) : "—"}
-                    </div>
-                  </div>
+                  {schemaMeta
+                    .filter((m) => m.is_visible !== 0)
+                    .slice(0, 4)
+                    .map((field) => {
+                      const rawVal = lead.raw_attributes?.[field.key_name];
+                      const displayVal =
+                        rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== ""
+                          ? String(rawVal)
+                          : "—";
+                      return (
+                        <div
+                          key={field.key_name}
+                          className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0"
+                        >
+                          <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
+                            <span className="truncate">{field.display_label}</span>
+                            <SlidersHorizontal className="w-3 h-3 text-muted-foreground/70 shrink-0" />
+                          </div>
+                          <div
+                            className="text-[13px] font-medium text-foreground truncate"
+                            title={displayVal !== "—" ? displayVal : undefined}
+                          >
+                            {displayVal}
+                          </div>
+                        </div>
+                      );
+                    })}
 
                   <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
                     <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">

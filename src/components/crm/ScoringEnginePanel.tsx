@@ -53,7 +53,7 @@ const DEFAULT_CONFIG: LeadScoringPolicyConfig = {
   attempt_penalty: 5,
   high_intent_threshold: 70,
   auto_recalculate_on_call: true,
-  baseline_fields: ["academic_score", "percentage", "jee_percentile", "marks"],
+  baseline_fields: [],
   default_baseline: 50,
   points_per_connected_call: 4,
   max_connected_call_points: 16,

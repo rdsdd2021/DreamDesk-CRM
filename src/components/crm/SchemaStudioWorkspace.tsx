@@ -42,6 +42,9 @@ import {
   X,
   Loader2,
   ShieldAlert,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
 } from "lucide-react";
 
 interface SchemaStudioWorkspaceProps {
@@ -98,6 +101,8 @@ export function SchemaStudioWorkspace({
 
   // Field Deletion state
   const [fieldToDelete, setFieldToDelete] = useState<SchemaMeta | null>(null);
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [reordering, setReordering] = useState(false);
   const [purgeDataFromLeads, setPurgeDataFromLeads] = useState(true);
   const [deletingField, setDeletingField] = useState(false);
 
@@ -266,6 +271,48 @@ export function SchemaStudioWorkspace({
     }
   };
 
+  const persistOrder = async (orderedKeys: string[]) => {
+    setReordering(true);
+    try {
+      const res = await fetch("/api/schema", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ order: orderedKeys }),
+      });
+      if (!res.ok) throw new Error("Failed to reorder fields");
+      onSchemaChange();
+    } catch (err: any) {
+      appToast.error(err?.message || "Failed to reorder fields");
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const handleMoveField = async (keyName: string, direction: -1 | 1) => {
+    const idx = schemaMeta.findIndex((f) => f.key_name === keyName);
+    const targetIdx = idx + direction;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= schemaMeta.length) return;
+    const next = [...schemaMeta];
+    const [moved] = next.splice(idx, 1);
+    next.splice(targetIdx, 0, moved);
+    await persistOrder(next.map((f) => f.key_name));
+  };
+
+  const handleDropField = async (targetKey: string) => {
+    if (!draggedKey || draggedKey === targetKey) {
+      setDraggedKey(null);
+      return;
+    }
+    const fromIdx = schemaMeta.findIndex((f) => f.key_name === draggedKey);
+    const toIdx = schemaMeta.findIndex((f) => f.key_name === targetKey);
+    setDraggedKey(null);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const next = [...schemaMeta];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    await persistOrder(next.map((f) => f.key_name));
+  };
+
   const handleToggleFieldFilterable = async (field: SchemaMeta) => {
     const nextVal = field.is_filterable ? 0 : 1;
     try {
@@ -398,6 +445,7 @@ export function SchemaStudioWorkspace({
           <table className="w-full text-[13px] border-collapse">
             <thead className="bg-muted/40 border-b border-border text-xs font-medium text-muted-foreground">
               <tr>
+                <th className="py-1.5 px-2.5 border-r border-border text-center w-24">Order</th>
                 <th className="py-1.5 px-3 border-r border-border text-left">Display Label &amp; System Key</th>
                 <th className="py-1.5 px-3 border-r border-border text-left">Data Type</th>
                 <th className="py-1.5 px-3 border-r border-border text-left">Filter Widget</th>
@@ -408,14 +456,62 @@ export function SchemaStudioWorkspace({
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredFields.map((field) => {
+              {filteredFields.map((field, visibleIdx) => {
                 const count = liveCounts[field.key_name] ?? field.lead_count ?? 0;
                 const usagePercent =
                   totalLeadsCount > 0 ? ((count / totalLeadsCount) * 100).toFixed(0) : "0";
                 const isEditingRow = inlineEditKey === field.key_name;
+                const globalIdx = schemaMeta.findIndex((f) => f.key_name === field.key_name);
+                const canReorder = !searchQuery.trim() && typeFilter === "all" && !reordering;
 
                 return (
-                  <tr key={field.id} className="hover:bg-muted/30 transition-colors">
+                  <tr
+                    key={field.id}
+                    draggable={canReorder}
+                    onDragStart={() => setDraggedKey(field.key_name)}
+                    onDragOver={(e) => {
+                      if (canReorder) e.preventDefault();
+                    }}
+                    onDrop={() => {
+                      if (canReorder) handleDropField(field.key_name);
+                    }}
+                    onDragEnd={() => setDraggedKey(null)}
+                    className={`hover:bg-muted/30 transition-colors ${
+                      draggedKey === field.key_name ? "opacity-50 bg-muted/40" : ""
+                    }`}
+                  >
+                    <td className="py-1.5 px-2 border-r border-border text-center">
+                      <div className="inline-flex items-center justify-center gap-0.5">
+                        <GripVertical
+                          className={`w-3.5 h-3.5 text-muted-foreground/60 ${
+                            canReorder ? "cursor-grab" : "opacity-30"
+                          }`}
+                        />
+                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground w-5">
+                          #{globalIdx >= 0 ? globalIdx + 1 : visibleIdx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={!canReorder || globalIdx <= 0}
+                          onClick={() => handleMoveField(field.key_name, -1)}
+                          className="h-6 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-25 cursor-pointer"
+                          title="Move up (earlier in table)"
+                          aria-label={`Move ${field.display_label} up`}
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canReorder || globalIdx >= schemaMeta.length - 1}
+                          onClick={() => handleMoveField(field.key_name, 1)}
+                          className="h-6 w-5 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-25 cursor-pointer"
+                          title="Move down (later in table)"
+                          aria-label={`Move ${field.display_label} down`}
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </td>
                     <td className="py-1.5 px-3 border-r border-border">
                       <div className="flex items-center gap-2">
                         <span className="p-1 rounded-md bg-muted/60 border border-border shrink-0">
