@@ -1,7 +1,7 @@
 "use client";
 
 import { appToast } from "@/components/ui/FeedbackProvider";
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { SchemaMeta } from "@/types/crm";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
@@ -57,6 +57,25 @@ export function SchemaStudioWorkspace({
 }: SchemaStudioWorkspaceProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [liveCounts, setLiveCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/schema?include_counts=1")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((rows: SchemaMeta[]) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        const map: Record<string, number> = {};
+        for (const row of rows) {
+          map[row.key_name] = row.lead_count || 0;
+        }
+        setLiveCounts(map);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [schemaMeta]);
 
   // Add / Edit Modal State
   const [isAddFieldOpen, setIsAddFieldOpen] = useState(false);
@@ -390,7 +409,7 @@ export function SchemaStudioWorkspace({
             </thead>
             <tbody className="divide-y divide-border">
               {filteredFields.map((field) => {
-                const count = field.lead_count || 0;
+                const count = liveCounts[field.key_name] ?? field.lead_count ?? 0;
                 const usagePercent =
                   totalLeadsCount > 0 ? ((count / totalLeadsCount) * 100).toFixed(0) : "0";
                 const isEditingRow = inlineEditKey === field.key_name;
@@ -735,7 +754,7 @@ export function SchemaStudioWorkspace({
                 <span>Impact on Existing Leads</span>
               </div>
               <p className="text-muted-foreground">
-                {fieldToDelete?.lead_count || 0} leads currently have data saved under this attribute key.
+                {fieldToDelete ? (liveCounts[fieldToDelete.key_name] ?? fieldToDelete.lead_count ?? 0) : 0} leads currently have data saved under this attribute key.
               </p>
             </div>
 
