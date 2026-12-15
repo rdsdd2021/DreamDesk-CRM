@@ -129,32 +129,31 @@ export function BulkCampaignModal({
 
         {/* Campaign Selection */}
         <div className="space-y-2">
-          <label className="text-xs font-semibold text-foreground block">
+          <label htmlFor="bulk-destination-campaign" className="text-xs font-semibold text-foreground block">
             Select Destination Campaign
           </label>
-          <Select
+          <select
+            id="bulk-destination-campaign"
             value={selectedCampaignId}
-            onValueChange={(val) => {
-              const safeVal = val || "none";
+            onChange={(e) => {
+              const safeVal = e.target.value || "none";
               setSelectedCampaignId(safeVal);
               const camp = campaigns.find((c) => c.id === safeVal);
               if (camp) {
                 setTaskTitle(`Campaign Outreach: ${camp.name}`);
+              } else if (safeVal === "none") {
+                setTaskTitle("");
               }
             }}
+            className="w-full h-9 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
           >
-            <SelectTrigger className="w-full text-xs h-9 bg-background">
-              <SelectValue placeholder="Select Campaign" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">None (Clear Campaign Attribution)</SelectItem>
-              {campaigns.map((camp) => (
-                <SelectItem key={camp.id} value={camp.id}>
-                  {camp.name} ({camp.id})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+            <option value="none">None (Clear Campaign Attribution)</option>
+            {campaigns.map((camp) => (
+              <option key={camp.id} value={camp.id}>
+                {camp.name} ({camp.id})
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Task Scheduling & Priority for Callers */}
