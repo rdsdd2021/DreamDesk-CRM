@@ -436,7 +436,12 @@ export function FilterSidebar({
                           />
                         )}
 
-                        <span className="truncate group-hover:text-foreground">
+                        <span
+                          className={cn(
+                            "truncate group-hover:text-foreground",
+                            optValStr === "__empty__" && "italic text-muted-foreground"
+                          )}
+                        >
                           {displayLabel}
                         </span>
                       </div>
@@ -781,7 +786,18 @@ export function FilterSidebar({
 
                   return vals.map((val) => {
                     const counselor = key === "assigned_to" ? userMap.get(val) : null;
-                    const dispVal = counselor ? counselor.name : val === "unassigned" ? "Unassigned" : val;
+                    const facet = facets.find((f) => f.key_name === key);
+                    const opt = facet?.options.find((o) => o.value === val);
+                    const dispVal = counselor
+                      ? counselor.name
+                      : opt?.label ||
+                        (val === "unassigned"
+                          ? "Unassigned"
+                          : val === "none"
+                          ? "None"
+                          : val === "__empty__"
+                          ? "Empty / No Value"
+                          : val);
 
                     return (
                       <span
@@ -1049,7 +1065,13 @@ export function FilterSidebar({
 
                   const displayVal =
                     opt?.label ||
-                    (val === "unassigned" ? "Unassigned" : val === "none" ? "None" : val);
+                    (val === "unassigned"
+                      ? "Unassigned"
+                      : val === "none"
+                      ? "None"
+                      : val === "__empty__"
+                      ? "Empty / No Value"
+                      : val);
 
                   return (
                     <Badge

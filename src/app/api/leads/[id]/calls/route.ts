@@ -24,10 +24,7 @@ export async function GET(
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
 
-    if (!session.permissions.canViewAllLeads && lead.assigned_to !== session.user.id) {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
-    }
-
+    // Read-only synced call history is visible to any authenticated user for global phone lookup.
     const calls = CallSyncService.getRecentCallsForLead(leadId, 10);
     return NextResponse.json({ calls });
   } catch (err) {

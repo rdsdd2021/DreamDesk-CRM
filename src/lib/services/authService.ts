@@ -87,7 +87,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canViewAuditLogs: false,
     canAssignLeads: false,
     canManagePolicies: false,
-    allowedViews: ["leads", "tasks", "pipeline", "whatsapp"],
+    allowedViews: ["leads", "tasks", "pipeline", "whatsapp", "dashboard"],
   },
   counselor: {
     canViewAllLeads: false,
@@ -101,7 +101,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canViewAuditLogs: false,
     canAssignLeads: false,
     canManagePolicies: false,
-    allowedViews: ["leads", "tasks", "pipeline", "whatsapp"],
+    allowedViews: ["leads", "tasks", "pipeline", "whatsapp", "dashboard"],
   },
   telecaller: {
     canViewAllLeads: false,
@@ -115,7 +115,7 @@ export const ROLE_PERMISSIONS: Record<UserRole, RolePermissions> = {
     canViewAuditLogs: false,
     canAssignLeads: false,
     canManagePolicies: false,
-    allowedViews: ["leads", "tasks"],
+    allowedViews: ["leads", "tasks", "dashboard"],
   },
 };
 

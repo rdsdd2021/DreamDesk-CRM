@@ -577,6 +577,7 @@ export type BackgroundJobType =
   | 'bulk_status'
   | 'bulk_campaign'
   | 'bulk_tags'
+  | 'bulk_field'
   | 'bulk_delete'
   | 'auto_distribute';
 
@@ -750,6 +751,7 @@ export interface CallSyncSummaryMetrics {
   totalUniqueCalls: number;
   totalUniqueDialled: number;
   totalUniqueConnected: number;
+  leadsDialled: number;
   totalDurationSec: number;
   connectedDurationSec: number;
   outboundDurationSec: number;
@@ -894,6 +896,7 @@ export interface AnalyticsReportParams {
   stream?: string;
   disposition_id?: string;
   min_score?: number;
+  facets?: Record<string, string[]>;
   numbers_search?: string;
   numbers_page?: number;
   numbers_page_size?: number;

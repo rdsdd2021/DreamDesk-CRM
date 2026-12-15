@@ -40,6 +40,7 @@ import { BulkActionBar } from "@/components/crm/BulkActionBar";
 import { BulkAssignModal } from "@/components/crm/BulkAssignModal";
 import { BulkTagsModal } from "@/components/crm/BulkTagsModal";
 import { BulkCampaignModal } from "@/components/crm/BulkCampaignModal";
+import { BulkFieldModal } from "@/components/crm/BulkFieldModal";
 import { NotificationBell } from "@/components/crm/NotificationBell";
 import { DailyPresencePill } from "@/components/crm/DailyCheckinBanner";
 import { MorningCheckinGate } from "@/components/crm/MorningCheckinGate";
@@ -183,6 +184,7 @@ export default function CRMPage() {
   useEffect(() => {
     if (!currentUser) return;
     const interval = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       try {
         const res = await fetch("/api/auth/me");
         if (res.status === 401) {
@@ -387,8 +389,8 @@ export default function CRMPage() {
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [loading, setLoading] = useState(true);
 
-  // Column Visibility
-  const [visibleColumns, setVisibleColumns] = useState<string[]>([
+  // Column Visibility (persisted in localStorage)
+  const DEFAULT_VISIBLE_COLUMNS = [
     "lead_code",
     "name",
     "phone",
@@ -401,7 +403,34 @@ export default function CRMPage() {
     "board",
     "city",
     "score",
-  ]);
+  ];
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(DEFAULT_VISIBLE_COLUMNS);
+  const [columnsHydrated, setColumnsHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("dreamdesk_visible_columns");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setVisibleColumns(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    } finally {
+      setColumnsHydrated(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!columnsHydrated) return;
+    try {
+      localStorage.setItem("dreamdesk_visible_columns", JSON.stringify(visibleColumns));
+    } catch {
+      // ignore
+    }
+  }, [visibleColumns, columnsHydrated]);
 
   // Selection State
   const [selectedLeadIds, setSelectedLeadIds] = useState<number[]>([]);
@@ -416,6 +445,7 @@ export default function CRMPage() {
   const [isTasksModalOpen, setIsTasksModalOpen] = useState(false);
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState(false);
   const [isBulkTagsModalOpen, setIsBulkTagsModalOpen] = useState(false);
+  const [isBulkFieldModalOpen, setIsBulkFieldModalOpen] = useState(false);
   const [isBulkCampaignModalOpen, setIsBulkCampaignModalOpen] = useState(false);
   const [isAutoDistributing, setIsAutoDistributing] = useState(false);
   const [selectedLeadForDetail, setSelectedLeadForDetail] = useState<Lead | null>(null);
@@ -426,6 +456,7 @@ export default function CRMPage() {
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
   const [activeQueue, setActiveQueue] = useState<WorkQueueId>("all");
   const [dispositions, setDispositions] = useState<Disposition[]>([]);
+  const [dispositionCategories, setDispositionCategories] = useState<DispositionCategory[]>([]);
   const [stageOptions, setStageOptions] = useState<string[]>(["New"]);
   const [highIntentThreshold, setHighIntentThreshold] = useState<number>(70);
   const [density, setDensity] = useState<"compact" | "comfortable">("comfortable");
@@ -545,45 +576,71 @@ export default function CRMPage() {
   // 3. Closes open Student Lead Drawer
   // 4. Returns from secondary workspaces (Tasks, Analytics, Studio) back to Leads view
   // 5. Signals ROOT state so native shell prompts "Press back again to exit"
+  const backStateRef = useRef({
+    whatsAppTargetLead,
+    isBulkTagsModalOpen,
+    isBulkCampaignModalOpen,
+    isCommandCenterOpen,
+    isDiagnosticsOpen,
+    isMobileFilterOpen,
+    isMobileNavOpen,
+    filterDrawerOpen,
+    selectedLeadForDetail,
+    currentView,
+  });
+  backStateRef.current = {
+    whatsAppTargetLead,
+    isBulkTagsModalOpen,
+    isBulkCampaignModalOpen,
+    isCommandCenterOpen,
+    isDiagnosticsOpen,
+    isMobileFilterOpen,
+    isMobileNavOpen,
+    filterDrawerOpen,
+    selectedLeadForDetail,
+    currentView,
+  };
+
   useEffect(() => {
     const handleBackAction = (): "HANDLED" | "ROOT" => {
-      if (whatsAppTargetLead) {
+      const s = backStateRef.current;
+      if (s.whatsAppTargetLead) {
         setWhatsAppTargetLead(null);
         return "HANDLED";
       }
-      if (isBulkTagsModalOpen) {
+      if (s.isBulkTagsModalOpen) {
         setIsBulkTagsModalOpen(false);
         return "HANDLED";
       }
-      if (isBulkCampaignModalOpen) {
+      if (s.isBulkCampaignModalOpen) {
         setIsBulkCampaignModalOpen(false);
         return "HANDLED";
       }
-      if (isCommandCenterOpen) {
+      if (s.isCommandCenterOpen) {
         setIsCommandCenterOpen(false);
         return "HANDLED";
       }
-      if (isDiagnosticsOpen) {
+      if (s.isDiagnosticsOpen) {
         setIsDiagnosticsOpen(false);
         return "HANDLED";
       }
-      if (isMobileFilterOpen) {
+      if (s.isMobileFilterOpen) {
         setIsMobileFilterOpen(false);
         return "HANDLED";
       }
-      if (isMobileNavOpen) {
+      if (s.isMobileNavOpen) {
         setIsMobileNavOpen(false);
         return "HANDLED";
       }
-      if (filterDrawerOpen) {
+      if (s.filterDrawerOpen) {
         setFilterDrawerOpen(false);
         return "HANDLED";
       }
-      if (selectedLeadForDetail) {
+      if (s.selectedLeadForDetail) {
         setSelectedLeadForDetail(null);
         return "HANDLED";
       }
-      if (currentView !== "leads") {
+      if (s.currentView !== "leads") {
         setCurrentView("leads");
         return "HANDLED";
       }
@@ -606,18 +663,7 @@ export default function CRMPage() {
       delete (window as any).handleAndroidHardwareBack;
       window.removeEventListener("popstate", onPopState);
     };
-  }, [
-    whatsAppTargetLead,
-    isBulkTagsModalOpen,
-    isBulkCampaignModalOpen,
-    isCommandCenterOpen,
-    isDiagnosticsOpen,
-    isMobileFilterOpen,
-    isMobileNavOpen,
-    filterDrawerOpen,
-    selectedLeadForDetail,
-    currentView,
-  ]);
+  }, []);
 
   // Push history state whenever a drawer or modal opens to capture browser edge-swipe back
   useEffect(() => {
@@ -647,6 +693,37 @@ export default function CRMPage() {
     return () => clearTimeout(handler);
   }, [search]);
 
+  // Targeted metadata refresh helpers
+  const refreshUsers = useCallback(async () => {
+    try {
+      const res = await fetch("/api/users");
+      const data = await res.json();
+      if (Array.isArray(data)) setUsers(data);
+    } catch (err) {
+      console.error("Failed to refresh users:", err);
+    }
+  }, []);
+
+  const refreshCampaigns = useCallback(async () => {
+    try {
+      const res = await fetch("/api/campaigns");
+      const data = await res.json();
+      if (Array.isArray(data)) setCampaigns(data);
+    } catch (err) {
+      console.error("Failed to refresh campaigns:", err);
+    }
+  }, []);
+
+  const refreshSchema = useCallback(async () => {
+    try {
+      const res = await fetch("/api/schema");
+      const data = await res.json();
+      if (Array.isArray(data)) setSchemaMeta(data);
+    } catch (err) {
+      console.error("Failed to refresh schema:", err);
+    }
+  }, []);
+
   // Load initial Schema, Users, Dispositions & Saved Views
   const loadMetaAndUsers = useCallback(async () => {
     try {
@@ -672,6 +749,7 @@ export default function CRMPage() {
         : Array.isArray(catsRes?.categories)
           ? catsRes.categories
           : [];
+      setDispositionCategories(cats);
       setStageOptions(
         Array.from(
           new Set(["New", ...cats.map((c) => (c.target_status || c.label || "").trim()).filter(Boolean)])
@@ -683,8 +761,9 @@ export default function CRMPage() {
   }, []);
 
   useEffect(() => {
+    if (!currentUser) return;
     loadMetaAndUsers();
-  }, [loadMetaAndUsers]);
+  }, [currentUser, loadMetaAndUsers]);
 
   // Helper to construct lead filter & search query parameters
   const getFilterQueryParams = useCallback(
@@ -787,11 +866,13 @@ export default function CRMPage() {
   }, [currentUser, page, getFilterQueryParams, router]);
 
   useEffect(() => {
+    if (!currentUser || !viewHydrated || currentView !== "leads") return;
     fetchLeads();
-  }, [fetchLeads]);
+  }, [currentUser, viewHydrated, currentView, fetchLeads]);
 
   // Realtime Sync Engine: Debounced & silent, ignoring self-triggered mutations within 2s
   const handleRealtimeLeadSync = useCallback(() => {
+    if (currentView !== "leads") return;
     if (Date.now() - lastLocalMutationRef.current < 2000) {
       return;
     }
@@ -799,7 +880,7 @@ export default function CRMPage() {
     syncDebounceRef.current = setTimeout(() => {
       fetchLeads(true);
     }, 600);
-  }, [fetchLeads]);
+  }, [currentView, fetchLeads]);
 
   useRealtimeSync({
     onLeadChange: handleRealtimeLeadSync,
@@ -810,8 +891,8 @@ export default function CRMPage() {
       window.dispatchEvent(new CustomEvent("dreamdesk-notification-sync"));
     }, []),
     onTaskChange: useCallback(() => {
-      fetchLeads(true);
-    }, [fetchLeads]),
+      if (currentView === "leads") fetchLeads(true);
+    }, [currentView, fetchLeads]),
     enabled: true,
   });
 
@@ -902,8 +983,7 @@ export default function CRMPage() {
       if (!res.ok) throw new Error(data.error || "Failed to claim leads");
       showToast(data.message, data.claimedCount > 0 ? "success" : "error");
       if (data.claimedCount > 0) {
-        fetchLeads();
-        loadMetaAndUsers();
+        fetchLeads(true);
       }
     } catch (err: any) {
       showToast(err.message || "Failed to claim leads", "error");
@@ -1036,8 +1116,8 @@ export default function CRMPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to auto-distribute");
       showToast(data.message, "success");
-      fetchLeads();
-      loadMetaAndUsers();
+      fetchLeads(true);
+      refreshUsers();
     } catch (err: any) {
       showToast(err.message || "Failed to auto-distribute", "error");
     } finally {
@@ -1196,6 +1276,27 @@ export default function CRMPage() {
   };
 
   // Global Keyboard Shortcuts
+  const keydownStateRef = useRef({
+    leads,
+    activeLeadIndex,
+    toggleFilterSidebar,
+    selectedLeadForDetail,
+    handleNextLead,
+    handlePrevLead,
+    handleSelectQueue,
+    handleToggleLeadSelection: (id: number) => handleToggleLeadSelection(id),
+  });
+  keydownStateRef.current = {
+    leads,
+    activeLeadIndex,
+    toggleFilterSidebar,
+    selectedLeadForDetail,
+    handleNextLead,
+    handlePrevLead,
+    handleSelectQueue,
+    handleToggleLeadSelection: (id: number) => handleToggleLeadSelection(id),
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -1206,6 +1307,8 @@ export default function CRMPage() {
         return;
       }
 
+      const s = keydownStateRef.current;
+
       if (e.key === "/") {
         e.preventDefault();
         const searchInput = document.querySelector('input[placeholder*="Search leads"]') as HTMLInputElement;
@@ -1214,35 +1317,35 @@ export default function CRMPage() {
         e.preventDefault();
         setIsShortcutsOpen((prev) => !prev);
       } else if (e.key === "1") {
-        handleSelectQueue("all");
+        s.handleSelectQueue("all");
       } else if (e.key === "2") {
-        handleSelectQueue("uncalled_today");
+        s.handleSelectQueue("uncalled_today");
       } else if (e.key === "3") {
-        handleSelectQueue("callbacks");
+        s.handleSelectQueue("callbacks");
       } else if (e.key === "4") {
-        handleSelectQueue("unassigned");
+        s.handleSelectQueue("unassigned");
       } else if (e.key === "5") {
-        handleSelectQueue("high_intent");
+        s.handleSelectQueue("high_intent");
       } else if (e.key === "6") {
-        handleSelectQueue("followups");
+        s.handleSelectQueue("followups");
       } else if (e.key === "ArrowDown" || e.key === "j") {
         e.preventDefault();
-        setActiveLeadIndex((prev) => (prev === null ? 0 : Math.min(leads.length - 1, prev + 1)));
+        setActiveLeadIndex((prev) => (prev === null ? 0 : Math.min(s.leads.length - 1, prev + 1)));
       } else if (e.key === "ArrowUp" || e.key === "k") {
         e.preventDefault();
         setActiveLeadIndex((prev) => (prev === null ? 0 : Math.max(0, prev - 1)));
       } else if (e.key === "Enter" || e.key === "o") {
-        if (activeLeadIndex !== null && leads[activeLeadIndex]) {
+        if (s.activeLeadIndex !== null && s.leads[s.activeLeadIndex]) {
           e.preventDefault();
-          setSelectedLeadForDetail(leads[activeLeadIndex]);
+          setSelectedLeadForDetail(s.leads[s.activeLeadIndex]);
         }
       } else if (e.key === "x" || e.key === " ") {
-        if (activeLeadIndex !== null && leads[activeLeadIndex]) {
+        if (s.activeLeadIndex !== null && s.leads[s.activeLeadIndex]) {
           e.preventDefault();
-          handleToggleLeadSelection(leads[activeLeadIndex].id);
+          s.handleToggleLeadSelection(s.leads[s.activeLeadIndex].id);
         }
       } else if (e.key.toLowerCase() === "c") {
-        const targetLead = selectedLeadForDetail || (activeLeadIndex !== null ? leads[activeLeadIndex] : null);
+        const targetLead = s.selectedLeadForDetail || (s.activeLeadIndex !== null ? s.leads[s.activeLeadIndex] : null);
         if (targetLead?.id) {
           e.preventDefault();
           fetch(`/api/leads/${targetLead.id}/call-intent`, { method: "POST" })
@@ -1254,22 +1357,22 @@ export default function CRMPage() {
         }
       } else if (e.key.toLowerCase() === "f") {
         e.preventDefault();
-        toggleFilterSidebar();
+        s.toggleFilterSidebar();
       } else if (e.key.toLowerCase() === "t") {
         e.preventDefault();
         setIsTasksModalOpen((prev) => !prev);
       } else if (e.key === "[" || (e.altKey && e.key === "ArrowLeft")) {
-        if (selectedLeadForDetail) {
+        if (s.selectedLeadForDetail) {
           e.preventDefault();
-          handlePrevLead();
+          s.handlePrevLead();
         }
       } else if (e.key === "]" || (e.altKey && e.key === "ArrowRight")) {
-        if (selectedLeadForDetail) {
+        if (s.selectedLeadForDetail) {
           e.preventDefault();
-          handleNextLead();
+          s.handleNextLead();
         }
       } else if (e.key.toLowerCase() === "w") {
-        const targetLead = selectedLeadForDetail || (activeLeadIndex !== null ? leads[activeLeadIndex] : null);
+        const targetLead = s.selectedLeadForDetail || (s.activeLeadIndex !== null ? s.leads[s.activeLeadIndex] : null);
         if (targetLead?.id) {
           e.preventDefault();
           setWhatsAppTargetLead(targetLead);
@@ -1279,7 +1382,7 @@ export default function CRMPage() {
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [leads, activeLeadIndex, dispositions, toggleFilterSidebar, selectedLeadForDetail, handleNextLead, handlePrevLead]);
+  }, []);
 
   // Global listener for integrated WhatsApp modal
   useEffect(() => {
@@ -1317,6 +1420,8 @@ export default function CRMPage() {
   };
 
   // Selection Handlers
+  const selectedLeadIdSet = useMemo(() => new Set(selectedLeadIds), [selectedLeadIds]);
+
   const handleToggleLeadSelection = (id: number) => {
     setIsAllFilteredSelected(false);
     setSelectedLeadIds((prev) =>
@@ -1324,8 +1429,10 @@ export default function CRMPage() {
     );
   };
 
-  const isAllPageSelected =
-    leads.length > 0 && leads.every((l) => selectedLeadIds.includes(l.id));
+  const isAllPageSelected = useMemo(
+    () => leads.length > 0 && leads.every((l) => selectedLeadIdSet.has(l.id)),
+    [leads, selectedLeadIdSet]
+  );
 
   const handleToggleSelectAllPage = () => {
     const pageLeadIds = leads.map((l) => l.id);
@@ -1354,8 +1461,8 @@ export default function CRMPage() {
   const handleAssignComplete = (affected: number, message: string) => {
     showToast(message, "success");
     handleClearSelection();
-    fetchLeads();
-    loadMetaAndUsers();
+    fetchLeads(true);
+    refreshUsers();
   };
 
   // Bulk Status Change
@@ -1368,7 +1475,7 @@ export default function CRMPage() {
           status,
           lead_ids: isAllFilteredSelected ? undefined : selectedLeadIds,
           apply_to_all_filtered: isAllFilteredSelected,
-          filter_params: isAllFilteredSelected ? getFilterParamsObject() : undefined,
+          filter_params: isAllFilteredSelected ? filterParamsObject : undefined,
         }),
       });
       const data = await res.json();
@@ -1376,7 +1483,7 @@ export default function CRMPage() {
 
       showToast(data.message, "success");
       handleClearSelection();
-      fetchLeads();
+      fetchLeads(true);
     } catch (err: any) {
       showToast(err.message || "Failed to update status", "error");
     }
@@ -1392,7 +1499,7 @@ export default function CRMPage() {
           campaign_id: campaignId,
           lead_ids: isAllFilteredSelected ? undefined : selectedLeadIds,
           apply_to_all_filtered: isAllFilteredSelected,
-          filter_params: isAllFilteredSelected ? getFilterParamsObject() : undefined,
+          filter_params: isAllFilteredSelected ? filterParamsObject : undefined,
         }),
       });
       const data = await res.json();
@@ -1400,8 +1507,8 @@ export default function CRMPage() {
 
       showToast(data.message, "success");
       handleClearSelection();
-      fetchLeads();
-      loadMetaAndUsers();
+      fetchLeads(true);
+      refreshCampaigns();
     } catch (err: any) {
       showToast(err.message || "Failed to update campaign", "error");
     }
@@ -1411,8 +1518,7 @@ export default function CRMPage() {
   const handleBulkTagsApplied = (message: string) => {
     showToast(message, "success");
     handleClearSelection();
-    fetchLeads();
-    loadMetaAndUsers();
+    fetchLeads(true);
   };
 
   // Bulk Delete
@@ -1429,7 +1535,7 @@ export default function CRMPage() {
         body: JSON.stringify({
           lead_ids: isAllFilteredSelected ? undefined : selectedLeadIds,
           apply_to_all_filtered: isAllFilteredSelected,
-          filter_params: isAllFilteredSelected ? getFilterParamsObject() : undefined,
+          filter_params: isAllFilteredSelected ? filterParamsObject : undefined,
         }),
       });
       const data = await res.json();
@@ -1437,8 +1543,7 @@ export default function CRMPage() {
 
       showToast(data.message, "success");
       handleClearSelection();
-      fetchLeads();
-      loadMetaAndUsers();
+      fetchLeads(true);
     } catch (err: any) {
       showToast(err.message || "Failed to delete leads", "error");
     }
@@ -1543,7 +1648,7 @@ export default function CRMPage() {
         body: JSON.stringify({ lead_ids: [leadId], status }),
       });
       showToast(`Updated status to "${status}"`, "success");
-      fetchLeads();
+      fetchLeads(true);
       if (selectedLeadForDetail?.id === leadId) {
         setSelectedLeadForDetail((prev) => (prev ? { ...prev, status } : null));
       }
@@ -1568,8 +1673,8 @@ export default function CRMPage() {
         userId ? `Assigned to ${assignedUser?.name || "Counselor"}` : "Unassigned lead",
         "success"
       );
-      fetchLeads();
-      loadMetaAndUsers();
+      fetchLeads(true);
+      refreshUsers();
       if (selectedLeadForDetail?.id === leadId) {
         setSelectedLeadForDetail((prev) =>
           prev
@@ -1596,14 +1701,14 @@ export default function CRMPage() {
       });
       if (!res.ok) throw new Error("Update failed");
       showToast(`Header configuration saved`, "success");
-      loadMetaAndUsers();
-      fetchLeads();
+      refreshSchema();
+      fetchLeads(true);
     } catch (err: any) {
       showToast(err.message || "Failed to update header", "error");
     }
   };
 
-  const getFilterParamsObject = (): FilterParams => {
+  const getFilterParamsObject = useCallback((): FilterParams => {
     const facetsToApply = { ...selectedFacets };
     const trimmedSearch = debouncedSearch.trim();
     const cleanDigits = trimmedSearch.replace(/[^0-9]/g, "");
@@ -1628,7 +1733,9 @@ export default function CRMPage() {
         )
       ),
     };
-  };
+  }, [selectedFacets, debouncedSearch, roleMode, activeCounselorId]);
+
+  const filterParamsObject = useMemo(() => getFilterParamsObject(), [getFilterParamsObject]);
 
   if (authLoading || !currentUser) {
     return (
@@ -2006,8 +2113,10 @@ export default function CRMPage() {
                   assignedCount={summary.assignedCount}
                   users={users}
                   facets={facets}
+                  schemaMeta={schemaMeta}
                   campaigns={campaigns}
                   dispositions={dispositions}
+                  initialCategories={dispositionCategories}
                   statusBreakdown={summary.statusBreakdown}
                   onNavigateToFilter={(key, val) => {
                     setSelectedFacets({ [key]: [val] });
@@ -2090,8 +2199,8 @@ export default function CRMPage() {
                 <SchemaStudioWorkspace
                   schemaMeta={schemaMeta}
                   onSchemaChange={() => {
-                    loadMetaAndUsers();
-                    fetchLeads();
+                    refreshSchema();
+                    fetchLeads(true);
                   }}
                   totalLeadsCount={totalCount}
                 />
@@ -2108,7 +2217,7 @@ export default function CRMPage() {
                   schemaMeta={schemaMeta}
                   onSchemaChange={() => {
                     loadMetaAndUsers();
-                    fetchLeads();
+                    fetchLeads(true);
                   }}
                   onFilterByCampaign={(campaignId, campaignName) => {
                     setSelectedFacets({ campaign_id: [campaignId] });
@@ -2162,11 +2271,11 @@ export default function CRMPage() {
                   currentUser={currentUser}
                   canManageTeam={permissions?.canManageTeam}
                   onUserAdded={() => {
-                    loadMetaAndUsers();
+                    refreshUsers();
                     showToast("Counselor added to roster", "success");
                   }}
                   onUserUpdated={() => {
-                    loadMetaAndUsers();
+                    refreshUsers();
                   }}
                   onFilterByCounselor={(counselorId) => {
                     setSelectedFacets({ assigned_to: [counselorId] });
@@ -2212,8 +2321,9 @@ export default function CRMPage() {
                       }`,
                       "success"
                     );
-                    fetchLeads();
-                    loadMetaAndUsers();
+                    fetchLeads(true);
+                    refreshSchema();
+                    refreshCampaigns();
                   }}
                   onNavigateToLeads={() => setCurrentView("leads")}
                 />
@@ -2259,6 +2369,7 @@ export default function CRMPage() {
           onBulkCampaignChange={handleBulkCampaignChange}
           onOpenBulkCampaignModal={() => setIsBulkCampaignModalOpen(true)}
           onOpenBulkTagsModal={() => setIsBulkTagsModalOpen(true)}
+          onOpenBulkFieldModal={currentUser?.role === "admin" ? () => setIsBulkFieldModalOpen(true) : undefined}
         />
       )}
 
@@ -2270,7 +2381,7 @@ export default function CRMPage() {
         selectedLeadIds={selectedLeadIds}
         totalFilteredCount={totalFilteredCount}
         isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={getFilterParamsObject()}
+        currentFilterParams={filterParamsObject}
         currentUser={currentUser}
         onAssignComplete={handleAssignComplete}
       />
@@ -2282,7 +2393,7 @@ export default function CRMPage() {
         selectedLeadIds={selectedLeadIds}
         totalFilteredCount={totalFilteredCount}
         isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={getFilterParamsObject()}
+        currentFilterParams={filterParamsObject}
         onTagsApplied={handleBulkTagsApplied}
       />
 
@@ -2294,13 +2405,30 @@ export default function CRMPage() {
         selectedLeadIds={selectedLeadIds}
         totalFilteredCount={totalFilteredCount}
         isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={getFilterParamsObject()}
+        currentFilterParams={filterParamsObject}
         onCampaignApplied={(msg) => {
           showToast(msg, "success");
           handleClearSelection();
-          fetchLeads();
-          loadMetaAndUsers();
+          fetchLeads(true);
+          refreshCampaigns();
         }}
+      />
+
+      {/* Admin Bulk Edit Field Modal */}
+      <BulkFieldModal
+        isOpen={isBulkFieldModalOpen}
+        onClose={() => setIsBulkFieldModalOpen(false)}
+        schemaMeta={schemaMeta}
+        selectedLeadIds={selectedLeadIds}
+        totalFilteredCount={totalFilteredCount}
+        isAllFilteredSelected={isAllFilteredSelected}
+        currentFilterParams={filterParamsObject}
+        onComplete={(msg) => {
+          showToast(msg, "success");
+          handleClearSelection();
+          fetchLeads(true);
+        }}
+        onError={(err) => showToast(err, "error")}
       />
 
       {/* Enhanced Multi-Tab Lead Drawer */}
@@ -2383,8 +2511,9 @@ export default function CRMPage() {
             }`,
             "success"
           );
-          fetchLeads();
-          loadMetaAndUsers();
+          fetchLeads(true);
+          refreshSchema();
+          refreshCampaigns();
         }}
       />
 
@@ -2397,11 +2526,11 @@ export default function CRMPage() {
         currentUser={currentUser}
         canManageTeam={permissions?.canManageTeam}
         onUserAdded={() => {
-          loadMetaAndUsers();
+          refreshUsers();
           showToast("Counselor added to team successfully", "success");
         }}
         onUserUpdated={() => {
-          loadMetaAndUsers();
+          refreshUsers();
         }}
       />
 
@@ -2423,8 +2552,7 @@ export default function CRMPage() {
         onClose={() => setIsDuplicatesModalOpen(false)}
         onMergeComplete={(mergedCount) => {
           showToast(`Successfully merged ${mergedCount} duplicate record${mergedCount === 1 ? "" : "s"}`, "success");
-          fetchLeads();
-          loadMetaAndUsers();
+          fetchLeads(true);
         }}
       />
 
@@ -2551,7 +2679,7 @@ export default function CRMPage() {
         onActionExecuted={(_actionType, message) => {
           showToast(message, "success");
           fetchLeads(true);
-          loadMetaAndUsers();
+          refreshUsers();
         }}
       />
 
@@ -2559,7 +2687,7 @@ export default function CRMPage() {
       <BackgroundJobsTracker
         onJobCompleted={() => {
           fetchLeads(true);
-          loadMetaAndUsers();
+          refreshUsers();
         }}
       />
     </div>

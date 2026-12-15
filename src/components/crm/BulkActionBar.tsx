@@ -22,6 +22,7 @@ import {
   Users,
   Target,
   Bookmark,
+  Pencil,
 } from "lucide-react";
 
 interface BulkActionBarProps {
@@ -39,6 +40,7 @@ interface BulkActionBarProps {
   onBulkCampaignChange?: (campaignId: string | null) => void;
   onOpenBulkCampaignModal?: () => void;
   onOpenBulkTagsModal?: () => void;
+  onOpenBulkFieldModal?: () => void;
 }
 
 export function BulkActionBar({
@@ -56,6 +58,7 @@ export function BulkActionBar({
   onBulkCampaignChange,
   onOpenBulkCampaignModal,
   onOpenBulkTagsModal,
+  onOpenBulkFieldModal,
 }: BulkActionBarProps) {
   if (selectedCount === 0 && !isAllFilteredSelected) {
     return null;
@@ -175,6 +178,18 @@ export function BulkActionBar({
             >
               <Bookmark className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Tags</span>
+            </Button>
+          )}
+
+          {onOpenBulkFieldModal && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenBulkFieldModal}
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>Edit Field</span>
             </Button>
           )}
 

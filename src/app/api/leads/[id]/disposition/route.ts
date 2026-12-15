@@ -167,9 +167,9 @@ export async function POST(
           : 0;
         const syncedRecently = !Number.isNaN(lastSyncedMs) && Date.now() - lastSyncedMs < 45_000;
         if (!syncedRecently) {
-          await CallSyncService.syncNow({
+          void CallSyncService.syncNow({
             onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
-          }).catch(() => null);
+          }).catch(() => {});
         }
 
         const nowMs = Date.now();

@@ -54,16 +54,28 @@ export async function GET(request: NextRequest) {
     const pageRaw = sp.get("page");
     const pageSizeRaw = sp.get("page_size");
 
+    const facets: Record<string, string[]> = {};
+    for (const [key, value] of sp.entries()) {
+      if (key.startsWith("facet_") && value) {
+        const fieldName = key.slice("facet_".length).replace(/[^a-zA-Z0-9_]/g, "");
+        const vals = value.split(",").map((v) => v.trim()).filter(Boolean);
+        if (fieldName && vals.length > 0) {
+          facets[fieldName] = facets[fieldName] ? [...facets[fieldName], ...vals] : vals;
+        }
+      }
+    }
+
     const params: AnalyticsReportParams = {
       date_preset: sp.get("date_preset") || undefined,
       date_from: sp.get("date_from") || undefined,
       date_to: sp.get("date_to") || undefined,
-      assigned_to: sp.get("assigned_to") || undefined,
+      assigned_to: !userScope.canViewAllLeads ? userScope.userId : sp.get("assigned_to") || undefined,
       campaign_id: sp.get("campaign_id") || undefined,
       status: sp.get("status") || undefined,
       stream: sp.get("stream") || undefined,
       disposition_id: sp.get("disposition_id") || undefined,
       min_score: minScoreRaw ? parseInt(minScoreRaw, 10) : undefined,
+      facets: Object.keys(facets).length > 0 ? facets : undefined,
     };
 
     const extra = {

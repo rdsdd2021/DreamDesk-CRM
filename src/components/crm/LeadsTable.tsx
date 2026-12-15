@@ -235,17 +235,27 @@ export function LeadsTable({
     e.preventDefault();
     e.stopPropagation();
     const th = e.currentTarget.parentElement;
+    const tr = th?.parentElement;
     const startWidth = th ? th.getBoundingClientRect().width : (columnWidths[colKey] || DEFAULT_COL_WIDTHS[colKey] || 150);
     const startX = e.clientX;
     setResizingCol(colKey);
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
 
-    let latestWidths = columnWidths;
+    // Snapshot current rendered widths of all visible columns so neighboring columns stay locked
+    let latestWidths: Record<string, number> = { ...columnWidths };
+    if (tr) {
+      Array.from(tr.children).forEach((cell) => {
+        const key = (cell as HTMLElement).dataset?.colKey;
+        if (key && latestWidths[key] === undefined) {
+          latestWidths[key] = Math.round(cell.getBoundingClientRect().width);
+        }
+      });
+    }
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       const delta = moveEvent.clientX - startX;
-      const nextWidth = Math.round(Math.max(72, Math.min(640, startWidth + delta)));
+      const nextWidth = Math.round(Math.max(48, Math.min(900, startWidth + delta)));
       latestWidths = { ...latestWidths, [colKey]: nextWidth };
       setColumnWidths(latestWidths);
     };
@@ -273,8 +283,25 @@ export function LeadsTable({
 
   const getColStyle = (colKey: string): React.CSSProperties => {
     const width = columnWidths[colKey] ?? DEFAULT_COL_WIDTHS[colKey] ?? 150;
-    return { width: `${width}px`, minWidth: `${width}px` };
+    return { width: `${width}px`, minWidth: "48px", maxWidth: `${width}px` };
   };
+
+  const hasCustomWidths = Object.keys(columnWidths).length > 0;
+  const dynamicColumns = schemaMeta.filter((m) =>
+    visibleColumns.includes(m.key_name)
+  );
+
+  const totalTableWidth =
+    (!isTelecaller ? 44 : 0) +
+    (visibleColumns.includes("lead_code") ? (columnWidths.lead_code ?? DEFAULT_COL_WIDTHS.lead_code) : 0) +
+    (visibleColumns.includes("name") ? (columnWidths.name ?? DEFAULT_COL_WIDTHS.name) : 0) +
+    (visibleColumns.includes("phone") ? (columnWidths.phone ?? DEFAULT_COL_WIDTHS.phone) : 0) +
+    (visibleColumns.includes("status") ? (columnWidths.status ?? DEFAULT_COL_WIDTHS.status) : 0) +
+    (visibleColumns.includes("disposition") ? (columnWidths.disposition ?? DEFAULT_COL_WIDTHS.disposition) : 0) +
+    (visibleColumns.includes("campaign") ? (columnWidths.campaign ?? DEFAULT_COL_WIDTHS.campaign) : 0) +
+    (visibleColumns.includes("assigned_to") ? (columnWidths.assigned_to ?? DEFAULT_COL_WIDTHS.assigned_to) : 0) +
+    dynamicColumns.reduce((sum, col) => sum + (columnWidths[col.key_name] ?? 150), 0) +
+    (columnWidths.action ?? DEFAULT_COL_WIDTHS.action);
 
   const renderResizeHandle = (colKey: string) => (
     <div
@@ -573,9 +600,6 @@ export function LeadsTable({
     );
   };
 
-  const dynamicColumns = schemaMeta.filter((m) =>
-    visibleColumns.includes(m.key_name)
-  );
 
   // Mobile Card View optimized for phone dialing, WhatsApp, and fast call dispositions
   const renderCardsView = () => {
@@ -959,7 +983,13 @@ export function LeadsTable({
 
       {/* Table Container */}
       <div className="overflow-x-auto min-h-[420px]">
-          <Table style={{ tableLayout: "fixed", width: "max-content", minWidth: "100%" }}>
+          <Table
+            className="[&_td]:overflow-hidden [&_td]:text-ellipsis"
+            style={{
+              tableLayout: "fixed",
+              width: hasCustomWidths ? `${totalTableWidth}px` : "100%",
+            }}
+          >
           <TableHeader className="bg-muted/40 sticky top-0 z-10">
             <TableRow className="hover:bg-transparent border-b border-border">
               {!isTelecaller && (
@@ -979,6 +1009,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("lead_code") && (
                 <TableHead
+                  data-col-key="lead_code"
                   style={getColStyle("lead_code")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
                 >
@@ -995,6 +1026,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("name") && (
                 <TableHead
+                  data-col-key="name"
                   style={getColStyle("name")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
                 >
@@ -1011,6 +1043,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("phone") && (
                 <TableHead
+                  data-col-key="phone"
                   style={getColStyle("phone")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
                 >
@@ -1021,6 +1054,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("status") && (
                 <TableHead
+                  data-col-key="status"
                   style={getColStyle("status")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
                 >
@@ -1037,6 +1071,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("disposition") && (
                 <TableHead
+                  data-col-key="disposition"
                   style={getColStyle("disposition")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
                 >
@@ -1047,6 +1082,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("campaign") && (
                 <TableHead
+                  data-col-key="campaign"
                   style={getColStyle("campaign")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
                 >
@@ -1057,6 +1093,7 @@ export function LeadsTable({
 
               {visibleColumns.includes("assigned_to") && (
                 <TableHead
+                  data-col-key="assigned_to"
                   style={getColStyle("assigned_to")}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
                 >
@@ -1069,6 +1106,7 @@ export function LeadsTable({
               {dynamicColumns.map((col) => (
                 <TableHead
                   key={col.key_name}
+                  data-col-key={col.key_name}
                   style={getColStyle(col.key_name)}
                   className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
                 >
@@ -1078,6 +1116,7 @@ export function LeadsTable({
               ))}
 
               <TableHead
+                data-col-key="action"
                 style={getColStyle("action")}
                 className="h-9 py-1.5 px-3 text-right text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
               >

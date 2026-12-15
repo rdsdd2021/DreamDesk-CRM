@@ -231,6 +231,9 @@ export function EnhancedLeadDrawer({
   const isExemptRole =
     currentUser?.role === "admin" || currentUser?.role === "team_lead";
   const isTelecaller = currentUser?.role === "telecaller";
+  const isReadOnlyGlobalLookup = Boolean(
+    currentUser && !isExemptRole && lead && lead.assigned_to !== currentUser.id
+  );
 
   // Lead Tags & Campaign Attribution State
   const [leadTags, setLeadTags] = useState<string[]>([]);
@@ -2132,6 +2135,18 @@ export function EnhancedLeadDrawer({
               );
             })}
           </div>
+
+          {isReadOnlyGlobalLookup && (
+            <div className="flex items-center gap-2 px-3 sm:px-4 py-1.5 bg-muted/40 border-b border-border text-[11px] text-muted-foreground shrink-0">
+              <Eye className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate">
+                Read-only global lookup —{" "}
+                <span className="font-medium text-foreground">
+                  {lead.assigned_user_name ? `Assigned to ${lead.assigned_user_name}` : "Unassigned"}
+                </span>
+              </span>
+            </div>
+          )}
 
           {/* Scrollable Tab Canvas Body */}
           <div

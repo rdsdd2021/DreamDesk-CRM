@@ -907,9 +907,7 @@ export class WhatsappService {
       .get(conversationId) as any;
 
     if (!conv) return null;
-    if (!userScope.canViewAllLeads && conv.lead_assigned_to !== userScope.userId) {
-      return null;
-    }
+    const isOwnerOrAll = userScope.canViewAllLeads || conv.lead_assigned_to === userScope.userId;
 
     const messages = (
       db
@@ -920,7 +918,7 @@ export class WhatsappService {
       external_message_id: m.kapso_message_id,
     })) as WhatsAppMessage[];
 
-    if (conv.unread_count > 0) {
+    if (isOwnerOrAll && conv.unread_count > 0) {
       db.prepare(`UPDATE whatsapp_conversations SET unread_count = 0 WHERE id = ?`).run(conversationId);
     }
 
@@ -929,7 +927,7 @@ export class WhatsappService {
       conversation: {
         ...conv,
         external_conversation_id: conv.kapso_conversation_id,
-        unread_count: 0,
+        unread_count: isOwnerOrAll ? 0 : conv.unread_count,
         phone_number: shouldMask ? maskPhoneNumber(conv.phone_number) : conv.phone_number,
         phone_digits: shouldMask ? maskPhoneNumber(conv.phone_digits) : conv.phone_digits,
       },

@@ -25,14 +25,8 @@ export async function GET(
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
 
-    // Strict counselor IDOR check
-    if (!session.permissions.canViewAllLeads && lead.assigned_to !== session.user.id) {
-      return NextResponse.json(
-        { error: "Access denied. You can only view activities for your assigned leads." },
-        { status: 403 }
-      );
-    }
-
+    // Read-only activities & notes are visible to any authenticated user for global phone lookup;
+    // mutations remain restricted in POST.
     const activities = LeadsService.getLeadActivities(leadId);
     return NextResponse.json(activities);
   } catch (error: any) {

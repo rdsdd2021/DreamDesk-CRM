@@ -78,8 +78,11 @@ export class LeadsService {
   private static _facetCacheMap = new Map<string, { data: FacetGroup[]; timestamp: number }>();
   private static _summaryCacheMap = new Map<string, { data: any; timestamp: number }>();
   private static _schemaCountsCache: { data: Map<string, number>; timestamp: number } | null = null;
+  private static _analyticsReportCacheMap = new Map<string, { data: AnalyticsReportData; timestamp: number }>();
+  private static _performanceMetricsCache: { data: { leaderboard: CounselorMetric[]; funnel: FunnelStage[] }; timestamp: number } | null = null;
   private static readonly CACHE_TTL_MS = 120000; // 120s TTL
   private static readonly SCHEMA_COUNTS_TTL_MS = 600000; // 10m TTL
+  private static readonly ANALYTICS_CACHE_TTL_MS = 15000; // 15s TTL
 
   // Shared SQL predicates for calling_recency filtering and facet counts
   private static readonly SQL_CALLED_TODAY_EXPR =
@@ -90,6 +93,9 @@ export class LeadsService {
     "(leads.disposition_id IS NULL AND (leads.attempt_count = 0 OR leads.attempt_count IS NULL) AND leads.last_attempt_at IS NULL AND NOT EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id))";
 
   public static invalidateCache(userId?: string) {
+    LeadsService._analyticsReportCacheMap.clear();
+    LeadsService._performanceMetricsCache = null;
+
     if (!userId) {
       LeadsService._facetCacheMap.clear();
       LeadsService._summaryCacheMap.clear();
@@ -441,8 +447,16 @@ export class LeadsService {
 
     // Calling Recency Filter (Uncalled Today, Never Called, Called Today, Called 7d, Uncalled 7d)
     const SQL_CALLED_7D = `((leads.last_attempt_at IS NOT NULL AND datetime(leads.last_attempt_at, 'localtime') >= datetime('now', 'localtime', '-7 days')) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND datetime(cl.call_timestamp, 'localtime') >= datetime('now', 'localtime', '-7 days')))`;
-    if (excludeKey !== "calling_recency" && params.calling_recency && params.calling_recency !== "all") {
-      const recencyVals = String(params.calling_recency).split(",").map((v) => v.trim()).filter(Boolean);
+    const rawRecency =
+      params.calling_recency && params.calling_recency !== "all"
+        ? params.calling_recency
+        : params.facets?.calling_recency;
+    if (excludeKey !== "calling_recency" && rawRecency) {
+      const recencyInput = Array.isArray(rawRecency) ? rawRecency : [rawRecency];
+      const recencyVals = recencyInput
+        .flatMap((v) => String(v).split(","))
+        .map((v) => v.trim())
+        .filter((v) => v && v !== "all");
       const recencyConds: string[] = [];
       for (const val of recencyVals) {
         if (val === "uncalled_today") recencyConds.push(LeadsService.SQL_UNCALLED_TODAY);
@@ -459,9 +473,18 @@ export class LeadsService {
     // Call Volume & Connection Preset Filter
     const SQL_DIALLED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(cl.call_type,'')) IN ('dialled','outgoing','outbound') THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
     const SQL_CONNECTED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN COALESCE(cl.duration_sec, 0) >= 5 THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
-    if (excludeKey !== "call_volume" && params.call_volume && params.call_volume.length > 0) {
+    const rawCallVolume =
+      params.call_volume && params.call_volume.length > 0
+        ? params.call_volume
+        : params.facets?.call_volume;
+    const callVolumeVals = Array.isArray(rawCallVolume)
+      ? rawCallVolume.flatMap((v) => String(v).split(",")).map((v) => v.trim()).filter(Boolean)
+      : rawCallVolume
+      ? String(rawCallVolume).split(",").map((v) => v.trim()).filter(Boolean)
+      : [];
+    if (excludeKey !== "call_volume" && callVolumeVals.length > 0) {
       const volConds: string[] = [];
-      for (const preset of params.call_volume) {
+      for (const preset of callVolumeVals) {
         if (preset === "dialled_1_unreceived") volConds.push(`(${SQL_DIALLED_COUNT} >= 1 AND ${SQL_CONNECTED_COUNT} = 0)`);
         else if (preset === "dialled_5_unreceived") volConds.push(`(${SQL_DIALLED_COUNT} >= 5 AND ${SQL_CONNECTED_COUNT} = 0)`);
         else if (preset === "dialled_10_received_5") volConds.push(`(${SQL_DIALLED_COUNT} >= 10 AND ${SQL_CONNECTED_COUNT} >= 5)`);
@@ -523,20 +546,22 @@ export class LeadsService {
     if (params.facets) {
       let facetIndex = 0;
       for (const [keyName, values] of Object.entries(params.facets)) {
+        if (keyName === "calling_recency" || keyName === "call_volume") continue;
         if (excludeKey === keyName || !values || values.length === 0) continue;
-
-        const valPlaceholders = values
-          .map((val) => {
-            const paramKey = `facet_${facetIndex++}`;
-            queryParams[paramKey] = val;
-            return `@${paramKey}`;
-          })
-          .join(", ");
-
-        // Extracts the attribute directly via SQLite json_extract
-        conditions.push(
-          `json_extract(leads.raw_attributes, '$.' || '${keyName.replace(/[^a-zA-Z0-9_]/g, "")}') IN (${valPlaceholders})`
+        const cleanKey = keyName.replace(/[^a-zA-Z0-9_]/g, "");
+        if (!cleanKey) continue;
+        const jsonExpr = `json_extract(leads.raw_attributes, '$.' || '${cleanKey}')`;
+        const { condition, nextIndex } = this.buildJsonFacetCondition(
+          jsonExpr,
+          values,
+          "facet",
+          facetIndex,
+          queryParams
         );
+        facetIndex = nextIndex;
+        if (condition) {
+          conditions.push(condition);
+        }
       }
     }
 
@@ -821,32 +846,51 @@ export class LeadsService {
     // 5. Dynamic Schema Attribute Facets (scoped by all filters except the current attribute, strictly constrained by userScope)
     for (const meta of filterableMeta) {
       const cleanKey = meta.key_name.replace(/[^a-zA-Z0-9_]/g, "");
+      if (!cleanKey) continue;
       const { whereClause: metaWhere, queryParams: metaParams } = this.buildWhereClause(params, meta.key_name, userScope);
       const metaJoins = getJoinClause(metaWhere);
+      const jsonExpr = `json_extract(leads.raw_attributes, '$.' || '${cleanKey}')`;
       const facetQuery = `
         SELECT 
-          json_extract(leads.raw_attributes, '$.' || '${cleanKey}') as value,
+          ${jsonExpr} as value,
           COUNT(*) as count
         FROM leads
         ${metaJoins}
         ${metaWhere ? `${metaWhere} AND` : "WHERE"} 
-          json_extract(leads.raw_attributes, '$.' || '${cleanKey}') IS NOT NULL
-          AND json_extract(leads.raw_attributes, '$.' || '${cleanKey}') != ''
+          ${jsonExpr} IS NOT NULL
+          AND TRIM(CAST(${jsonExpr} AS TEXT)) != ''
         GROUP BY value
         ORDER BY count DESC
         LIMIT 500
       `;
+      const emptyQuery = `
+        SELECT COUNT(*) as count
+        FROM leads
+        ${metaJoins}
+        ${metaWhere ? `${metaWhere} AND` : "WHERE"}
+          (${jsonExpr} IS NULL OR TRIM(CAST(${jsonExpr} AS TEXT)) = '')
+      `;
       try {
         const rows = db.prepare(facetQuery).all(metaParams) as { value: any; count: number }[];
-        if (rows.length > 0) {
+        const emptyRow = db.prepare(emptyQuery).get(metaParams) as { count: number } | undefined;
+        const emptyCount = Number(emptyRow?.count || 0);
+        if (rows.length > 0 || emptyCount > 0) {
+          const options = rows.map((r) => ({
+            value: String(r.value),
+            label: String(r.value),
+            count: r.count,
+          }));
+          if (emptyCount > 0) {
+            options.push({
+              value: "__empty__",
+              label: "Empty / No Value",
+              count: emptyCount,
+            });
+          }
           facetGroups.push({
             key_name: meta.key_name,
             display_label: meta.display_label,
-            options: rows.map((r) => ({
-              value: String(r.value),
-              label: String(r.value),
-              count: r.count,
-            })),
+            options,
           });
         }
       } catch (err) {
@@ -1186,9 +1230,39 @@ export class LeadsService {
     if (filterParams.campaign_id && filterParams.campaign_id.length > 0) parts.push(`Campaign: ${filterParams.campaign_id.join(", ")}`);
     if (filterParams.disposition_id && filterParams.disposition_id.length > 0) parts.push(`Disposition: ${filterParams.disposition_id.join(", ")}`);
     if (filterParams.tags && filterParams.tags.length > 0) parts.push(`Tags: ${filterParams.tags.join(", ")}`);
+    const rawRecency =
+      filterParams.calling_recency && filterParams.calling_recency !== "all"
+        ? filterParams.calling_recency
+        : filterParams.facets?.calling_recency;
+    if (rawRecency) {
+      const recencyVals = (Array.isArray(rawRecency) ? rawRecency : [rawRecency])
+        .flatMap((v) => String(v).split(","))
+        .map((v) => v.trim())
+        .filter((v) => v && v !== "all");
+      if (recencyVals.length > 0) {
+        parts.push(`Calling Recency: ${recencyVals.join(", ")}`);
+      }
+    }
+    const rawCallVolume =
+      filterParams.call_volume && filterParams.call_volume.length > 0
+        ? filterParams.call_volume
+        : filterParams.facets?.call_volume;
+    if (rawCallVolume) {
+      const volVals = (Array.isArray(rawCallVolume) ? rawCallVolume : [rawCallVolume])
+        .flatMap((v) => String(v).split(","))
+        .map((v) => v.trim())
+        .filter(Boolean);
+      if (volVals.length > 0) {
+        parts.push(`Call Volume: ${volVals.join(", ")}`);
+      }
+    }
     if (filterParams.facets) {
       for (const [k, vals] of Object.entries(filterParams.facets)) {
-        if (vals && vals.length > 0) parts.push(`${k}: ${vals.join(", ")}`);
+        if (k === "calling_recency" || k === "call_volume") continue;
+        if (vals && Array.isArray(vals) && vals.length > 0) {
+          const formatted = vals.map((v) => (v === "__empty__" ? "Empty / No Value" : v));
+          parts.push(`${k}: ${formatted.join(", ")}`);
+        }
       }
     }
     if (filterParams.date_from || filterParams.date_to) {
@@ -1207,7 +1281,7 @@ export class LeadsService {
     userId: string,
     count: number = 25,
     currentUser?: User | null
-  ): { claimedCount: number; batchName?: string; remainingInFilter?: number; message: string } {
+  ): { claimedCount: number; leadIds?: number[]; batchName?: string; remainingInFilter?: number; message: string } {
     const db = getDatabase();
     const user = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as User | undefined;
     if (!user) throw new Error("Counselor not found");
@@ -1238,76 +1312,103 @@ export class LeadsService {
       };
     }
 
-    // 2. Find the caller's single most recent named assignment batch
-    const latestBatch = db.prepare(`
-      SELECT ab.*
+    // 2. Find the caller's named assignment batches ordered newest first
+    const batches = db.prepare(`
+      SELECT DISTINCT ab.*
       FROM assignment_batch_members abm
       JOIN assignment_batches ab ON abm.batch_id = ab.id
       WHERE abm.assigned_to = ?
-      ORDER BY abm.assigned_at DESC, ab.created_at DESC
-      LIMIT 1
-    `).get(userId) as any;
+      ORDER BY ab.created_at DESC
+    `).all(userId) as any[];
 
-    if (!latestBatch) {
+    if (batches.length === 0) {
       return {
         claimedCount: 0,
         message: "No named assignment batch found for your account yet. Ask your Team Lead to assign a batch first.",
       };
     }
 
-    const batchFilter: FilterParams = this.safeParseJson(latestBatch.filter_params) as FilterParams;
-    const poolFilter: FilterParams = {
-      ...batchFilter,
-      assigned_to: ["unassigned"],
-    };
+    const hasFilteredBatch = batches.some(
+      (b) => Object.keys(this.safeParseJson(b.filter_params)).length > 0
+    );
+    const candidateBatches = hasFilteredBatch
+      ? batches.filter((b) => Object.keys(this.safeParseJson(b.filter_params)).length > 0)
+      : batches;
 
-    const { whereClause, queryParams } = this.buildWhereClause(poolFilter);
     const cap = Math.min(25, Math.max(1, count));
+    let latestBatch: any = null;
+    let whereClause = "";
+    let queryParams: Record<string, any> = {};
+    let allowedIds: number[] = [];
+    let anyLockedInChecked = false;
 
-    // 3. Query unassigned leads from that exact batch filter, skipping leads in retry cooldown
-    const candidateSql = `
-      SELECT leads.id
-      FROM leads
-      LEFT JOIN users ON leads.assigned_to = users.id
-      LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
-      LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
-      ${whereClause}
-      AND (leads.cooldown_until IS NULL OR leads.cooldown_until <= CURRENT_TIMESTAMP)
-      ORDER BY leads.id ASC
-      LIMIT @limit
-    `;
-
-    const unassignedRows = db.prepare(candidateSql).all({
-      ...queryParams,
-      limit: cap * 3,
-    }) as { id: number }[];
-
-    if (unassignedRows.length === 0) {
-      return {
-        claimedCount: 0,
-        batchName: latestBatch.name,
-        remainingInFilter: 0,
-        message: `No unassigned leads remaining in "${latestBatch.name}" (or matching leads are in retry cooldown).`,
+    // 3. Pick the latest batch with eligible unassigned leads
+    for (const batch of candidateBatches) {
+      const batchFilter: FilterParams = this.safeParseJson(batch.filter_params) as FilterParams;
+      const poolFilter: FilterParams = {
+        ...batchFilter,
+        assigned_to: ["unassigned"],
       };
+
+      const built = this.buildWhereClause(poolFilter);
+      const candidateSql = `
+        SELECT leads.id
+        FROM leads
+        LEFT JOIN users ON leads.assigned_to = users.id
+        LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
+        LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
+        ${built.whereClause}
+        AND (leads.cooldown_until IS NULL OR datetime(leads.cooldown_until) <= datetime('now'))
+        ORDER BY leads.id ASC
+        LIMIT @limit
+      `;
+
+      const unassignedRows = db.prepare(candidateSql).all({
+        ...built.queryParams,
+        limit: cap * 3,
+      }) as { id: number }[];
+
+      if (unassignedRows.length === 0) {
+        continue;
+      }
+
+      const candidateIds = unassignedRows.map((r) => r.id);
+
+      // 4. Validate candidates against 7-day counselor ownership lock policy
+      const policyResult = PolicyService.validateBulkReassignment({
+        leadIds: candidateIds,
+        newUserId: userId,
+        currentUser,
+        overridePolicy: false,
+      });
+
+      const batchAllowedIds = policyResult.allowedIds.slice(0, cap);
+      if (batchAllowedIds.length === 0) {
+        anyLockedInChecked = true;
+        continue;
+      }
+
+      latestBatch = batch;
+      whereClause = built.whereClause;
+      queryParams = built.queryParams;
+      allowedIds = batchAllowedIds;
+      break;
     }
 
-    const candidateIds = unassignedRows.map((r) => r.id);
-
-    // 4. Validate candidates against 7-day counselor ownership lock policy
-    const policyResult = PolicyService.validateBulkReassignment({
-      leadIds: candidateIds,
-      newUserId: userId,
-      currentUser,
-      overridePolicy: false,
-    });
-
-    const allowedIds = policyResult.allowedIds.slice(0, cap);
-
-    if (allowedIds.length === 0) {
+    if (!latestBatch) {
+      const fallbackBatch = candidateBatches[0];
+      if (anyLockedInChecked) {
+        return {
+          claimedCount: 0,
+          batchName: fallbackBatch.name,
+          message: `All candidate leads in "${fallbackBatch.name}" are currently protected under counselor ownership locks.`,
+        };
+      }
       return {
         claimedCount: 0,
-        batchName: latestBatch.name,
-        message: `All candidate leads in "${latestBatch.name}" are currently protected under counselor ownership locks.`,
+        batchName: fallbackBatch.name,
+        remainingInFilter: 0,
+        message: `No unassigned leads remaining in "${fallbackBatch.name}" (or matching leads are in retry cooldown).`,
       };
     }
 
@@ -1317,7 +1418,7 @@ export class LeadsService {
       db.prepare(`
         UPDATE leads 
         SET assigned_to = ?, assignment_batch_id = ?, assigned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP 
-        WHERE id IN (${placeholders})
+        WHERE id IN (${placeholders}) AND assigned_to IS NULL
       `).run(userId, latestBatch.id, ...allowedIds);
 
       const insertMember = db.prepare(`
@@ -1354,7 +1455,9 @@ export class LeadsService {
       );
     });
 
-    claimTx();
+    withDbRetry(() => {
+      claimTx();
+    });
     this.invalidateCache();
 
     // Compute remaining unassigned leads in this filter
@@ -1365,12 +1468,14 @@ export class LeadsService {
       LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
       LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
       ${whereClause}
+      AND (leads.cooldown_until IS NULL OR datetime(leads.cooldown_until) <= datetime('now'))
     `).get(queryParams) as { cnt: number };
 
     const remainingInFilter = Number(remRow?.cnt || 0);
 
     return {
       claimedCount: allowedIds.length,
+      leadIds: allowedIds,
       batchName: latestBatch.name,
       remainingInFilter,
       message: `Claimed ${allowedIds.length} leads from "${latestBatch.name}" (${remainingInFilter} remaining in filter).`,
@@ -1418,6 +1523,7 @@ export class LeadsService {
         LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
         LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
         ${whereClause}
+        AND (leads.cooldown_until IS NULL OR datetime(leads.cooldown_until) <= datetime('now'))
       `).get(queryParams) as { cnt: number };
 
       const rawCallers = callerStmt.all(b.id) as any[];
@@ -1509,6 +1615,95 @@ export class LeadsService {
         INSERT INTO activity_logs (action_type, description, affected_count)
         VALUES ('status_update', 'Updated status to ' || @status || ' for ' || @count || ' leads', @count)
       `).run({ status: newStatus, count: targetIds.length });
+    });
+
+    tx();
+    this.invalidateCache();
+    return targetIds.length;
+  }
+
+  /**
+   * Admin bulk edit for any dynamic schema field (raw_attributes JSON) or safe core field.
+   */
+  static bulkUpdateField(
+    leadIds: number[],
+    fieldKey: string,
+    rawValue: string | number | null,
+    applyToAllFiltered?: boolean,
+    filterParams?: FilterParams,
+    performedByName = "Admin"
+  ): number {
+    const db = getDatabase();
+    const cleanKey = String(fieldKey || "").replace(/[^a-zA-Z0-9_]/g, "");
+    if (!cleanKey) throw new Error("Invalid field key");
+
+    let targetIds = leadIds;
+    if (applyToAllFiltered && filterParams) {
+      const { whereClause, queryParams } = this.buildWhereClause(filterParams);
+      const rows = db.prepare(`
+        SELECT leads.id
+        FROM leads
+        LEFT JOIN users ON leads.assigned_to = users.id
+        LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
+        LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
+        ${whereClause}
+      `).all(queryParams) as { id: number }[];
+      targetIds = rows.map((r) => r.id);
+    }
+
+    if (targetIds.length === 0) return 0;
+
+    const isClear = rawValue === null || rawValue === "";
+    const coreTextColumns = new Set(["email", "name"]);
+    const isCoreColumn = coreTextColumns.has(cleanKey);
+
+    let normalizedVal: string | number | null = isClear ? null : String(rawValue).trim();
+    if (!isClear && cleanKey === "score") {
+      const n = Number(rawValue);
+      normalizedVal = Number.isFinite(n) ? n : 0;
+    }
+
+    const jsonPath = `$.${cleanKey}`;
+    const updateCoreStmt = isCoreColumn
+      ? db.prepare(`UPDATE leads SET ${cleanKey} = @val, updated_at = CURRENT_TIMESTAMP WHERE id = @id`)
+      : null;
+    const updateJsonStmt = !isCoreColumn
+      ? isClear
+        ? db.prepare(`UPDATE leads SET raw_attributes = json_remove(COALESCE(raw_attributes, '{}'), @jsonPath), updated_at = CURRENT_TIMESTAMP WHERE id = @id`)
+        : db.prepare(`UPDATE leads SET raw_attributes = json_set(COALESCE(raw_attributes, '{}'), @jsonPath, @val), updated_at = CURRENT_TIMESTAMP WHERE id = @id`)
+      : null;
+
+    const insertActivity = db.prepare(`
+      INSERT INTO lead_activities (lead_id, activity_type, title, description, old_value, new_value, performed_by_name)
+      VALUES (?, 'field_edit', ?, ?, NULL, ?, ?)
+    `);
+
+    const displayVal = isClear ? "(cleared)" : String(normalizedVal);
+
+    const tx = db.transaction(() => {
+      for (const id of targetIds) {
+        if (updateCoreStmt) {
+          updateCoreStmt.run({ id, val: normalizedVal });
+        } else if (updateJsonStmt) {
+          if (isClear) {
+            updateJsonStmt.run({ id, jsonPath });
+          } else {
+            updateJsonStmt.run({ id, jsonPath, val: normalizedVal });
+          }
+        }
+        insertActivity.run(
+          id,
+          `Bulk Field Updated: ${cleanKey}`,
+          `${cleanKey} set to "${displayVal}" via admin bulk edit`,
+          displayVal,
+          performedByName
+        );
+      }
+
+      db.prepare(`
+        INSERT INTO activity_logs (action_type, description, affected_count)
+        VALUES ('bulk_field_update', 'Bulk updated ' || @field || ' to ' || @val || ' for ' || @count || ' leads', @count)
+      `).run({ field: cleanKey, val: displayVal, count: targetIds.length });
     });
 
     tx();
@@ -2611,9 +2806,13 @@ export class LeadsService {
       return result;
     }
 
-    const totalRow = db.prepare("SELECT COUNT(*) as count FROM leads").get() as { count: number };
-    const unassignedRow = db.prepare("SELECT COUNT(*) as count FROM leads WHERE assigned_to IS NULL").get() as { count: number };
-    const assignedRow = db.prepare("SELECT COUNT(*) as count FROM leads WHERE assigned_to IS NOT NULL").get() as { count: number };
+    const countsRow = db.prepare(`
+      SELECT
+        COUNT(*) as totalLeads,
+        SUM(CASE WHEN assigned_to IS NULL THEN 1 ELSE 0 END) as unassignedCount,
+        SUM(CASE WHEN assigned_to IS NOT NULL THEN 1 ELSE 0 END) as assignedCount
+      FROM leads
+    `).get() as { totalLeads: number; unassignedCount: number; assignedCount: number };
 
     const statusRows = db.prepare("SELECT status, COUNT(*) as count FROM leads GROUP BY status").all() as { status: string; count: number }[];
     const statusBreakdown: Record<string, number> = {};
@@ -2622,9 +2821,9 @@ export class LeadsService {
     });
 
     const result: LeadSummaryStats = {
-      totalLeads: totalRow.count,
-      unassignedCount: unassignedRow.count,
-      assignedCount: assignedRow.count,
+      totalLeads: countsRow.totalLeads,
+      unassignedCount: countsRow.unassignedCount || 0,
+      assignedCount: countsRow.assignedCount || 0,
       statusBreakdown,
       isFiltered: false,
     };
@@ -3305,154 +3504,159 @@ export class LeadsService {
       updatedNotes = updatedNotes ? `${newEntry}\n${updatedNotes}` : newEntry;
     }
 
-    db.prepare(`
-      UPDATE leads
-      SET 
-        disposition_id = @dispositionId,
-        sub_disposition_id = @subDispositionId,
-        callback_at = @callbackAt,
-        notes = @notes,
-        status = @status,
-        attempt_count = @attemptCount,
-        last_attempt_at = CURRENT_TIMESTAMP,
-        cooldown_until = @cooldownUntil,
-        call_outcome = @callOutcome,
-        is_reassigned = 0,
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = @leadId
-    `).run({
-      leadId,
-      dispositionId,
-      subDispositionId: subDispositionId || null,
-      callbackAt: callbackAt || null,
-      notes: updatedNotes,
-      status: targetStatus,
-      attemptCount: nextAttemptCount,
-      cooldownUntil: cooldownUntil,
-      callOutcome: finalCallOutcome,
-    });
-
-    // Automatically recalculate composite Lead Ranking Score (0-100) if enabled
-    let newScore = currentLead.priority_score ?? currentLead.raw_attributes?.score ?? 50;
-    try {
-      const scoringCfg = ScoringService.getScoringConfig(currentLead.campaign_id);
-      if (scoringCfg.auto_recalculate_on_call) {
-        newScore = ScoringService.recalculateLead(leadId, scoringCfg);
-      }
-    } catch (sErr) {
-      console.error("Failed to recalculate lead score:", sErr);
-    }
-
     const counselorName = currentUser?.name || currentLead.assigned_user_name || "Counselor";
     const counselorId = currentUser?.id || currentLead.assigned_to || null;
     const counselorRole = currentUser?.role || "counselor";
 
-    // 1. Audit Trail: Call Disposition outcome or Unreachable Attempt
-    if (isUnreachable) {
-      const title = `Attempt #${nextAttemptCount}: ${disp?.name || "Unreachable"}`;
-      const desc = nextAttemptCount >= maxAttempts
-        ? `Student unreachable. Max attempts exhausted (${nextAttemptCount}/${maxAttempts}). Lead marked as Unreachable.`
-        : `Student unreachable. Attempt #${nextAttemptCount} logged. Cooldown active for ${cooldownHours}h (Next eligible retry at ${new Date(cooldownUntil!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`;
+    let newScore = currentLead.priority_score ?? currentLead.raw_attributes?.score ?? 50;
 
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "call_attempt",
-        title,
-        description: notes && notes.trim() ? `${desc} Note: ${notes.trim()}` : desc,
-        new_value: disp?.name || "Unreachable",
-        metadata: {
-          attempt_count: nextAttemptCount,
-          max_attempts: maxAttempts,
-          cooldown_until: cooldownUntil,
-          is_unreachable: true,
-          call_notes: notes || undefined,
-        },
-        performed_by_id: counselorId,
-        performed_by_name: counselorName,
-        performed_by_role: counselorRole,
-      });
-    } else if (dispositionId && disp) {
-      const title = `Call Connected: ${disp.name}${subDisp ? ` (${subDisp.name})` : ""}`;
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "disposition",
-        title,
-        description: notes && notes.trim() ? notes.trim() : `Call outcome recorded: ${disp.name}`,
-        new_value: disp.name,
-        metadata: {
-          disposition_id: dispositionId,
-          disposition_name: disp.name,
-          sub_disposition_id: subDispositionId,
-          sub_disposition_name: subDisp?.name,
-          color: disp.color,
-          score: disp.score,
-          call_notes: notes || undefined,
-          call_outcome: "answered",
-        },
-        performed_by_id: counselorId,
-        performed_by_name: counselorName,
-        performed_by_role: counselorRole,
-      });
-    }
+    withDbRetry(() => {
+      db.transaction(() => {
+        db.prepare(`
+          UPDATE leads
+          SET 
+            disposition_id = @dispositionId,
+            sub_disposition_id = @subDispositionId,
+            callback_at = @callbackAt,
+            notes = @notes,
+            status = @status,
+            attempt_count = @attemptCount,
+            last_attempt_at = CURRENT_TIMESTAMP,
+            cooldown_until = @cooldownUntil,
+            call_outcome = @callOutcome,
+            is_reassigned = 0,
+            updated_at = CURRENT_TIMESTAMP
+          WHERE id = @leadId
+        `).run({
+          leadId,
+          dispositionId,
+          subDispositionId: subDispositionId || null,
+          callbackAt: callbackAt || null,
+          notes: updatedNotes,
+          status: targetStatus,
+          attemptCount: nextAttemptCount,
+          cooldownUntil: cooldownUntil,
+          callOutcome: finalCallOutcome,
+        });
 
-    // 2. Audit Trail: Lifecycle stage transition
-    if (targetStatus && targetStatus !== currentLead.status) {
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "stage_change",
-        title: `Stage Changed: ${currentLead.status} → ${targetStatus}`,
-        description: `Lead status updated to "${targetStatus}"`,
-        old_value: currentLead.status,
-        new_value: targetStatus,
-        performed_by_id: counselorId,
-        performed_by_name: counselorName,
-        performed_by_role: counselorRole,
-      });
-    }
+        // Automatically recalculate composite Lead Ranking Score (0-100) if enabled
+        try {
+          const scoringCfg = ScoringService.getScoringConfig(currentLead.campaign_id);
+          if (scoringCfg.auto_recalculate_on_call) {
+            newScore = ScoringService.recalculateLead(leadId, scoringCfg);
+          }
+        } catch (sErr) {
+          console.error("Failed to recalculate lead score:", sErr);
+        }
 
-    // 3. Audit Trail: Scheduled callback
-    if (callbackAt) {
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "callback_scheduled",
-        title: "Follow-up Callback Scheduled",
-        description: `Scheduled callback for ${new Date(callbackAt).toLocaleString()}`,
-        new_value: callbackAt,
-        metadata: { callback_at: callbackAt },
-        performed_by_id: counselorId,
-        performed_by_name: counselorName,
-        performed_by_role: counselorRole,
-      });
-    }
+        // 1. Audit Trail: Call Disposition outcome or Unreachable Attempt
+        if (isUnreachable) {
+          const title = `Attempt #${nextAttemptCount}: ${disp?.name || "Unreachable"}`;
+          const desc = nextAttemptCount >= maxAttempts
+            ? `Student unreachable. Max attempts exhausted (${nextAttemptCount}/${maxAttempts}). Lead marked as Unreachable.`
+            : `Student unreachable. Attempt #${nextAttemptCount} logged. Cooldown active for ${cooldownHours}h (Next eligible retry at ${new Date(cooldownUntil!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`;
 
-    // 4. Audit Trail: Standalone note if added without disposition
-    if (notes && notes.trim() && !dispositionId) {
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "note",
-        title: "Counselor Interaction Note",
-        description: notes.trim(),
-        performed_by_name: counselorName,
-      });
-    }
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "call_attempt",
+            title,
+            description: notes && notes.trim() ? `${desc} Note: ${notes.trim()}` : desc,
+            new_value: disp?.name || "Unreachable",
+            metadata: {
+              attempt_count: nextAttemptCount,
+              max_attempts: maxAttempts,
+              cooldown_until: cooldownUntil,
+              is_unreachable: true,
+              call_notes: notes || undefined,
+            },
+            performed_by_id: counselorId,
+            performed_by_name: counselorName,
+            performed_by_role: counselorRole,
+          });
+        } else if (dispositionId && disp) {
+          const title = `Call Connected: ${disp.name}${subDisp ? ` (${subDisp.name})` : ""}`;
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "disposition",
+            title,
+            description: notes && notes.trim() ? notes.trim() : `Call outcome recorded: ${disp.name}`,
+            new_value: disp.name,
+            metadata: {
+              disposition_id: dispositionId,
+              disposition_name: disp.name,
+              sub_disposition_id: subDispositionId,
+              sub_disposition_name: subDisp?.name,
+              color: disp.color,
+              score: disp.score,
+              call_notes: notes || undefined,
+              call_outcome: "answered",
+            },
+            performed_by_id: counselorId,
+            performed_by_name: counselorName,
+            performed_by_role: counselorRole,
+          });
+        }
 
-    // High level activity log
-    db.prepare(`
-      INSERT INTO activity_logs (action_type, description, affected_count, metadata, performed_by)
-      VALUES ('DISPOSITION_LOGGED', @desc, 1, @meta, @performedBy)
-    `).run({
-      desc: `Logged disposition for Lead ${currentLead.lead_code}: ${disp?.name || 'Call Outcome'}`,
-      meta: JSON.stringify({
-        leadId,
-        dispositionId,
-        subDispositionId,
-        callbackAt,
-        status: targetStatus,
-        assigned_to: counselorId,
-        counselor_name: counselorName,
-        call_outcome: finalCallOutcome,
-      }),
-      performedBy: counselorName,
+        // 2. Audit Trail: Lifecycle stage transition
+        if (targetStatus && targetStatus !== currentLead.status) {
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "stage_change",
+            title: `Stage Changed: ${currentLead.status} → ${targetStatus}`,
+            description: `Lead status updated to "${targetStatus}"`,
+            old_value: currentLead.status,
+            new_value: targetStatus,
+            performed_by_id: counselorId,
+            performed_by_name: counselorName,
+            performed_by_role: counselorRole,
+          });
+        }
+
+        // 3. Audit Trail: Scheduled callback
+        if (callbackAt) {
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "callback_scheduled",
+            title: "Follow-up Callback Scheduled",
+            description: `Scheduled callback for ${new Date(callbackAt).toLocaleString()}`,
+            new_value: callbackAt,
+            metadata: { callback_at: callbackAt },
+            performed_by_id: counselorId,
+            performed_by_name: counselorName,
+            performed_by_role: counselorRole,
+          });
+        }
+
+        // 4. Audit Trail: Standalone note if added without disposition
+        if (notes && notes.trim() && !dispositionId) {
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "note",
+            title: "Counselor Interaction Note",
+            description: notes.trim(),
+            performed_by_name: counselorName,
+          });
+        }
+
+        // High level activity log
+        db.prepare(`
+          INSERT INTO activity_logs (action_type, description, affected_count, metadata, performed_by)
+          VALUES ('DISPOSITION_LOGGED', @desc, 1, @meta, @performedBy)
+        `).run({
+          desc: `Logged disposition for Lead ${currentLead.lead_code}: ${disp?.name || 'Call Outcome'}`,
+          meta: JSON.stringify({
+            leadId,
+            dispositionId,
+            subDispositionId,
+            callbackAt,
+            status: targetStatus,
+            assigned_to: counselorId,
+            counselor_name: counselorName,
+            call_outcome: finalCallOutcome,
+          }),
+          performedBy: counselorName,
+        });
+      })();
     });
 
     try {
@@ -3482,7 +3686,7 @@ export class LeadsService {
       WHERE leads.id = ?
     `).get(leadId) as any;
 
-    this.invalidateCache();
+    this.invalidateCache(currentLead.assigned_to || counselorId || undefined);
 
     const shouldMaskPhone = !currentUser || (currentUser.role !== "admin" && currentUser.role !== "team_lead");
 
@@ -4408,6 +4612,14 @@ export class LeadsService {
    * Retrieves counselor performance metrics and conversion funnel.
    */
   static getPerformanceMetrics(): { leaderboard: CounselorMetric[]; funnel: FunnelStage[] } {
+    const now = Date.now();
+    if (
+      this._performanceMetricsCache &&
+      now - this._performanceMetricsCache.timestamp < this.ANALYTICS_CACHE_TTL_MS
+    ) {
+      return this._performanceMetricsCache.data;
+    }
+
     const db = getDatabase();
     const counselors = db.prepare("SELECT id, name, avatar_color FROM users").all() as any[];
     const { startUtcIso, endUtcIso } = getIstTodayBounds();
@@ -4432,40 +4644,40 @@ export class LeadsService {
     }[];
     const callStatsMap = new Map(callStatsRows.map((r) => [r.user_id, r]));
 
-    const leaderboard: CounselorMetric[] = counselors.map((c) => {
-      // 1. Total assigned leads
-      const assignedCount = (db.prepare("SELECT COUNT(*) as count FROM leads WHERE assigned_to = ?").get(c.id) as any)?.count || 0;
+    const leadStatsRows = db.prepare(`
+      SELECT
+        assigned_to,
+        COUNT(*) as assigned_count,
+        SUM(CASE WHEN status != 'New' THEN 1 ELSE 0 END) as contacted_count,
+        SUM(CASE WHEN status = 'Admitted' THEN 1 ELSE 0 END) as admissions_count,
+        AVG(CAST(json_extract(raw_attributes, '$.score') AS INTEGER)) as avg_s
+      FROM leads
+      WHERE assigned_to IS NOT NULL
+      GROUP BY assigned_to
+    `).all() as {
+      assigned_to: string;
+      assigned_count: number;
+      contacted_count: number;
+      admissions_count: number;
+      avg_s: number | null;
+    }[];
+    const leadStatsMap = new Map(leadStatsRows.map((r) => [r.assigned_to, r]));
 
-      // 2. Calls logged today (from authoritative callsync_logs table in IST)
+    const leaderboard: CounselorMetric[] = counselors.map((c) => {
+      const lStats = leadStatsMap.get(c.id);
+      const assignedCount = lStats?.assigned_count || 0;
+      const contactedCount = lStats?.contacted_count || 0;
+      const admissionsCount = lStats?.admissions_count || 0;
+
+      // Calls logged today (from authoritative callsync_logs table in IST)
       const callStatsToday = callStatsMap.get(c.id);
       const callsToday = callStatsToday?.total_calls || 0;
       const connectedCallsToday = callStatsToday?.connected_calls || 0;
       const unreachableCallsToday = callStatsToday?.unreachable_calls || 0;
       const durationTodaySec = callStatsToday?.duration_sec || 0;
 
-      // 3. Contacted leads count
-      const contactedCount = (db.prepare(`
-        SELECT COUNT(*) as count 
-        FROM leads 
-        WHERE assigned_to = ? AND status != 'New'
-      `).get(c.id) as any)?.count || 0;
-
-      // 4. Admitted leads
-      const admissionsCount = (db.prepare(`
-        SELECT COUNT(*) as count 
-        FROM leads 
-        WHERE assigned_to = ? AND status = 'Admitted'
-      `).get(c.id) as any)?.count || 0;
-
-      // 5. Avg lead score
-      const avgScoreRow = db.prepare(`
-        SELECT AVG(CAST(json_extract(raw_attributes, '$.score') AS INTEGER)) as avg_s
-        FROM leads 
-        WHERE assigned_to = ?
-      `).get(c.id) as any;
-
       const contactRate = assignedCount > 0 ? Math.round((contactedCount / assignedCount) * 100) : 0;
-      const avgScore = avgScoreRow?.avg_s ? Math.round(avgScoreRow.avg_s) : 0;
+      const avgScore = lStats?.avg_s ? Math.round(lStats.avg_s) : 0;
 
       return {
         counselor_id: c.id,
@@ -4490,22 +4702,22 @@ export class LeadsService {
       .prepare("SELECT id, label FROM disposition_categories WHERE is_funnel_stage = 1 ORDER BY display_order ASC")
       .all() as { id: string; label: string }[];
 
+    const catCountRows = db
+      .prepare(
+        `SELECT d.category, COUNT(*) as count
+         FROM leads l
+         JOIN dispositions d ON l.disposition_id = d.id
+         GROUP BY d.category`
+      )
+      .all() as { category: string; count: number }[];
+    const catCountMap = new Map(catCountRows.map((r) => [r.category, r.count]));
+
     const stagesRaw: { stage: string; count: number }[] = [
       { stage: "Total Leads", count: totalLeads },
-      ...funnelCategories.map((cat) => {
-        const count =
-          (
-            db
-              .prepare(
-                `SELECT COUNT(*) as count
-                 FROM leads l
-                 JOIN dispositions d ON l.disposition_id = d.id
-                 WHERE d.category = ?`
-              )
-              .get(cat.id) as any
-          )?.count || 0;
-        return { stage: cat.label, count };
-      }),
+      ...funnelCategories.map((cat) => ({
+        stage: cat.label,
+        count: catCountMap.get(cat.id) || 0,
+      })),
     ];
 
     const funnel: FunnelStage[] = stagesRaw.map((s, idx) => {
@@ -4520,7 +4732,9 @@ export class LeadsService {
       };
     });
 
-    return { leaderboard, funnel };
+    const result = { leaderboard, funnel };
+    this._performanceMetricsCache = { data: result, timestamp: now };
+    return result;
   }
 
   /**
@@ -4536,131 +4750,135 @@ export class LeadsService {
     const existing = db.prepare("SELECT * FROM leads WHERE id = ?").get(leadId) as any;
     if (!existing) throw new Error(`Lead ${leadId} not found`);
 
-    if (field === "status") {
-      const isExempt =
-        options?.currentUser?.role === "admin" ||
-        options?.currentUser?.role === "team_lead";
-      if (options?.currentUser && !isExempt && !options?.overridePolicy) {
-        throw new Error(
-          "Policy Restriction: Lead stage is calculated automatically by CRM from validated call outcomes. Manual stage change requires Supervisor (Admin or Team Lead) permission."
-        );
-      }
-      db.prepare("UPDATE leads SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value, leadId);
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "stage_change",
-        title: `Stage Changed: ${existing.status} → ${value}${isExempt ? " (Supervisor Override)" : ""}`,
-        description: `Stage updated directly to "${value}"`,
-        old_value: existing.status,
-        new_value: String(value),
-        performed_by_name: options?.currentUser?.name || "User",
-      });
-    } else if (field === "assigned_to") {
-      // Enforce Counselor Lock Policy
-      const policyCheck = PolicyService.validateReassignment({
-        leadId,
-        newUserId: value || null,
-        currentUser: options?.currentUser,
-        overridePolicy: options?.overridePolicy,
-      });
+    withDbRetry(() => {
+      db.transaction(() => {
+        if (field === "status") {
+          const isExempt =
+            options?.currentUser?.role === "admin" ||
+            options?.currentUser?.role === "team_lead";
+          if (options?.currentUser && !isExempt && !options?.overridePolicy) {
+            throw new Error(
+              "Policy Restriction: Lead stage is calculated automatically by CRM from validated call outcomes. Manual stage change requires Supervisor (Admin or Team Lead) permission."
+            );
+          }
+          db.prepare("UPDATE leads SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value, leadId);
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "stage_change",
+            title: `Stage Changed: ${existing.status} → ${value}${isExempt ? " (Supervisor Override)" : ""}`,
+            description: `Stage updated directly to "${value}"`,
+            old_value: existing.status,
+            new_value: String(value),
+            performed_by_name: options?.currentUser?.name || "User",
+          });
+        } else if (field === "assigned_to") {
+          // Enforce Counselor Lock Policy
+          const policyCheck = PolicyService.validateReassignment({
+            leadId,
+            newUserId: value || null,
+            currentUser: options?.currentUser,
+            overridePolicy: options?.overridePolicy,
+          });
 
-      if (!policyCheck.allowed) {
-        throw new Error(policyCheck.message || "Reassignment blocked by Counselor Ownership Lock Policy");
-      }
+          if (!policyCheck.allowed) {
+            throw new Error(policyCheck.message || "Reassignment blocked by Counselor Ownership Lock Policy");
+          }
 
-      this.applyReassignmentHandoff(db, leadId, value || null);
-      db.prepare("UPDATE leads SET assigned_to = ?, assigned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value || null, leadId);
-      const user = value ? (db.prepare("SELECT name FROM users WHERE id = ?").get(value) as { name: string } | undefined) : undefined;
-      const counselorName = user ? user.name : (value ? "Counselor" : "Unassigned");
-      const performerRole = options?.currentUser?.role === "team_lead" ? "Team Leader" : "Admin";
+          this.applyReassignmentHandoff(db, leadId, value || null);
+          db.prepare("UPDATE leads SET assigned_to = ?, assigned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value || null, leadId);
+          const user = value ? (db.prepare("SELECT name FROM users WHERE id = ?").get(value) as { name: string } | undefined) : undefined;
+          const counselorName = user ? user.name : (value ? "Counselor" : "Unassigned");
+          const performerRole = options?.currentUser?.role === "team_lead" ? "Team Leader" : "Admin";
 
-      const title = policyCheck.is_override
-        ? `Counselor Lock Overridden: Assigned to ${counselorName}`
-        : `Assigned to: ${counselorName}`;
+          const title = policyCheck.is_override
+            ? `Counselor Lock Overridden: Assigned to ${counselorName}`
+            : `Assigned to: ${counselorName}`;
 
-      const description = policyCheck.is_override
-        ? `Manual override by ${performerRole} (previous call with ${policyCheck.counselor_name} was ${policyCheck.days_since_call}d ago)`
-        : `Ownership updated to ${counselorName}`;
+          const description = policyCheck.is_override
+            ? `Manual override by ${performerRole} (previous call with ${policyCheck.counselor_name} was ${policyCheck.days_since_call}d ago)`
+            : `Ownership updated to ${counselorName}`;
 
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "assigned",
-        title,
-        description,
-        old_value: existing.assigned_to ? String(existing.assigned_to) : "Unassigned",
-        new_value: counselorName,
-        metadata: policyCheck.is_override
-          ? { is_override: true, days_since_call: policyCheck.days_since_call, previous_counselor: policyCheck.counselor_name }
-          : null,
-        performed_by_name: options?.currentUser?.name || performerRole,
-      });
-    } else if (field === "disposition_id") {
-      db.prepare("UPDATE leads SET disposition_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value || null, leadId);
-      const disp = value ? (db.prepare("SELECT name, color, score FROM dispositions WHERE id = ?").get(value) as any) : null;
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "disposition",
-        title: `Disposition: ${disp ? disp.name : "Cleared"}`,
-        description: disp ? `Call outcome marked as ${disp.name}` : "Disposition removed",
-        new_value: disp?.name || null,
-        metadata: disp ? { color: disp.color, score: disp.score } : null,
-        performed_by_name: "Counselor",
-      });
-    } else if (field === "campaign_id") {
-      db.prepare("UPDATE leads SET campaign_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value || null, leadId);
-      const camp = value ? (db.prepare("SELECT name FROM campaigns WHERE id = ?").get(value) as { name: string } | undefined) : undefined;
-      const newCampName = camp ? camp.name : (value ? "Campaign" : "None / Unassigned");
-      const oldCamp = existing.campaign_id ? (db.prepare("SELECT name FROM campaigns WHERE id = ?").get(existing.campaign_id) as { name: string } | undefined)?.name : "None";
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "field_update",
-        title: `Campaign Re-attributed: ${newCampName}`,
-        description: `Lead transferred from "${oldCamp}" to "${newCampName}"`,
-        old_value: oldCamp,
-        new_value: newCampName,
-        performed_by_name: "Admin",
-      });
-    } else if (field === "phone") {
-      // If the incoming value is masked, staff didn't type a new number; preserve existing raw digits
-      if (!isMaskedPhone(value) && value && value.trim() !== existing.phone) {
-        db.prepare("UPDATE leads SET phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value.trim(), leadId);
-        this.logLeadActivity({
-          lead_id: leadId,
-          activity_type: "field_update",
-          title: "Student Phone Updated",
-          description: `Phone number updated by ${options?.currentUser?.name || "Staff"}`,
-          performed_by_name: options?.currentUser?.name || "Staff",
-        });
-      }
-    } else if (field === "tags") {
-      const tagsArr = Array.isArray(value) ? value : [];
-      db.prepare("UPDATE leads SET tags = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(JSON.stringify(tagsArr), leadId);
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "field_update",
-        title: "Lead Tags Updated",
-        description: tagsArr.length > 0 ? `Active tags: ${tagsArr.join(", ")}` : "All tags cleared",
-        new_value: tagsArr.join(", "),
-        performed_by_name: "Counselor",
-      });
-    } else {
-      // Attribute field (e.g. score, school, city, stream)
-      const attrs = this.safeParseJson(existing.raw_attributes);
-      const oldValue = attrs[field];
-      attrs[field] = value;
-      db.prepare("UPDATE leads SET raw_attributes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(JSON.stringify(attrs), leadId);
-      this.logLeadActivity({
-        lead_id: leadId,
-        activity_type: "field_update",
-        title: `Field Updated: ${field}`,
-        description: `Changed from "${oldValue ?? "—"}" to "${value}"`,
-        old_value: oldValue !== undefined ? String(oldValue) : null,
-        new_value: String(value),
-        performed_by_name: "User",
-      });
-    }
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "assigned",
+            title,
+            description,
+            old_value: existing.assigned_to ? String(existing.assigned_to) : "Unassigned",
+            new_value: counselorName,
+            metadata: policyCheck.is_override
+              ? { is_override: true, days_since_call: policyCheck.days_since_call, previous_counselor: policyCheck.counselor_name }
+              : null,
+            performed_by_name: options?.currentUser?.name || performerRole,
+          });
+        } else if (field === "disposition_id") {
+          db.prepare("UPDATE leads SET disposition_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value || null, leadId);
+          const disp = value ? (db.prepare("SELECT name, color, score FROM dispositions WHERE id = ?").get(value) as any) : null;
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "disposition",
+            title: `Disposition: ${disp ? disp.name : "Cleared"}`,
+            description: disp ? `Call outcome marked as ${disp.name}` : "Disposition removed",
+            new_value: disp?.name || null,
+            metadata: disp ? { color: disp.color, score: disp.score } : null,
+            performed_by_name: "Counselor",
+          });
+        } else if (field === "campaign_id") {
+          db.prepare("UPDATE leads SET campaign_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value || null, leadId);
+          const camp = value ? (db.prepare("SELECT name FROM campaigns WHERE id = ?").get(value) as { name: string } | undefined) : undefined;
+          const newCampName = camp ? camp.name : (value ? "Campaign" : "None / Unassigned");
+          const oldCamp = existing.campaign_id ? (db.prepare("SELECT name FROM campaigns WHERE id = ?").get(existing.campaign_id) as { name: string } | undefined)?.name : "None";
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "field_update",
+            title: `Campaign Re-attributed: ${newCampName}`,
+            description: `Lead transferred from "${oldCamp}" to "${newCampName}"`,
+            old_value: oldCamp,
+            new_value: newCampName,
+            performed_by_name: "Admin",
+          });
+        } else if (field === "phone") {
+          // If the incoming value is masked, staff didn't type a new number; preserve existing raw digits
+          if (!isMaskedPhone(value) && value && value.trim() !== existing.phone) {
+            db.prepare("UPDATE leads SET phone = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(value.trim(), leadId);
+            this.logLeadActivity({
+              lead_id: leadId,
+              activity_type: "field_update",
+              title: "Student Phone Updated",
+              description: `Phone number updated by ${options?.currentUser?.name || "Staff"}`,
+              performed_by_name: options?.currentUser?.name || "Staff",
+            });
+          }
+        } else if (field === "tags") {
+          const tagsArr = Array.isArray(value) ? value : [];
+          db.prepare("UPDATE leads SET tags = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(JSON.stringify(tagsArr), leadId);
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "field_update",
+            title: "Lead Tags Updated",
+            description: tagsArr.length > 0 ? `Active tags: ${tagsArr.join(", ")}` : "All tags cleared",
+            new_value: tagsArr.join(", "),
+            performed_by_name: "Counselor",
+          });
+        } else {
+          // Attribute field (e.g. score, school, city, stream)
+          const attrs = this.safeParseJson(existing.raw_attributes);
+          const oldValue = attrs[field];
+          attrs[field] = value;
+          db.prepare("UPDATE leads SET raw_attributes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(JSON.stringify(attrs), leadId);
+          this.logLeadActivity({
+            lead_id: leadId,
+            activity_type: "field_update",
+            title: `Field Updated: ${field}`,
+            description: `Changed from "${oldValue ?? "—"}" to "${value}"`,
+            old_value: oldValue !== undefined ? String(oldValue) : null,
+            new_value: String(value),
+            performed_by_name: "User",
+          });
+        }
+      })();
+    });
 
-    this.invalidateCache();
+    this.invalidateCache(existing.assigned_to || options?.currentUser?.id || undefined);
     try {
       SyncService.publish("lead_updated", "FIELD_UPDATED", {
         entityId: leadId,
@@ -4720,7 +4938,7 @@ export class LeadsService {
       });
     }
 
-    this.invalidateCache();
+    this.invalidateCache(existing.assigned_to || undefined);
     try {
       SyncService.publish("lead_updated", "TAGS_UPDATED", {
         entityId: leadId,
@@ -4926,14 +5144,86 @@ export class LeadsService {
     };
   }
 
+  private static buildJsonFacetCondition(
+    jsonExpr: string,
+    values: string[],
+    paramPrefix: string,
+    startIndex: number,
+    queryParams: Record<string, any>
+  ): { condition: string | null; nextIndex: number } {
+    let idx = startIndex;
+    const hasEmpty = values.includes("__empty__");
+    const nonEmptyVals = values.filter((v) => v !== "__empty__");
+    const facetConds: string[] = [];
+
+    if (hasEmpty) {
+      facetConds.push(`(${jsonExpr} IS NULL OR TRIM(CAST(${jsonExpr} AS TEXT)) = '')`);
+    }
+    if (nonEmptyVals.length > 0) {
+      const placeholders = nonEmptyVals.map((val) => {
+        const paramKey = `${paramPrefix}_${idx++}`;
+        queryParams[paramKey] = val;
+        return `@${paramKey}`;
+      });
+      facetConds.push(`${jsonExpr} IN (${placeholders.join(", ")})`);
+    }
+
+    return {
+      condition: facetConds.length > 0 ? `(${facetConds.join(" OR ")})` : null,
+      nextIndex: idx,
+    };
+  }
+
+  private static appendAnalyticsFacetConditions(
+    facets: Record<string, string[]> | undefined,
+    tableAlias: string,
+    paramPrefix: string,
+    conditions: string[],
+    queryParams: Record<string, any>
+  ): void {
+    if (!facets) return;
+    let idx = 0;
+    for (const [keyName, values] of Object.entries(facets)) {
+      const cleanKey = keyName.replace(/[^a-zA-Z0-9_]/g, "");
+      if (!cleanKey || !Array.isArray(values) || values.length === 0) continue;
+      const cleanVals = values.map((v) => String(v).trim()).filter(Boolean);
+      if (cleanVals.length === 0) continue;
+      const jsonExpr = `json_extract(${tableAlias}.raw_attributes, '$.${cleanKey}')`;
+      const { condition, nextIndex } = this.buildJsonFacetCondition(
+        jsonExpr,
+        cleanVals,
+        paramPrefix,
+        idx,
+        queryParams
+      );
+      idx = nextIndex;
+      if (condition) {
+        conditions.push(condition);
+      }
+    }
+  }
+
   /**
    * Generates a comprehensive filtered analytics report with dynamic date/time ranges,
    * counselor workloads, conversion funnels, campaign ROI, dispositions, and tabular drilldowns.
    */
   static getFilteredAnalyticsReport(
     params: AnalyticsReportParams,
-    userScope?: UserScope
+    userScope?: UserScope,
+    options?: { numbersOnly?: boolean }
   ): AnalyticsReportData {
+    const numbersOnly = Boolean(options?.numbersOnly);
+    const cacheKey = JSON.stringify({
+      scope: userScope ? (userScope.canViewAllLeads ? "all" : `user_${userScope.userId}`) : "anon",
+      numbersOnly,
+      params,
+    });
+    const now = Date.now();
+    const cached = this._analyticsReportCacheMap.get(cacheKey);
+    if (cached && now - cached.timestamp < this.ANALYTICS_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
     const db = getDatabase();
 
     // 1. Resolve IST (+05:30) date range from preset or explicit bounds
@@ -4990,6 +5280,8 @@ export class LeadsService {
       queryParams.min_score = params.min_score;
     }
 
+    this.appendAnalyticsFacetConditions(params.facets, "leads", "l_facet", conditions, queryParams);
+
     if (sqlDateFrom) {
       conditions.push("REPLACE(SUBSTR(leads.created_at, 1, 19), 'T', ' ') >= @date_from");
       queryParams.date_from = sqlDateFrom;
@@ -5032,6 +5324,7 @@ export class LeadsService {
       (params.stream && params.stream !== "all") ||
       (params.disposition_id && params.disposition_id !== "all") ||
       (typeof params.min_score === "number" && params.min_score > 0) ||
+      (params.facets && Object.values(params.facets).some((v) => Array.isArray(v) && v.length > 0)) ||
       params.assigned_to === "unassigned"
     );
 
@@ -5076,6 +5369,7 @@ export class LeadsService {
       csConditions.push("CAST(json_extract(l.raw_attributes, '$.score') AS INTEGER) >= @cs_min_score");
       csParams.cs_min_score = params.min_score;
     }
+    this.appendAnalyticsFacetConditions(params.facets, "l", "cs_facet", csConditions, csParams);
     if (dateFrom) {
       csConditions.push("cs.call_timestamp >= @cs_from");
       csParams.cs_from = dateFrom;
@@ -5086,8 +5380,10 @@ export class LeadsService {
     }
 
     const csWhere = csConditions.length > 0 ? `WHERE ${csConditions.join(" AND ")}` : "";
-    const filteredCallsCte = `
-      WITH filtered_calls AS (
+    db.exec("DROP TABLE IF EXISTS temp_filtered_calls;");
+    try {
+      db.prepare(`
+        CREATE TEMP TABLE temp_filtered_calls AS
         SELECT
           cs.*,
           COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id,
@@ -5096,38 +5392,154 @@ export class LeadsService {
         LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
         ${csJoin}
         ${csWhere}
-      )
-    `;
+      `).run(csParams);
 
-    const csAggRow = db.prepare(`
-      ${filteredCallsCte}
-      SELECT
-        COUNT(*) AS totalCalls,
-        SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
-        SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
-        SUM(CASE WHEN dir = 'missed' THEN 1 ELSE 0 END) AS totalMissed,
-        SUM(CASE WHEN dir = 'rejected' THEN 1 ELSE 0 END) AS totalRejected,
-        SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
-        SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
-        SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
-        SUM(CASE WHEN dir = 'outbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS outboundConnected,
-        SUM(CASE WHEN dir = 'outbound' AND duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS outboundShortDrop,
-        SUM(CASE WHEN dir = 'outbound' AND duration_sec = 0 THEN 1 ELSE 0 END) AS outboundUnanswered,
-        SUM(CASE WHEN dir = 'inbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS inboundConnected,
-        SUM(CASE WHEN COALESCE(never_attended, 0) = 1 THEN 1 ELSE 0 END) AS neverAttendedCount,
-        COUNT(DISTINCT phone_digits) AS totalUniqueCalls,
-        COUNT(DISTINCT CASE WHEN dir = 'outbound' THEN phone_digits END) AS totalUniqueDialled,
-        COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS totalUniqueConnected,
-        COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
-        COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
-        COALESCE(SUM(CASE WHEN dir = 'outbound' THEN duration_sec ELSE 0 END), 0) AS outboundDurationSec,
-        COALESCE(SUM(CASE WHEN dir = 'inbound' THEN duration_sec ELSE 0 END), 0) AS inboundDurationSec,
-        COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
-        SUM(CASE WHEN ring_sec IS NOT NULL THEN 1 ELSE 0 END) AS ringCount,
-        SUM(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END) AS matchedCallsCount,
-        SUM(CASE WHEN lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCallsCount
-      FROM filtered_calls
-    `).get(csParams) as any;
+      if (numbersOnly) {
+        const groupedNumbersRows = db.prepare(`
+          WITH grouped AS (
+            SELECT
+              phone_digits AS phoneDigits,
+              MAX(contact_number) AS displayNumber,
+              MAX(lead_id) AS leadId,
+              GROUP_CONCAT(DISTINCT NULLIF(TRIM(COALESCE(caller_name, '')), '')) AS callerNamesRaw,
+              COUNT(*) AS totalCalls,
+              SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS dialledCount,
+              SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS inboundCount,
+              SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS missedCount,
+              SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCount,
+              SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCount,
+              SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCount,
+              COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
+              COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
+              MAX(call_timestamp) AS lastCallAt,
+              MAX(printf('%s|%s|%d', call_timestamp, COALESCE(call_type, 'outgoing'), duration_sec)) AS lastCallComposite
+            FROM temp_filtered_calls
+            GROUP BY phone_digits
+          )
+          SELECT
+            g.*,
+            l.lead_code AS leadCode,
+            l.name AS leadName,
+            l.status AS leadStatus,
+            c.name AS campaignName,
+            d.name AS lastDisposition
+          FROM grouped g
+          LEFT JOIN leads l ON g.leadId = l.id
+          LEFT JOIN campaigns c ON l.campaign_id = c.id
+          LEFT JOIN dispositions d ON l.disposition_id = d.id
+        `).all({ min_sec: MIN_CONNECTED_SEC, short_max: MIN_CONNECTED_SEC - 1 }) as any[];
+
+        let mappedNumbers: NumberCalledRow[] = groupedNumbersRows.map((r) => {
+          const parts = String(r.lastCallComposite || "").split("|");
+          const lastCallType = parts[1] || "outgoing";
+          const lastDurationSec = parseInt(parts[2] || "0", 10) || 0;
+          const totalCallsNum = r.totalCalls || 0;
+          const totalDurNum = r.totalDurationSec || 0;
+          return {
+            phoneDigits: r.phoneDigits || "",
+            displayNumber: r.displayNumber || r.phoneDigits || "",
+            leadId: r.leadId || null,
+            leadCode: r.leadCode || null,
+            leadName: r.leadName || null,
+            leadStatus: r.leadStatus || null,
+            campaignName: r.campaignName || null,
+            callerNames: r.callerNamesRaw
+              ? String(r.callerNamesRaw).split(",").map((s) => s.trim()).filter(Boolean)
+              : [],
+            totalCalls: totalCallsNum,
+            dialledCount: r.dialledCount || 0,
+            inboundCount: r.inboundCount || 0,
+            missedCount: r.missedCount || 0,
+            connectedCount: r.connectedCount || 0,
+            shortDropCount: r.shortDropCount || 0,
+            unansweredCount: r.unansweredCount || 0,
+            totalDurationSec: totalDurNum,
+            avgDurationSec: totalCallsNum > 0 ? Math.round(totalDurNum / totalCallsNum) : 0,
+            totalRingSec: r.totalRingSec || 0,
+            lastCallAt: r.lastCallAt || "",
+            lastCallType,
+            lastDurationSec,
+            lastDisposition: r.lastDisposition || null,
+          };
+        });
+
+        if (params.numbers_search && params.numbers_search.trim()) {
+          const q = params.numbers_search.trim().toLowerCase();
+          mappedNumbers = mappedNumbers.filter(
+            (n) =>
+              n.phoneDigits.toLowerCase().includes(q) ||
+              n.displayNumber.toLowerCase().includes(q) ||
+              (n.leadName && n.leadName.toLowerCase().includes(q)) ||
+              (n.leadCode && n.leadCode.toLowerCase().includes(q)) ||
+              n.callerNames.some((cn) => cn.toLowerCase().includes(q))
+          );
+        }
+        if (params.numbers_direction && params.numbers_direction !== "all") {
+          if (params.numbers_direction === "outbound") mappedNumbers = mappedNumbers.filter((n) => n.dialledCount > 0);
+          else if (params.numbers_direction === "inbound") mappedNumbers = mappedNumbers.filter((n) => n.inboundCount > 0);
+          else if (params.numbers_direction === "missed") mappedNumbers = mappedNumbers.filter((n) => n.missedCount > 0);
+        }
+        if (params.numbers_connected && params.numbers_connected !== "all") {
+          if (params.numbers_connected === "connected") mappedNumbers = mappedNumbers.filter((n) => n.connectedCount > 0);
+          else if (params.numbers_connected === "unconnected") mappedNumbers = mappedNumbers.filter((n) => n.connectedCount === 0);
+        }
+
+        const numbersSort = params.numbers_sort || "lastCallAt";
+        mappedNumbers.sort((a, b) => {
+          if (numbersSort === "totalCalls") return b.totalCalls - a.totalCalls;
+          if (numbersSort === "totalDurationSec") return b.totalDurationSec - a.totalDurationSec;
+          if (numbersSort === "connectedCount") return b.connectedCount - a.connectedCount;
+          return String(b.lastCallAt).localeCompare(String(a.lastCallAt));
+        });
+
+        const numbersTotal = mappedNumbers.length;
+        const numbersPageSize = params.numbers_page_size && params.numbers_page_size > 0 ? params.numbers_page_size : 25;
+        const numbersPage = params.numbers_page && params.numbers_page > 0 ? params.numbers_page : 1;
+        const startIdx = (numbersPage - 1) * numbersPageSize;
+        const pagedNumbers = mappedNumbers.slice(startIdx, startIdx + numbersPageSize);
+
+        const numbersOnlyResult = {
+          numbersCalled: {
+            rows: pagedNumbers,
+            total: numbersTotal,
+            page: numbersPage,
+            pageSize: numbersPageSize,
+          },
+        } as AnalyticsReportData;
+        if (this._analyticsReportCacheMap.size > 100) this._analyticsReportCacheMap.clear();
+        this._analyticsReportCacheMap.set(cacheKey, { data: numbersOnlyResult, timestamp: now });
+        return numbersOnlyResult;
+      }
+
+      const csAggRow = db.prepare(`
+        SELECT
+          COUNT(*) AS totalCalls,
+          SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
+          SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
+          SUM(CASE WHEN dir = 'missed' THEN 1 ELSE 0 END) AS totalMissed,
+          SUM(CASE WHEN dir = 'rejected' THEN 1 ELSE 0 END) AS totalRejected,
+          SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
+          SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
+          SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
+          SUM(CASE WHEN dir = 'outbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS outboundConnected,
+          SUM(CASE WHEN dir = 'outbound' AND duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS outboundShortDrop,
+          SUM(CASE WHEN dir = 'outbound' AND duration_sec = 0 THEN 1 ELSE 0 END) AS outboundUnanswered,
+          SUM(CASE WHEN dir = 'inbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS inboundConnected,
+          SUM(CASE WHEN COALESCE(never_attended, 0) = 1 THEN 1 ELSE 0 END) AS neverAttendedCount,
+          COUNT(DISTINCT phone_digits) AS totalUniqueCalls,
+          COUNT(DISTINCT CASE WHEN dir = 'outbound' THEN phone_digits END) AS totalUniqueDialled,
+          COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS totalUniqueConnected,
+          COUNT(DISTINCT CASE WHEN dir = 'outbound' AND lead_id IS NOT NULL THEN lead_id END) AS leadsDialled,
+          COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
+          COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
+          COALESCE(SUM(CASE WHEN dir = 'outbound' THEN duration_sec ELSE 0 END), 0) AS outboundDurationSec,
+          COALESCE(SUM(CASE WHEN dir = 'inbound' THEN duration_sec ELSE 0 END), 0) AS inboundDurationSec,
+          COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
+          SUM(CASE WHEN ring_sec IS NOT NULL THEN 1 ELSE 0 END) AS ringCount,
+          SUM(CASE WHEN lead_id IS NOT NULL THEN 1 ELSE 0 END) AS matchedCallsCount,
+          SUM(CASE WHEN lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCallsCount
+        FROM temp_filtered_calls
+      `).get({ min_sec: MIN_CONNECTED_SEC, short_max: MIN_CONNECTED_SEC - 1 }) as any;
 
     // Verification tally in same IST window
     const actConditions: string[] = ["la.activity_type IN ('disposition', 'call_attempt')"];
@@ -5170,6 +5582,7 @@ export class LeadsService {
       actConditions.push("CAST(json_extract(l.raw_attributes, '$.score') AS INTEGER) >= @act_min_score");
       actParams.act_min_score = params.min_score;
     }
+    this.appendAnalyticsFacetConditions(params.facets, "l", "act_facet", actConditions, actParams);
 
     const actWhere = `WHERE ${actConditions.join(" AND ")}`;
     const verifyAggRow = db.prepare(`
@@ -5183,9 +5596,8 @@ export class LeadsService {
     `).get(actParams) as any;
 
     const unloggedRow = db.prepare(`
-      ${filteredCallsCte}
       SELECT COUNT(*) AS cnt
-      FROM filtered_calls fc
+      FROM temp_filtered_calls fc
       WHERE fc.duration_sec >= @min_sec
         AND fc.lead_id IS NOT NULL
         AND NOT EXISTS (
@@ -5194,7 +5606,7 @@ export class LeadsService {
             AND la.activity_type IN ('disposition', 'call_attempt')
             AND json_extract(la.metadata, '$.call_log_id') = fc.id
         )
-    `).get(csParams) as { cnt: number } | undefined;
+    `).get({ min_sec: MIN_CONNECTED_SEC }) as { cnt: number } | undefined;
 
     const csTotalCalls = csAggRow?.totalCalls || 0;
     const csConnectedCalls = csAggRow?.connectedCalls || 0;
@@ -5222,6 +5634,7 @@ export class LeadsService {
       totalUniqueCalls: csTotalUniqueCalls,
       totalUniqueDialled: csAggRow?.totalUniqueDialled || 0,
       totalUniqueConnected: csTotalUniqueConnected,
+      leadsDialled: csAggRow?.leadsDialled || 0,
       totalDurationSec: csTotalDurationSec,
       connectedDurationSec: csConnectedDurationSec,
       outboundDurationSec: csAggRow?.outboundDurationSec || 0,
@@ -5385,16 +5798,14 @@ export class LeadsService {
     }));
 
     // 8. Disposition Breakdown (enriched with CallSync dial/duration/won/caller metrics)
-    const dispCallParams = { ...csParams, ...queryParams };
     const dispRows = db.prepare(`
-      ${filteredCallsCte}
-      , lead_call_stats AS (
+      WITH lead_call_stats AS (
         SELECT
           lead_id,
           COUNT(*) AS totalDials,
           SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
           COALESCE(SUM(duration_sec), 0) AS totalDurationSec
-        FROM filtered_calls
+        FROM temp_filtered_calls
         WHERE lead_id IS NOT NULL
         GROUP BY lead_id
       )
@@ -5417,21 +5828,20 @@ export class LeadsService {
       GROUP BY dispositions.id
       ORDER BY count DESC
       LIMIT 8
-    `).all(dispCallParams) as any[];
+    `).all({ ...queryParams, min_sec: MIN_CONNECTED_SEC }) as any[];
 
     const dispCallerRows = db.prepare(`
-      ${filteredCallsCte}
       SELECT
         leads.disposition_id AS disp_id,
         COALESCE(u.name, NULLIF(TRIM(fc.caller_name), ''), 'Unknown') AS caller_name,
         COUNT(*) AS call_count
-      FROM filtered_calls fc
+      FROM temp_filtered_calls fc
       JOIN leads ON fc.lead_id = leads.id
       LEFT JOIN users u ON u.id = fc.resolved_user_id
       ${whereClause ? `${whereClause} AND leads.disposition_id IS NOT NULL` : "WHERE leads.disposition_id IS NOT NULL"}
       GROUP BY leads.disposition_id, caller_name
       ORDER BY call_count DESC
-    `).all(dispCallParams) as { disp_id: string; caller_name: string; call_count: number }[];
+    `).all(queryParams) as { disp_id: string; caller_name: string; call_count: number }[];
 
     const dispCallersMap = new Map<string, { name: string; count: number }[]>();
     for (const cr of dispCallerRows) {
@@ -5470,7 +5880,6 @@ export class LeadsService {
     const activeCounselorIds = new Set(allActiveCounselors.map((c) => c.id));
 
     const csPerUserRows = db.prepare(`
-      ${filteredCallsCte}
       SELECT
         COALESCE(resolved_user_id, '__unmapped__') AS uid,
         COUNT(*) AS totalCalls,
@@ -5488,9 +5897,9 @@ export class LeadsService {
         COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
         SUM(CASE WHEN ring_sec IS NOT NULL THEN 1 ELSE 0 END) AS ringCount,
         SUM(CASE WHEN lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCallsCount
-      FROM filtered_calls
+      FROM temp_filtered_calls
       GROUP BY uid
-    `).all(csParams) as any[];
+    `).all({ min_sec: MIN_CONNECTED_SEC, short_max: MIN_CONNECTED_SEC - 1 }) as any[];
 
     const csUserMap = new Map<string, any>();
     const unmappedBucket = {
@@ -5556,11 +5965,10 @@ export class LeadsService {
     }
 
     const unloggedPerUserRows = db.prepare(`
-      ${filteredCallsCte}
       SELECT
         COALESCE(fc.resolved_user_id, '__unmapped__') AS uid,
         COUNT(*) AS logWithoutDispCount
-      FROM filtered_calls fc
+      FROM temp_filtered_calls fc
       WHERE fc.duration_sec >= @min_sec
         AND fc.lead_id IS NOT NULL
         AND NOT EXISTS (
@@ -5570,7 +5978,7 @@ export class LeadsService {
             AND json_extract(la.metadata, '$.call_log_id') = fc.id
         )
       GROUP BY uid
-    `).all(csParams) as { uid: string; logWithoutDispCount: number }[];
+    `).all({ min_sec: MIN_CONNECTED_SEC }) as { uid: string; logWithoutDispCount: number }[];
     const unloggedUserMap = new Map<string, number>();
     let unmappedLogWithoutDisp = 0;
     for (const ur of unloggedPerUserRows) {
@@ -5581,19 +5989,22 @@ export class LeadsService {
       }
     }
 
-    const counselorBreakdown = counselors.map((c) => {
-      const counselorParams = { ...queryParams, c_user_id: c.id };
-      const cWhere = whereClause ? `${whereClause} AND leads.assigned_to = @c_user_id` : "WHERE leads.assigned_to = @c_user_id";
+    const cAllWhere = whereClause ? `${whereClause} AND leads.assigned_to IS NOT NULL` : "WHERE leads.assigned_to IS NOT NULL";
+    const cLeadRows = db.prepare(`
+      SELECT
+        leads.assigned_to as uid,
+        COUNT(*) as total,
+        SUM(CASE WHEN leads.status != 'New' THEN 1 ELSE 0 END) as contacted,
+        SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1) THEN 1 ELSE 0 END) as admitted,
+        AVG(CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER)) as avg_s
+      FROM leads
+      ${cAllWhere}
+      GROUP BY leads.assigned_to
+    `).all(queryParams) as any[];
+    const cLeadMap = new Map<string, any>(cLeadRows.map((r) => [r.uid, r]));
 
-      const cLeadRow = db.prepare(`
-        SELECT 
-          COUNT(*) as total,
-          SUM(CASE WHEN leads.status != 'New' THEN 1 ELSE 0 END) as contacted,
-          SUM(CASE WHEN leads.status IN ('Admitted', 'Converted', 'Won') OR EXISTS (SELECT 1 FROM dispositions wd JOIN disposition_categories wdc ON wd.category = wdc.id WHERE wd.id = leads.disposition_id AND wdc.is_won = 1) THEN 1 ELSE 0 END) as admitted,
-          AVG(CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER)) as avg_s
-        FROM leads
-        ${cWhere}
-      `).get(counselorParams) as any;
+    const counselorBreakdown = counselors.map((c) => {
+      const cLeadRow = cLeadMap.get(c.id);
 
       const csRow = csUserMap.get(c.id);
       const vRow = verifyUserMap.get(c.id);
@@ -5719,7 +6130,6 @@ export class LeadsService {
     try {
       if (isSingleDay) {
         const hourlyRows = db.prepare(`
-          ${filteredCallsCte}
           SELECT
             strftime('%H:00', datetime(call_timestamp, '+330 minutes')) AS label,
             COUNT(*) AS totalCalls,
@@ -5728,10 +6138,10 @@ export class LeadsService {
             SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS missed,
             SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connected,
             COALESCE(SUM(duration_sec), 0) AS durationSec
-          FROM filtered_calls
+          FROM temp_filtered_calls
           GROUP BY label
           ORDER BY label ASC
-        `).all(csParams) as CallSyncTrendPoint[];
+        `).all({ min_sec: MIN_CONNECTED_SEC }) as CallSyncTrendPoint[];
 
         const hourMap = new Map(hourlyRows.map((r) => [r.label, r]));
         const all24Hours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
@@ -5750,7 +6160,6 @@ export class LeadsService {
         }));
       } else {
         callSyncTrend = db.prepare(`
-          ${filteredCallsCte}
           SELECT
             strftime('%Y-%m-%d', datetime(call_timestamp, '+330 minutes')) AS label,
             COUNT(*) AS totalCalls,
@@ -5759,10 +6168,10 @@ export class LeadsService {
             SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS missed,
             SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connected,
             COALESCE(SUM(duration_sec), 0) AS durationSec
-          FROM filtered_calls
+          FROM temp_filtered_calls
           GROUP BY label
           ORDER BY label ASC
-        `).all(csParams) as CallSyncTrendPoint[];
+        `).all({ min_sec: MIN_CONNECTED_SEC }) as CallSyncTrendPoint[];
 
         dailyCallingTrend = callSyncTrend.map((pt) => ({
           date: pt.label,
@@ -5816,8 +6225,7 @@ export class LeadsService {
 
     // 10b. Numbers Called Drill-Down (grouped by phone_digits)
     const groupedNumbersRows = db.prepare(`
-      ${filteredCallsCte}
-      , grouped AS (
+      WITH grouped AS (
         SELECT
           phone_digits AS phoneDigits,
           MAX(contact_number) AS displayNumber,
@@ -5834,7 +6242,7 @@ export class LeadsService {
           COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
           MAX(call_timestamp) AS lastCallAt,
           MAX(printf('%s|%s|%d', call_timestamp, COALESCE(call_type, 'outgoing'), duration_sec)) AS lastCallComposite
-        FROM filtered_calls
+        FROM temp_filtered_calls
         GROUP BY phone_digits
       )
       SELECT
@@ -5848,7 +6256,7 @@ export class LeadsService {
       LEFT JOIN leads l ON g.leadId = l.id
       LEFT JOIN campaigns c ON l.campaign_id = c.id
       LEFT JOIN dispositions d ON l.disposition_id = d.id
-    `).all(csParams) as any[];
+    `).all({ min_sec: MIN_CONNECTED_SEC, short_max: MIN_CONNECTED_SEC - 1 }) as any[];
 
     let mappedNumbers: NumberCalledRow[] = groupedNumbersRows.map((r) => {
       const parts = String(r.lastCallComposite || "").split("|");
@@ -6127,7 +6535,7 @@ export class LeadsService {
       });
     }
 
-    return {
+    const reportResult: AnalyticsReportData = {
       filters: {
         date_preset: preset,
         date_from: dateFrom,
@@ -6173,6 +6581,17 @@ export class LeadsService {
       dailyCallingTrend,
       sampleLeads,
     };
+
+    if (this._analyticsReportCacheMap.size > 100) {
+      this._analyticsReportCacheMap.clear();
+    }
+    this._analyticsReportCacheMap.set(cacheKey, { data: reportResult, timestamp: now });
+    return reportResult;
+    } finally {
+      try {
+        db.exec("DROP TABLE IF EXISTS temp_filtered_calls;");
+      } catch {}
+    }
   }
 
   static getAnalyticsDrilldown(
@@ -6215,6 +6634,7 @@ export class LeadsService {
         (params.stream && params.stream !== "all") ||
         (params.disposition_id && params.disposition_id !== "all") ||
         (typeof params.min_score === "number" && params.min_score > 0) ||
+        (params.facets && Object.values(params.facets).some((v) => Array.isArray(v) && v.length > 0)) ||
         params.assigned_to === "unassigned"
     );
 
@@ -6259,6 +6679,7 @@ export class LeadsService {
       csConditions.push("CAST(json_extract(l.raw_attributes, '$.score') AS INTEGER) >= @cs_min_score");
       csParams.cs_min_score = params.min_score;
     }
+    this.appendAnalyticsFacetConditions(params.facets, "l", "cs_facet", csConditions, csParams);
     if (dateFrom) {
       csConditions.push("cs.call_timestamp >= @cs_from");
       csParams.cs_from = dateFrom;
@@ -6412,19 +6833,26 @@ export class LeadsService {
       stage_won_moves: "Won Stage Transitions",
     };
 
+    const isCallDrivenLeadDrill =
+      drilldownType === "leads_dialled" || drilldownType === "duration_leads";
+
     const leadConds: string[] = [];
     const leadParams: Record<string, any> = { ...csParams, limit: pageSize, offset };
 
-    if (userScope && !userScope.canViewAllLeads) {
-      leadConds.push("leads.assigned_to = @l_mandatory_uid");
-      leadParams.l_mandatory_uid = userScope.userId;
-    } else if (params.assigned_to && params.assigned_to !== "all") {
-      if (params.assigned_to === "unassigned") {
-        leadConds.push("leads.assigned_to IS NULL");
-      } else {
-        leadConds.push("leads.assigned_to = @l_assigned_to");
-        leadParams.l_assigned_to = params.assigned_to;
+    if (!isCallDrivenLeadDrill) {
+      if (userScope && !userScope.canViewAllLeads) {
+        leadConds.push("leads.assigned_to = @l_mandatory_uid");
+        leadParams.l_mandatory_uid = userScope.userId;
+      } else if (params.assigned_to && params.assigned_to !== "all") {
+        if (params.assigned_to === "unassigned") {
+          leadConds.push("leads.assigned_to IS NULL");
+        } else {
+          leadConds.push("leads.assigned_to = @l_assigned_to");
+          leadParams.l_assigned_to = params.assigned_to;
+        }
       }
+    } else if (params.assigned_to === "unassigned") {
+      leadConds.push("leads.assigned_to IS NULL");
     }
     if (params.campaign_id && params.campaign_id !== "all") {
       leadConds.push("leads.campaign_id = @l_campaign_id");
@@ -6446,6 +6874,7 @@ export class LeadsService {
       leadConds.push("CAST(json_extract(leads.raw_attributes, '$.score') AS INTEGER) >= @l_min_score");
       leadParams.l_min_score = params.min_score;
     }
+    this.appendAnalyticsFacetConditions(params.facets, "leads", "l_facet", leadConds, leadParams);
 
     // Activity date/user filters for activity-driven drilldowns
     const actFilterConds: string[] = [];

@@ -26,6 +26,7 @@ export function getDatabase(): Database.Database {
   db.pragma("cache_size = -64000"); // 64MB memory cache
   db.pragma("mmap_size = 268435456"); // 256MB memory-mapped I/O for fast reads
   db.pragma("temp_store = MEMORY");
+  db.pragma("wal_autocheckpoint = 10000");
   db.pragma("foreign_keys = ON");
 
   initializeSchema(db);
@@ -993,6 +994,13 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_leads_priority_score ON leads(priority_score);
     CREATE INDEX IF NOT EXISTS idx_leads_attr_12th_score ON leads(json_extract(raw_attributes, '$.12th_score'));
     CREATE INDEX IF NOT EXISTS idx_leads_attr_pref_branch ON leads(json_extract(raw_attributes, '$.preferred_branch'));
+
+    CREATE INDEX IF NOT EXISTS idx_leads_assigned_status ON leads(assigned_to, status);
+    CREATE INDEX IF NOT EXISTS idx_leads_assigned_id ON leads(assigned_to, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_lead_activities_type_created ON lead_activities(activity_type, created_at);
+    CREATE INDEX IF NOT EXISTS idx_lead_activities_lead_type_created ON lead_activities(lead_id, activity_type, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_lead_activities_call_log_id ON lead_activities(json_extract(metadata, '$.call_log_id')) WHERE json_extract(metadata, '$.call_log_id') IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_callsync_logs_caller_ts ON callsync_logs(caller_id, call_timestamp DESC);
   `);
 
   try {
@@ -1093,7 +1101,8 @@ function initializeSchema(db: Database.Database) {
         VALUES ('delete', old.id, old.name, old.phone, old.phone_digits, old.email, old.lead_code, old.tags, old.raw_attributes);
       END;
 
-      CREATE TRIGGER IF NOT EXISTS leads_fts_au AFTER UPDATE ON leads BEGIN
+      DROP TRIGGER IF EXISTS leads_fts_au;
+      CREATE TRIGGER leads_fts_au AFTER UPDATE OF name, phone, phone_digits, email, lead_code, tags, raw_attributes ON leads BEGIN
         INSERT INTO leads_fts(leads_fts, rowid, name, phone, phone_digits, email, lead_code, tags, raw_attributes)
         VALUES ('delete', old.id, old.name, old.phone, old.phone_digits, old.email, old.lead_code, old.tags, old.raw_attributes);
         INSERT INTO leads_fts(rowid, name, phone, phone_digits, email, lead_code, tags, raw_attributes)

@@ -21,16 +21,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const count = Math.min(100, Math.max(1, Number(body.count) || 25));
+    const count = Math.min(25, Math.max(1, Number(body.count) || 25));
     const result = LeadsService.claimUnassignedLeads(targetUserId, count, session.user);
-    WebhookService.dispatch("lead.assigned", {
-      mode: "claim",
-      assigned_to: targetUserId,
-      claimed_count: (result as any)?.claimedCount ?? count,
-      lead_id: Array.isArray((result as any)?.leadIds) ? (result as any).leadIds[0] : null,
-      lead_ids: (result as any)?.leadIds || [],
-      actor: session.user.name,
-    });
+    if (result.claimedCount > 0) {
+      WebhookService.dispatch("lead.assigned", {
+        mode: "claim",
+        assigned_to: targetUserId,
+        claimed_count: result.claimedCount,
+        lead_id: (result as any).leadIds?.[0] || null,
+        lead_ids: (result as any).leadIds || [],
+        actor: session.user.name,
+      });
+    }
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("Failed to claim leads:", error);

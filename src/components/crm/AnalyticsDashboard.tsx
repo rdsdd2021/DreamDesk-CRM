@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   User,
   FacetGroup,
+  SchemaMeta,
   CounselorMetric,
   FunnelStage,
   Campaign,
@@ -80,8 +81,10 @@ interface AnalyticsDashboardProps {
   assignedCount: number;
   users: User[];
   facets: FacetGroup[];
+  schemaMeta?: SchemaMeta[];
   campaigns?: Campaign[];
   dispositions?: Disposition[];
+  initialCategories?: DispositionCategory[];
   statusBreakdown: Record<string, number>;
   onNavigateToFilter: (facetKey: string, value: string) => void;
   currentUser?: User | null;
@@ -156,8 +159,10 @@ export function AnalyticsDashboard({
   assignedCount: initialAssigned,
   users,
   facets,
+  schemaMeta = [],
   campaigns = [],
   dispositions = [],
+  initialCategories,
   statusBreakdown: initialStatusBreakdown,
   onNavigateToFilter,
   currentUser,
@@ -171,14 +176,27 @@ export function AnalyticsDashboard({
   const [timeTo, setTimeTo] = useState<string>("23:59");
   const [showCustomDate, setShowCustomDate] = useState<boolean>(false);
 
+  const isRestrictedCaller = Boolean(
+    currentUser && !["admin", "team_lead"].includes(currentUser.role)
+  );
+
   const [selectedCounselor, setSelectedCounselor] = useState<string>("all");
   const [selectedCampaign, setSelectedCampaign] = useState<string>("all");
   const [selectedStatus, setSelectedStatus] = useState<string>("all");
   const [selectedStream, setSelectedStream] = useState<string>("all");
+  const [selectedDisposition, setSelectedDisposition] = useState<string>("all");
+  const [selectedCustomFieldKey, setSelectedCustomFieldKey] = useState<string>("all");
+  const [selectedCustomFieldVal, setSelectedCustomFieldVal] = useState<string>("all");
   const [minScore, setMinScore] = useState<number>(0);
 
   // Active Top-Level Section Tab & Filter Drawer Toggle
   const [activeSectionTab, setActiveSectionTab] = useState<"overview" | "calling" | "team" | "records">("overview");
+
+  useEffect(() => {
+    if (isRestrictedCaller && activeSectionTab === "team") {
+      setActiveSectionTab("overview");
+    }
+  }, [isRestrictedCaller, activeSectionTab]);
   const [counselorChartMode, setCounselorChartMode] = useState<"calls" | "duration">("calls");
   const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
 
@@ -222,16 +240,27 @@ export function AnalyticsDashboard({
 
   // Data fetching state
   const [reportData, setReportData] = useState<AnalyticsReportData | null>(null);
+  const [numbersCalledData, setNumbersCalledData] = useState<AnalyticsReportData["numbersCalled"] | null>(null);
+  const [numbersLoading, setNumbersLoading] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<Date>(new Date());
-  const [customFunnelCategories, setCustomFunnelCategories] = useState<DispositionCategory[]>([]);
+  const [customFunnelCategories, setCustomFunnelCategories] = useState<DispositionCategory[]>(initialCategories || []);
   const [customFunnelTotals, setCustomFunnelTotals] = useState<{ totalLeads: number; unloggedLeads: number }>({
     totalLeads: 0,
     unloggedLeads: 0,
   });
 
+  const reportAbortRef = useRef<AbortController | null>(null);
+  const reportInFlightRef = useRef<boolean>(false);
+  const numbersAbortRef = useRef<AbortController | null>(null);
+  const hasMountedNumbersRef = useRef<boolean>(false);
+
   useEffect(() => {
+    if (initialCategories && initialCategories.length > 0) {
+      setCustomFunnelCategories(initialCategories);
+      return;
+    }
     fetch("/api/dispositions/categories")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -244,7 +273,7 @@ export function AnalyticsDashboard({
         }
       })
       .catch(() => {});
-  }, []);
+  }, [initialCategories]);
 
   // Debounce numbers search
   useEffect(() => {
@@ -255,9 +284,25 @@ export function AnalyticsDashboard({
     return () => clearTimeout(timer);
   }, [numbersSearch]);
 
-  // Build shared filter query params
+  // Keep latest numbers filter values in a ref so fetchReport doesn't re-run on numbers pagination/search
+  const numbersParamsRef = useRef({
+    debouncedNumbersSearch,
+    numbersDirection,
+    numbersConnected,
+    numbersSort,
+    numbersPage,
+  });
+  numbersParamsRef.current = {
+    debouncedNumbersSearch,
+    numbersDirection,
+    numbersConnected,
+    numbersSort,
+    numbersPage,
+  };
+
+  // Build shared filter query params (decoupled from Numbers Called table state)
   const buildReportParams = useCallback(
-    (includeNumbersPagination = true) => {
+    (includeNumbersParams = false) => {
       const params = new URLSearchParams();
       params.set("date_preset", datePreset);
 
@@ -266,7 +311,9 @@ export function AnalyticsDashboard({
         if (dateTo) params.set("date_to", `${dateTo} ${timeTo || "23:59"}:59`);
       }
 
-      if (selectedCounselor && selectedCounselor !== "all") {
+      if (isRestrictedCaller && currentUser?.id) {
+        params.set("assigned_to", currentUser.id);
+      } else if (selectedCounselor && selectedCounselor !== "all") {
         params.set("assigned_to", selectedCounselor);
       }
       if (selectedCampaign && selectedCampaign !== "all") {
@@ -278,24 +325,36 @@ export function AnalyticsDashboard({
       if (selectedStream && selectedStream !== "all") {
         params.set("stream", selectedStream);
       }
+      if (selectedDisposition && selectedDisposition !== "all") {
+        params.set("disposition_id", selectedDisposition);
+      }
+      if (
+        selectedCustomFieldKey &&
+        selectedCustomFieldKey !== "all" &&
+        selectedCustomFieldVal &&
+        selectedCustomFieldVal !== "all"
+      ) {
+        params.set(`facet_${selectedCustomFieldKey}`, selectedCustomFieldVal);
+      }
       if (minScore > 0) {
         params.set("min_score", String(minScore));
       }
 
-      if (debouncedNumbersSearch) {
-        params.set("numbers_search", debouncedNumbersSearch);
+      const np = numbersParamsRef.current;
+      if (np.debouncedNumbersSearch) {
+        params.set("numbers_search", np.debouncedNumbersSearch);
       }
-      if (numbersDirection !== "all") {
-        params.set("numbers_direction", numbersDirection);
+      if (np.numbersDirection !== "all") {
+        params.set("numbers_direction", np.numbersDirection);
       }
-      if (numbersConnected !== "all") {
-        params.set("numbers_connected", numbersConnected);
+      if (np.numbersConnected !== "all") {
+        params.set("numbers_connected", np.numbersConnected);
       }
-      if (numbersSort) {
-        params.set("numbers_sort", numbersSort);
+      if (np.numbersSort) {
+        params.set("numbers_sort", np.numbersSort);
       }
-      if (includeNumbersPagination) {
-        params.set("numbers_page", String(numbersPage));
+      if (includeNumbersParams) {
+        params.set("numbers_page", String(np.numbersPage));
         params.set("numbers_page_size", String(NUMBERS_PAGE_SIZE));
       }
       return params;
@@ -306,37 +365,93 @@ export function AnalyticsDashboard({
       timeFrom,
       dateTo,
       timeTo,
+      isRestrictedCaller,
+      currentUser?.id,
       selectedCounselor,
       selectedCampaign,
       selectedStatus,
       selectedStream,
+      selectedDisposition,
+      selectedCustomFieldKey,
+      selectedCustomFieldVal,
       minScore,
-      debouncedNumbersSearch,
-      numbersDirection,
-      numbersConnected,
-      numbersSort,
-      numbersPage,
     ]
   );
 
-  // Fetch report data whenever filters change
-  const fetchReport = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const params = buildReportParams(true);
-      const res = await fetch(`/api/analytics/report?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to load filtered analytics report");
-      const data: AnalyticsReportData = await res.json();
-      setReportData(data);
-      setLastRefreshedAt(new Date());
-    } catch (err: any) {
-      console.error("Report fetch error:", err);
-      setError(err?.message || "Error generating report");
-    } finally {
-      setLoading(false);
+  // Fetch report data whenever top-level filters change
+  const fetchReport = useCallback(
+    async (silent = false) => {
+      if (reportAbortRef.current) {
+        reportAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      reportAbortRef.current = controller;
+      reportInFlightRef.current = true;
+
+      if (!silent) setLoading(true);
+      setError(null);
+      try {
+        const params = buildReportParams(true);
+        const res = await fetch(`/api/analytics/report?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error("Failed to load filtered analytics report");
+        const data: AnalyticsReportData = await res.json();
+        setReportData(data);
+        setNumbersCalledData(data.numbersCalled ?? null);
+        setLastRefreshedAt(new Date());
+      } catch (err: any) {
+        if (err?.name === "AbortError") return;
+        console.error("Report fetch error:", err);
+        if (!silent) setError(err?.message || "Error generating report");
+      } finally {
+        if (reportAbortRef.current === controller) {
+          reportInFlightRef.current = false;
+          if (!silent) setLoading(false);
+        }
+      }
+    },
+    [buildReportParams]
+  );
+
+  const buildReportParamsRef = useRef(buildReportParams);
+  buildReportParamsRef.current = buildReportParams;
+
+  // Fetch only Numbers Called table when search/filter/sort/page changes
+  const fetchNumbersCalled = useCallback(async () => {
+    if (numbersAbortRef.current) {
+      numbersAbortRef.current.abort();
     }
-  }, [buildReportParams]);
+    const controller = new AbortController();
+    numbersAbortRef.current = controller;
+    setNumbersLoading(true);
+    try {
+      const params = buildReportParamsRef.current(true);
+      params.set("numbers_only", "1");
+      const res = await fetch(`/api/analytics/report?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error("Failed to load numbers called");
+      const data = await res.json();
+      if (data?.numbersCalled && typeof data.numbersCalled === "object" && "rows" in data.numbersCalled) {
+        setNumbersCalledData(data.numbersCalled);
+      } else if (Array.isArray(data?.numbersCalled)) {
+        setNumbersCalledData({
+          rows: data.numbersCalled,
+          total: data.numbersTotal ?? 0,
+          page: data.numbersPage ?? numbersParamsRef.current.numbersPage,
+          pageSize: data.numbersPageSize ?? NUMBERS_PAGE_SIZE,
+        });
+      }
+    } catch (err: any) {
+      if (err?.name === "AbortError") return;
+      console.error("Numbers called fetch error:", err);
+    } finally {
+      if (numbersAbortRef.current === controller) {
+        setNumbersLoading(false);
+      }
+    }
+  }, []);
 
   const handleExportNumbersCSV = () => {
     const params = buildReportParams(false);
@@ -351,34 +466,117 @@ export function AnalyticsDashboard({
   };
 
   useEffect(() => {
-    fetchReport();
+    fetchReport(false);
+    return () => {
+      reportAbortRef.current?.abort();
+    };
   }, [fetchReport]);
 
-  // 30-Second Auto-Refresh while Dashboard is active
+  useEffect(() => {
+    if (!hasMountedNumbersRef.current) {
+      hasMountedNumbersRef.current = true;
+      return;
+    }
+    fetchNumbersCalled();
+    return () => {
+      numbersAbortRef.current?.abort();
+    };
+  }, [
+    debouncedNumbersSearch,
+    numbersDirection,
+    numbersConnected,
+    numbersSort,
+    numbersPage,
+    fetchNumbersCalled,
+  ]);
+
+  // 30-Second Auto-Refresh while Dashboard is active & tab is visible
   useEffect(() => {
     const interval = setInterval(() => {
-      fetchReport();
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (reportInFlightRef.current) return;
+      fetchReport(true);
     }, 30000);
     return () => clearInterval(interval);
   }, [fetchReport]);
 
+  const [localFacets, setLocalFacets] = useState<FacetGroup[]>(facets);
+  useEffect(() => {
+    if (facets.length > 0) {
+      setLocalFacets(facets);
+      return;
+    }
+    fetch("/api/leads?page=1&limit=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.facets) && d.facets.length > 0) {
+          setLocalFacets(d.facets);
+        }
+      })
+      .catch(() => {});
+  }, [facets]);
+
   // Extract unique academic streams from facets
   const streamOptions = useMemo(() => {
-    const streamFacet = facets.find((f) => f.key_name === "stream");
+    const streamFacet = localFacets.find((f) => f.key_name === "stream");
     return streamFacet?.options || [];
-  }, [facets]);
+  }, [localFacets]);
+
+  // Dynamic custom field groups from facets + schemaMeta (excluding dedicated filters)
+  const customFieldGroups = useMemo(() => {
+    const excluded = new Set([
+      "stream",
+      "status",
+      "assigned_to",
+      "campaign_id",
+      "disposition_id",
+      "calling_recency",
+      "call_volume",
+    ]);
+    const metaLabelMap = new Map<string, string>();
+    schemaMeta.forEach((m) => {
+      if (m.key_name && m.display_label) {
+        metaLabelMap.set(m.key_name, m.display_label);
+      }
+    });
+    return localFacets
+      .filter((f) => !excluded.has(f.key_name) && Array.isArray(f.options) && f.options.length > 0)
+      .map((f) => ({
+        key_name: f.key_name,
+        display_label: metaLabelMap.get(f.key_name) || f.display_label || f.key_name,
+        options: f.options,
+      }));
+  }, [localFacets, schemaMeta]);
+
+  const activeCustomFieldGroup = useMemo(
+    () => customFieldGroups.find((g) => g.key_name === selectedCustomFieldKey) || null,
+    [customFieldGroups, selectedCustomFieldKey]
+  );
 
   // Compute active filters count
   const activeFiltersCount = useMemo(() => {
     let count = 0;
     if (datePreset !== "all") count++;
-    if (selectedCounselor !== "all") count++;
+    if (!isRestrictedCaller && selectedCounselor !== "all") count++;
     if (selectedCampaign !== "all") count++;
     if (selectedStatus !== "all") count++;
     if (selectedStream !== "all") count++;
+    if (selectedDisposition !== "all") count++;
+    if (selectedCustomFieldKey !== "all" && selectedCustomFieldVal !== "all") count++;
     if (minScore > 0) count++;
     return count;
-  }, [datePreset, selectedCounselor, selectedCampaign, selectedStatus, selectedStream, minScore]);
+  }, [
+    datePreset,
+    isRestrictedCaller,
+    selectedCounselor,
+    selectedCampaign,
+    selectedStatus,
+    selectedStream,
+    selectedDisposition,
+    selectedCustomFieldKey,
+    selectedCustomFieldVal,
+    minScore,
+  ]);
 
   // Reset all filters
   const handleResetFilters = () => {
@@ -388,10 +586,15 @@ export function AnalyticsDashboard({
     setDateTo("");
     setTimeTo("23:59");
     setShowCustomDate(false);
-    setSelectedCounselor("all");
+    if (!isRestrictedCaller) {
+      setSelectedCounselor("all");
+    }
     setSelectedCampaign("all");
     setSelectedStatus("all");
     setSelectedStream("all");
+    setSelectedDisposition("all");
+    setSelectedCustomFieldKey("all");
+    setSelectedCustomFieldVal("all");
     setMinScore(0);
     setNumbersSearch("");
     setDebouncedNumbersSearch("");
@@ -412,7 +615,9 @@ export function AnalyticsDashboard({
     if (reportData.filters.date_from || reportData.filters.date_to) {
       lines.push(`Date Range: ${reportData.filters.date_from || "Start"} to ${reportData.filters.date_to || "Present"}`);
     }
-    lines.push(`Counselor Filter: ${selectedCounselor}`);
+    lines.push(
+      `Counselor Filter: ${isRestrictedCaller ? currentUser?.name || currentUser?.id || "Self" : selectedCounselor}`
+    );
     lines.push(`Campaign Filter: ${selectedCampaign}`);
     lines.push(`Status Filter: ${selectedStatus}`);
     lines.push("");
@@ -468,56 +673,93 @@ export function AnalyticsDashboard({
       );
     });
 
-    const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(lines.join("\n"));
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const blobUrl = URL.createObjectURL(blob);
     const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", csvContent);
+    downloadAnchor.setAttribute("href", blobUrl);
     downloadAnchor.setAttribute("download", `DreamDesk_Analytics_Report_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
+    URL.revokeObjectURL(blobUrl);
   };
 
-  // Active dataset fallback
-  const summary = reportData ? reportData.summary : {
-    totalLeads: initialTotal,
-    assignedCount: initialAssigned,
-    unassignedCount: initialUnassigned,
-    contactedCount: Math.round(initialTotal * 0.45),
-    interestedCount: initialStatusBreakdown["Interested"] || 0,
-    admittedCount: initialStatusBreakdown["Admitted"] || 0,
-    positiveCount: (initialStatusBreakdown["Admitted"] || 0) + (initialStatusBreakdown["Interested"] || 0),
-    conversionRate: initialTotal > 0 ? (((initialStatusBreakdown["Admitted"] || 0) / initialTotal) * 100).toFixed(1) : "0.0",
-    callsLogged: 0,
-    avgScore: 82,
-  };
+  // Active dataset fallback (memoized)
+  const summary = useMemo(
+    () =>
+      reportData
+        ? reportData.summary
+        : {
+            totalLeads: initialTotal,
+            assignedCount: initialAssigned,
+            unassignedCount: initialUnassigned,
+            contactedCount: Math.round(initialTotal * 0.45),
+            interestedCount: initialStatusBreakdown["Interested"] || 0,
+            admittedCount: initialStatusBreakdown["Admitted"] || 0,
+            positiveCount: (initialStatusBreakdown["Admitted"] || 0) + (initialStatusBreakdown["Interested"] || 0),
+            conversionRate:
+              initialTotal > 0
+                ? (((initialStatusBreakdown["Admitted"] || 0) / initialTotal) * 100).toFixed(1)
+                : "0.0",
+            callsLogged: 0,
+            avgScore: 82,
+          },
+    [reportData, initialTotal, initialAssigned, initialUnassigned, initialStatusBreakdown]
+  );
 
-  const statusData = reportData ? reportData.statusBreakdown : Object.entries(initialStatusBreakdown).map(([status, count]) => ({
-    name: status,
-    value: count,
-    color: STATUS_COLORS[status] || "#64748b",
-  }));
+  const statusData = useMemo(
+    () =>
+      reportData
+        ? reportData.statusBreakdown
+        : Object.entries(initialStatusBreakdown).map(([status, count]) => ({
+            name: status,
+            value: count,
+            color: STATUS_COLORS[status] || "#64748b",
+          })),
+    [reportData, initialStatusBreakdown]
+  );
 
-  const streamData = reportData ? reportData.streamBreakdown : (facets.find((f) => f.key_name === "stream")?.options || []).slice(0, 6).map((opt, i) => ({
-    name: opt.value.replace("Science ", "").replace("Commerce ", "Comm. "),
-    fullName: opt.value,
-    count: opt.count,
-    color: STREAM_COLORS[i % STREAM_COLORS.length],
-  }));
+  const streamData = useMemo(
+    () =>
+      reportData
+        ? reportData.streamBreakdown
+        : (facets.find((f) => f.key_name === "stream")?.options || []).slice(0, 6).map((opt, i) => ({
+            name: opt.value.replace("Science ", "").replace("Commerce ", "Comm. "),
+            fullName: opt.value,
+            count: opt.count,
+            color: STREAM_COLORS[i % STREAM_COLORS.length],
+          })),
+    [reportData, facets]
+  );
 
-  const campaignData = reportData ? reportData.campaignBreakdown.map((c) => ({
-    name: c.name.length > 20 ? c.name.slice(0, 18) + "..." : c.name,
-    fullName: c.name,
-    count: c.total,
-  })) : [];
+  const campaignData = useMemo(
+    () =>
+      reportData
+        ? reportData.campaignBreakdown.map((c) => ({
+            name: c.name.length > 20 ? c.name.slice(0, 18) + "..." : c.name,
+            fullName: c.name,
+            count: c.total,
+          }))
+        : [],
+    [reportData]
+  );
 
   const dispositionData = reportData ? reportData.dispositionBreakdown : [];
   const funnel = reportData ? reportData.funnel : [];
-  const counselorData = reportData ? reportData.counselorBreakdown.map((c) => ({
-    name: c.name.split(" ")[0],
-    fullName: c.name,
-    leads: c.total_assigned,
-    color: c.avatar_color,
-  })) : [];
+  const counselorData = useMemo(
+    () =>
+      reportData
+        ? reportData.counselorBreakdown.map((c) => ({
+            name: c.name.split(" ")[0],
+            fullName: c.name,
+            leads: c.total_assigned,
+            color: c.avatar_color,
+          }))
+        : [],
+    [reportData]
+  );
+
+  const activeNumbersCalled = numbersCalledData ?? reportData?.numbersCalled ?? null;
 
   const counselorPerfData = useMemo(() => {
     return (reportData?.counselorBreakdown || []).map((c) => ({
@@ -628,6 +870,8 @@ export function AnalyticsDashboard({
   const advancedFiltersCount =
     (selectedStatus !== "all" ? 1 : 0) +
     (selectedStream !== "all" ? 1 : 0) +
+    (selectedDisposition !== "all" ? 1 : 0) +
+    (selectedCustomFieldKey !== "all" && selectedCustomFieldVal !== "all" ? 1 : 0) +
     (minScore > 0 ? 1 : 0);
 
   return (
@@ -639,6 +883,11 @@ export function AnalyticsDashboard({
             <BarChart3 className="w-4 h-4 text-muted-foreground shrink-0" />
             <h1 className="text-[15px] font-semibold tracking-tight text-foreground flex items-center gap-2">
               <span>Executive Analytics &amp; Performance</span>
+              {isRestrictedCaller && (
+                <Badge variant="secondary" className="text-[10px] font-medium px-2 py-0.5">
+                  My Reports
+                </Badge>
+              )}
               {loading && (
                 <span className="w-3.5 h-3.5 border-2 border-muted-foreground/30 border-t-foreground rounded-full animate-spin" />
               )}
@@ -724,20 +973,22 @@ export function AnalyticsDashboard({
             ))}
 
             <div className="ml-auto flex items-center gap-1.5 flex-wrap">
-              <select
-                value={selectedCounselor}
-                onChange={(e) => setSelectedCounselor(e.target.value)}
-                aria-label="Counselor filter"
-                className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
-              >
-                <option value="all">All Counselors</option>
-                <option value="unassigned">Unassigned Only</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+              {!isRestrictedCaller && (
+                <select
+                  value={selectedCounselor}
+                  onChange={(e) => setSelectedCounselor(e.target.value)}
+                  aria-label="Counselor filter"
+                  className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
+                >
+                  <option value="all">All Counselors</option>
+                  <option value="unassigned">Unassigned Only</option>
+                  {users.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               <select
                 value={selectedCampaign}
@@ -793,9 +1044,9 @@ export function AnalyticsDashboard({
             </div>
           )}
 
-          {/* Collapsible More Filters (Stage/Status, Primary Attribute, Profile Score) */}
+          {/* Collapsible More Filters (Stage/Status, Primary Attribute, Disposition, Custom Field, Profile Score) */}
           {showMoreFilters && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1.5 border-t border-border animate-in fade-in duration-150">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1.5 border-t border-border animate-in fade-in duration-150">
               <div className="space-y-0.5">
                 <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <SlidersHorizontal className="w-3 h-3 text-muted-foreground" />
@@ -829,10 +1080,69 @@ export function AnalyticsDashboard({
                   <option value="all">All Attributes</option>
                   {streamOptions.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.value} ({opt.count.toLocaleString()})
+                      {opt.label || opt.value} ({opt.count.toLocaleString()})
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div className="space-y-0.5">
+                <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                  <Filter className="w-3 h-3 text-muted-foreground" />
+                  <span>Disposition</span>
+                </label>
+                <select
+                  value={selectedDisposition}
+                  onChange={(e) => setSelectedDisposition(e.target.value)}
+                  aria-label="Disposition filter"
+                  className="w-full h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
+                >
+                  <option value="all">All Dispositions</option>
+                  {dispositions.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-0.5">
+                <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
+                  <Layers className="w-3 h-3 text-muted-foreground" />
+                  <span>Custom Field</span>
+                </label>
+                <div className="flex items-center gap-1">
+                  <select
+                    value={selectedCustomFieldKey}
+                    onChange={(e) => {
+                      setSelectedCustomFieldKey(e.target.value);
+                      setSelectedCustomFieldVal("all");
+                    }}
+                    aria-label="Custom field key"
+                    className="w-1/2 h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
+                  >
+                    <option value="all">All Fields</option>
+                    {customFieldGroups.map((g) => (
+                      <option key={g.key_name} value={g.key_name}>
+                        {g.display_label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={selectedCustomFieldVal}
+                    onChange={(e) => setSelectedCustomFieldVal(e.target.value)}
+                    disabled={selectedCustomFieldKey === "all" || !activeCustomFieldGroup}
+                    aria-label="Custom field value"
+                    className="w-1/2 h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer disabled:opacity-50"
+                  >
+                    <option value="all">All Values</option>
+                    {(activeCustomFieldGroup?.options || []).map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label || opt.value} ({opt.count.toLocaleString()})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="space-y-0.5">
@@ -877,7 +1187,7 @@ export function AnalyticsDashboard({
                 </Badge>
               )}
 
-              {selectedCounselor !== "all" && (
+              {!isRestrictedCaller && selectedCounselor !== "all" && (
                 <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
                   <Users className="w-2.5 h-2.5 text-primary" />
                   <span>{users.find((u) => u.id === selectedCounselor)?.name || selectedCounselor}</span>
@@ -902,8 +1212,38 @@ export function AnalyticsDashboard({
 
               {selectedStream !== "all" && (
                 <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
-                  <span>Attribute: {selectedStream}</span>
+                  <span>
+                    Attribute:{" "}
+                    {streamOptions.find((o) => o.value === selectedStream)?.label ||
+                      (selectedStream === "__empty__" ? "Empty / No Value" : selectedStream)}
+                  </span>
                   <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setSelectedStream("all")} />
+                </Badge>
+              )}
+
+              {selectedDisposition !== "all" && (
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
+                  <span>
+                    Disposition: {dispositions.find((d) => d.id === selectedDisposition)?.name || selectedDisposition}
+                  </span>
+                  <X className="w-2.5 h-2.5 cursor-pointer hover:text-destructive" onClick={() => setSelectedDisposition("all")} />
+                </Badge>
+              )}
+
+              {selectedCustomFieldKey !== "all" && selectedCustomFieldVal !== "all" && (
+                <Badge variant="secondary" className="text-[10px] gap-1 px-2 py-0">
+                  <span>
+                    {activeCustomFieldGroup?.display_label || selectedCustomFieldKey}:{" "}
+                    {activeCustomFieldGroup?.options.find((o) => o.value === selectedCustomFieldVal)?.label ||
+                      (selectedCustomFieldVal === "__empty__" ? "Empty / No Value" : selectedCustomFieldVal)}
+                  </span>
+                  <X
+                    className="w-2.5 h-2.5 cursor-pointer hover:text-destructive"
+                    onClick={() => {
+                      setSelectedCustomFieldVal("all");
+                      setSelectedCustomFieldKey("all");
+                    }}
+                  />
                 </Badge>
               )}
 
@@ -969,11 +1309,11 @@ export function AnalyticsDashboard({
         {[
           { id: "overview" as const, label: "Overview & Funnel" },
           { id: "calling" as const, label: "Calling & Audit" },
-          { id: "team" as const, label: "Team & Campaigns" },
+          ...(!isRestrictedCaller ? [{ id: "team" as const, label: "Team & Campaigns" }] : []),
           {
             id: "records" as const,
             label: "Records",
-            count: reportData?.numbersCalled?.total ?? reportData?.sampleLeads?.length,
+            count: activeNumbersCalled?.total ?? reportData?.sampleLeads?.length,
           },
         ].map((tab) => (
           <button
@@ -1466,65 +1806,123 @@ export function AnalyticsDashboard({
       <div className="space-y-3.5">
       {/* Calling & Audit KPI Strip */}
       {reportData?.callSync && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
-            <div className="text-xs font-medium text-muted-foreground">Total Dialled</div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          <button
+            type="button"
+            onClick={() => openDrilldown("leads_dialled", { title: "Leads Dialled" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Leads Dialled</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
+            <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {(reportData.callSync.leadsDialled ?? 0).toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {reportData.callSync.totalUniqueDialled.toLocaleString()} unique numbers
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openDrilldown("all_calls", { title: "All Dialled Calls" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Total Dialled</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
             <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
               {reportData.callSync.totalDialled.toLocaleString()}
             </div>
             <p className="text-[11px] text-muted-foreground tabular-nums">
               {reportData.callSync.totalCalls.toLocaleString()} total · {reportData.callSync.totalInbound.toLocaleString()} in
             </p>
-          </div>
+          </button>
 
-          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
-            <div className="text-xs font-medium text-muted-foreground">Connected (&ge;5s)</div>
+          <button
+            type="button"
+            onClick={() => openDrilldown("connected_calls", { title: "All Connected Calls (>=5s)" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Total Connected</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
             <div className="text-xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
               {reportData.callSync.connectedCalls.toLocaleString()}
             </div>
             <p className="text-[11px] text-muted-foreground tabular-nums">
-              {formatDuration(reportData.callSync.totalDurationSec)} talk time
+              {reportData.callSync.uniqueConnectRate}% unique · {formatDuration(reportData.callSync.totalDurationSec)}
             </p>
-          </div>
-
-          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
-            <div className="text-xs font-medium text-muted-foreground">Unique Connect %</div>
-            <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {reportData.callSync.uniqueConnectRate}%
-            </div>
-            <p className="text-[11px] text-muted-foreground tabular-nums">
-              {counselorCallTotals.uniqueConnected.toLocaleString()} / {counselorCallTotals.uniqueNumbers.toLocaleString()} numbers
-            </p>
-          </div>
-
-          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
-            <div className="text-xs font-medium text-muted-foreground">Verified Dials</div>
-            <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
-              {reportData.callSync.verifiedDispositions.toLocaleString()}
-            </div>
-            <p className="text-[11px] text-muted-foreground tabular-nums">
-              Disposition + CallSync match
-            </p>
-          </div>
+          </button>
 
           <button
             type="button"
-            onClick={() => openDrilldown("log_without_disp", { title: "Call Logs Without Disposition" })}
+            onClick={() => openDrilldown("missed_inbound", { title: "All Missed Inbound Calls" })}
             className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
-              <span>Audit Gaps</span>
+              <span>Missed Calls</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
+            <div className="text-xl font-semibold tracking-tight text-rose-600 dark:text-rose-400 tabular-nums">
+              {(reportData.callSync.totalMissed + reportData.callSync.totalRejected).toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {reportData.callSync.totalMissed.toLocaleString()} missed · {reportData.callSync.totalRejected.toLocaleString()} rej
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openDrilldown("log_without_disp", { title: "Unlogged Connected Calls" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Unlogged Connected</span>
               <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
-              {(
-                counselorCallTotals.dispWithoutLogCount +
-                counselorCallTotals.logWithoutDispCount +
-                counselorCallTotals.mismatchCount
-              ).toLocaleString()}
+              {reportData.callSync.unloggedConnectedCount.toLocaleString()}
             </div>
             <p className="text-[11px] text-muted-foreground tabular-nums">
-              {reportData.callSync.unmatchedCallsCount.toLocaleString()} unmatched numbers
+              Connected without disposition
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openDrilldown("unmatched_calls", { title: "All Unmatched Call Logs" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Unmatched Calls</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
+            <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
+              {reportData.callSync.unmatchedCallsCount.toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              No matching CRM lead
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openDrilldown("disp_without_log", { title: "Unverified Dispositions" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Unverified Disp.</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
+            <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
+              {reportData.callSync.unverifiedDispositions.toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {reportData.callSync.verifiedDispositions.toLocaleString()} verified dials
             </p>
           </button>
         </div>
@@ -2453,7 +2851,7 @@ export function AnalyticsDashboard({
       )}
 
       {/* TAB 3: TEAM & CAMPAIGNS */}
-      {activeSectionTab === "team" && (
+      {!isRestrictedCaller && activeSectionTab === "team" && (
         <div className="space-y-4">
           {counselorPerfData.length > 0 && (
             <Card size="sm" className="bg-card border border-border shadow-none">
@@ -2809,7 +3207,7 @@ export function AnalyticsDashboard({
       {activeSectionTab === "records" && (
         <div className="space-y-4">
           {/* Numbers Called Drill-Down Table */}
-          {reportData?.numbersCalled && (
+          {activeNumbersCalled && (
             <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
               <CardHeader className="p-3 bg-muted/20 border-b border-border space-y-2.5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
@@ -2818,8 +3216,11 @@ export function AnalyticsDashboard({
                       <PhoneOutgoing className="w-4 h-4 text-muted-foreground" />
                       <span>Numbers Called Drill-Down</span>
                       <Badge variant="secondary" className="text-[11px] font-mono tabular-nums">
-                        {reportData.numbersCalled.total.toLocaleString()} unique
+                        {activeNumbersCalled.total.toLocaleString()} unique
                       </Badge>
+                      {numbersLoading && (
+                        <span className="w-3 h-3 border-2 border-muted-foreground/30 border-t-foreground rounded-full animate-spin" />
+                      )}
                     </CardTitle>
                     <CardDescription className="text-xs">
                       Per-phone-number call frequency, outcomes, talk time, and matched CRM lead details
@@ -2830,7 +3231,7 @@ export function AnalyticsDashboard({
                     size="sm"
                     variant="outline"
                     onClick={handleExportNumbersCSV}
-                    disabled={reportData.numbersCalled.total === 0}
+                    disabled={activeNumbersCalled.total === 0}
                     className="h-7 rounded-md text-xs font-medium gap-1.5 border-border self-start sm:self-auto cursor-pointer"
                   >
                     <Download className="w-3 h-3" />
@@ -2942,14 +3343,14 @@ export function AnalyticsDashboard({
                       </tr>
                     </thead>
                     <tbody>
-                      {reportData.numbersCalled.rows.length === 0 ? (
+                      {activeNumbersCalled.rows.length === 0 ? (
                         <tr>
                           <td colSpan={7} className="py-8 text-center text-muted-foreground text-xs">
                             No called numbers match the current filters.
                           </td>
                         </tr>
                       ) : (
-                        reportData.numbersCalled.rows.map((row) => (
+                        activeNumbersCalled.rows.map((row) => (
                           <tr key={row.phoneDigits} className="hover:bg-muted/30 transition-colors">
                             <td className="py-1.5 px-3">
                               <div className="font-mono font-medium tabular-nums text-foreground">{row.displayNumber}</div>
@@ -3015,9 +3416,9 @@ export function AnalyticsDashboard({
 
                 {/* Pagination Footer */}
                 {(() => {
-                  const total = reportData.numbersCalled.total;
-                  const page = reportData.numbersCalled.page || numbersPage;
-                  const pageSize = reportData.numbersCalled.pageSize || NUMBERS_PAGE_SIZE;
+                  const total = activeNumbersCalled.total;
+                  const page = activeNumbersCalled.page || numbersPage;
+                  const pageSize = activeNumbersCalled.pageSize || NUMBERS_PAGE_SIZE;
                   const totalPages = Math.max(1, Math.ceil(total / pageSize));
                   const startIdx = total === 0 ? 0 : (page - 1) * pageSize + 1;
                   const endIdx = Math.min(total, page * pageSize);
@@ -3032,7 +3433,7 @@ export function AnalyticsDashboard({
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={page <= 1 || loading}
+                          disabled={page <= 1 || loading || numbersLoading}
                           onClick={() => setNumbersPage((p) => Math.max(1, p - 1))}
                           className="h-7 rounded-md px-2.5 text-xs gap-1 cursor-pointer"
                         >
@@ -3045,7 +3446,7 @@ export function AnalyticsDashboard({
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={page >= totalPages || loading}
+                          disabled={page >= totalPages || loading || numbersLoading}
                           onClick={() => setNumbersPage((p) => Math.min(totalPages, p + 1))}
                           className="h-7 rounded-md px-2.5 text-xs gap-1 cursor-pointer"
                         >

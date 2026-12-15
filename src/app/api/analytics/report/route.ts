@@ -7,33 +7,46 @@ import { escapeCsv } from "@/lib/utils/formatters";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const { session, errorResponse } = AuthService.requireAuth(request);
+  if (errorResponse || !session) {
+    return NextResponse.json(
+      { error: errorResponse?.error || "Authentication required." },
+      { status: errorResponse?.status || 401 }
+    );
+  }
+
   try {
     const searchParams = request.nextUrl.searchParams;
 
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    let userScope: UserScope | undefined = undefined;
-
-    if (sessionId) {
-      const session = AuthService.getSession(sessionId);
-      if (session) {
-        userScope = {
-          userId: session.user.id,
-          role: session.user.role,
-          canViewAllLeads: session.permissions.canViewAllLeads,
-          name: session.user.name,
-        };
-      }
-    }
+    const userScope: UserScope = {
+      userId: session.user.id,
+      role: session.user.role,
+      canViewAllLeads: session.permissions.canViewAllLeads,
+      name: session.user.name,
+    };
 
     const date_preset = searchParams.get("date_preset") || undefined;
     const date_from = searchParams.get("date_from") || undefined;
     const date_to = searchParams.get("date_to") || undefined;
-    const assigned_to = searchParams.get("assigned_to") || undefined;
+    const assigned_to = !userScope.canViewAllLeads
+      ? userScope.userId
+      : searchParams.get("assigned_to") || undefined;
     const campaign_id = searchParams.get("campaign_id") || undefined;
     const status = searchParams.get("status") || undefined;
     const stream = searchParams.get("stream") || undefined;
     const disposition_id = searchParams.get("disposition_id") || undefined;
     const min_score = searchParams.get("min_score") ? parseInt(searchParams.get("min_score")!, 10) : undefined;
+
+    const facets: Record<string, string[]> = {};
+    for (const [key, value] of searchParams.entries()) {
+      if (key.startsWith("facet_") && value) {
+        const fieldName = key.slice("facet_".length).replace(/[^a-zA-Z0-9_]/g, "");
+        const vals = value.split(",").map((v) => v.trim()).filter(Boolean);
+        if (fieldName && vals.length > 0) {
+          facets[fieldName] = facets[fieldName] ? [...facets[fieldName], ...vals] : vals;
+        }
+      }
+    }
 
     const numbers_search = searchParams.get("numbers_search") || undefined;
     const numbers_page = searchParams.get("numbers_page") ? parseInt(searchParams.get("numbers_page")!, 10) : undefined;
@@ -44,6 +57,7 @@ export async function GET(request: NextRequest) {
     const numbers_direction = (searchParams.get("numbers_direction") || undefined) as AnalyticsReportParams["numbers_direction"];
     const numbers_connected = (searchParams.get("numbers_connected") || undefined) as AnalyticsReportParams["numbers_connected"];
     const exportMode = searchParams.get("export") || undefined;
+    const numbersOnly = searchParams.get("numbers_only") === "1" || searchParams.get("numbers_only") === "true";
 
     const params: AnalyticsReportParams = {
       date_preset,
@@ -55,6 +69,7 @@ export async function GET(request: NextRequest) {
       stream,
       disposition_id,
       min_score,
+      facets: Object.keys(facets).length > 0 ? facets : undefined,
       numbers_search,
       numbers_page: exportMode === "numbers_csv" ? 1 : numbers_page,
       numbers_page_size: exportMode === "numbers_csv" ? 100000 : numbers_page_size_raw,
@@ -63,7 +78,23 @@ export async function GET(request: NextRequest) {
       numbers_connected,
     };
 
-    const report = LeadsService.getFilteredAnalyticsReport(params, userScope);
+    const report = LeadsService.getFilteredAnalyticsReport(params, userScope, { numbersOnly });
+
+    if (numbersOnly && exportMode !== "numbers_csv") {
+      return NextResponse.json(
+        {
+          numbersCalled: report.numbersCalled,
+          numbersTotal: report.numbersCalled?.total ?? 0,
+          numbersPage: report.numbersCalled?.page ?? 1,
+          numbersPageSize: report.numbersCalled?.pageSize ?? 25,
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store, max-age=0",
+          },
+        }
+      );
+    }
 
     if (exportMode === "numbers_csv") {
       const headers = [
