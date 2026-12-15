@@ -4,6 +4,21 @@ All notable changes, architectural enhancements, schema migrations, and feature 
 
 ---
 
+## [v2.1.1] — 2026-12-15
+
+### 🎨 UI Polish, Table Display & Schema Studio Fixes
+- **Modal Layout & Spacing (`PlaybookStudioWorkspace.tsx`, `SchemaStudioWorkspace.tsx`, `CampaignsSchemaStudio.tsx`)**: Added consistent `p-5` body padding, `px-5 py-4` header spacing, full-bleed `bg-muted/20` footer bars, and `w-full` select triggers on **Edit/Add Pipeline Stage**, **Create/Edit Dynamic Field**, and **Delete Dynamic Field** dialogs.
+- **Display Column Selector (`UnifiedCommandBar.tsx`, `LeadsTable.tsx`)**: Added **Core Columns** (`Code`, `Student Name`, `Contact`, `Stage`, `Call Outcome`, `Campaign`, `Counselor`) alongside **Dynamic Fields** in the **Display** dropdown, using `visibleColumns` as the single source of truth.
+- **Schema Studio Live Lead Counts (`SchemaStudioWorkspace.tsx`)**: Added background `/api/schema?include_counts=1` hydration on mount/update so **Database Lead Usage** displays real non-zero lead counts and percentages.
+
+### 💬 WhatsApp Masked Phone Resolution
+- **Server-Side Masked Phone Lookup (`whatsappService.ts`)**: Added `resolveTargetPhoneForLead()` and conversation self-healing so sending WhatsApp messages when phone masking is enabled resolves the masked UI display string (`+91 ••••• ••421`) back to the real unmasked DB number.
+
+### 📚 API Explorer Catalog Sync
+- **Full `/db-admin` API Catalog (`src/app/db-admin/apiCatalog.ts`)**: Synced all 96 API routes into `API_CATALOG` to match `/api/openapi.json`.
+
+---
+
 ## [v2.1.0] — 2026-12-14
 
 ### 🏢 Workspace Domain & Terminology (Phase 1 Industry Packs + `is_won`)
