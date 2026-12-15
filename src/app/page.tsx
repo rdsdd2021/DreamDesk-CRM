@@ -5,6 +5,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { useRouter } from "next/navigation";
 import { APP_VERSION } from "@/lib/version";
 import {
+  CallFilterRule,
+  CustomCallingRecency,
   Lead,
   FacetGroup,
   SchemaMeta,
@@ -372,6 +374,8 @@ export default function CRMPage() {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedFacets, setSelectedFacets] = useState<Record<string, string[]>>({});
+  const [callRules, setCallRules] = useState<CallFilterRule[]>([]);
+  const [customRecency, setCustomRecency] = useState<CustomCallingRecency | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -724,15 +728,24 @@ export default function CRMPage() {
             params.set("disposition_id", values.join(","));
           } else if (key === "calling_recency") {
             params.set("calling_recency", values.join(","));
+          } else if (key === "call_volume") {
+            params.set("call_volume", values.join(","));
           } else {
             params.set(`facet_${key}`, values.join(","));
           }
         }
       });
 
+      if (callRules.length > 0) {
+        params.set("call_rules", JSON.stringify(callRules));
+      }
+      if (customRecency) {
+        params.set("custom_recency", JSON.stringify(customRecency));
+      }
+
       return params;
     },
-    [pageSize, sortBy, sortOrder, debouncedSearch, reassignedOnly, selectedFacets, roleMode, activeCounselorId]
+    [pageSize, sortBy, sortOrder, debouncedSearch, reassignedOnly, selectedFacets, callRules, customRecency, roleMode, activeCounselorId]
   );
 
   // Load Leads with Filters (silent=true avoids flashing loading skeletons during background sync)
@@ -827,6 +840,8 @@ export default function CRMPage() {
     setSearch("");
     setDebouncedSearch("");
     setSelectedFacets({});
+    setCallRules([]);
+    setCustomRecency(null);
     setPage(1);
     setSelectedLeadIds([]);
     setIsAllFilteredSelected(false);
@@ -1848,6 +1863,16 @@ export default function CRMPage() {
                   isRestrictedCounselor={isRestrictedCounselor}
                   isMobileDrawer={true}
                   onCloseMobile={() => setFilterDrawerOpen(false)}
+                  callRules={callRules}
+                  onCallRulesChange={(rules) => {
+                    setCallRules(rules);
+                    setPage(1);
+                  }}
+                  customRecency={customRecency}
+                  onCustomRecencyChange={(recency) => {
+                    setCustomRecency(recency);
+                    setPage(1);
+                  }}
                 />
               </SheetContent>
             </Sheet>
@@ -2314,6 +2339,8 @@ export default function CRMPage() {
         onPrevLead={handlePrevLead}
         hasPrevLead={hasPrevLead}
         hasNextLead={hasNextLead}
+        nextLeadId={currentLeadIndex >= 0 && currentLeadIndex < leads.length - 1 ? leads[currentLeadIndex + 1]?.id : undefined}
+        prevLeadId={currentLeadIndex > 0 ? leads[currentLeadIndex - 1]?.id : undefined}
         leadIndex={globalLeadIndex}
         totalLeadsCount={effectiveTotalCount}
       />

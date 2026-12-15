@@ -118,9 +118,15 @@ function initializeSchema(db: Database.Database) {
       filter_type TEXT NOT NULL DEFAULT 'faceted',
       is_visible INTEGER NOT NULL DEFAULT 1,
       display_order INTEGER NOT NULL DEFAULT 0,
+      icon TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
+
+  const schemaMetaCols = db.prepare("PRAGMA table_info(lead_schema_meta)").all() as { name: string }[];
+  if (!schemaMetaCols.some((c) => c.name === "icon")) {
+    db.exec("ALTER TABLE lead_schema_meta ADD COLUMN icon TEXT;");
+  }
 
   // 3. Campaigns Table
   db.exec(`

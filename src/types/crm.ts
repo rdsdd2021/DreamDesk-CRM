@@ -56,6 +56,7 @@ export interface SchemaMeta {
   filter_type: 'faceted' | 'range' | 'search';
   is_visible: number; // 1 or 0
   display_order: number;
+  icon?: string | null;
   lead_count?: number;
   created_at?: string;
 }
@@ -467,6 +468,35 @@ export interface FacetGroup {
   options: FacetOption[];
 }
 
+export type CallFilterMetric =
+  | "total_calls"
+  | "dialled"
+  | "connected"
+  | "unanswered"
+  | "talk_minutes";
+
+export type CallFilterOperator = "gte" | "lte" | "eq" | "gt" | "lt";
+
+export interface CallFilterRule {
+  id: string;
+  metric: CallFilterMetric;
+  op: CallFilterOperator;
+  value: number;
+}
+
+export type CustomRecencyMode =
+  | "called_within_days"
+  | "uncalled_for_days"
+  | "called_between"
+  | "uncalled_between";
+
+export interface CustomCallingRecency {
+  mode: CustomRecencyMode;
+  days?: number;
+  from?: string;
+  to?: string;
+}
+
 export interface FilterParams {
   search?: string;
   status?: string[];
@@ -474,7 +504,10 @@ export interface FilterParams {
   campaign_id?: string[];
   disposition_id?: string[];
   tags?: string[];
-  calling_recency?: 'uncalled_today' | 'never_called' | 'called_today' | 'all';
+  calling_recency?: 'uncalled_today' | 'never_called' | 'called_today' | 'called_7d' | 'uncalled_7d' | 'all';
+  call_volume?: string[];
+  custom_recency?: CustomCallingRecency;
+  call_rules?: CallFilterRule[];
   reassigned_only?: boolean;
   facets?: Record<string, string[]>;
   date_from?: string;

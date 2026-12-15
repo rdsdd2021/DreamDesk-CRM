@@ -160,6 +160,18 @@ interface LeadsTableProps {
   isTelecaller?: boolean;
 }
 
+const COL_WIDTHS_STORAGE_KEY = "dreamdesk_leads_col_widths";
+const DEFAULT_COL_WIDTHS: Record<string, number> = {
+  lead_code: 112,
+  name: 210,
+  phone: 165,
+  status: 130,
+  disposition: 170,
+  campaign: 150,
+  assigned_to: 165,
+  action: 72,
+};
+
 export function LeadsTable({
   leads,
   schemaMeta,
@@ -189,6 +201,103 @@ export function LeadsTable({
 }: LeadsTableProps) {
 
   const [dialingLeadId, setDialingLeadId] = useState<number | null>(null);
+
+  // Resizable Table Column Widths (persisted in localStorage)
+  const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  const [resizingCol, setResizingCol] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(COL_WIDTHS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") setColumnWidths(parsed);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistColumnWidths = (next: Record<string, number>) => {
+    setColumnWidths(next);
+    try {
+      if (Object.keys(next).length === 0) {
+        localStorage.removeItem(COL_WIDTHS_STORAGE_KEY);
+      } else {
+        localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(next));
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const startResize = (colKey: string, e: React.MouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const th = e.currentTarget.parentElement;
+    const startWidth = th ? th.getBoundingClientRect().width : (columnWidths[colKey] || DEFAULT_COL_WIDTHS[colKey] || 150);
+    const startX = e.clientX;
+    setResizingCol(colKey);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    let latestWidths = columnWidths;
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      const delta = moveEvent.clientX - startX;
+      const nextWidth = Math.round(Math.max(72, Math.min(640, startWidth + delta)));
+      latestWidths = { ...latestWidths, [colKey]: nextWidth };
+      setColumnWidths(latestWidths);
+    };
+
+    const handleMouseUp = () => {
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+      setResizingCol(null);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      persistColumnWidths(latestWidths);
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+  };
+
+  const resetSingleColumnWidth = (colKey: string, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = { ...columnWidths };
+    delete next[colKey];
+    persistColumnWidths(next);
+  };
+
+  const getColStyle = (colKey: string): React.CSSProperties => {
+    const width = columnWidths[colKey] ?? DEFAULT_COL_WIDTHS[colKey] ?? 150;
+    return { width: `${width}px`, minWidth: `${width}px` };
+  };
+
+  const renderResizeHandle = (colKey: string) => (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      onMouseDown={(e) => startResize(colKey, e)}
+      onDoubleClick={(e) => resetSingleColumnWidth(colKey, e)}
+      onClick={(e) => e.stopPropagation()}
+      title="Drag to resize • Double-click to reset"
+      className={cn(
+        "absolute top-0 right-0 h-full w-2 -mr-1 cursor-col-resize select-none touch-none z-20 flex items-center justify-center group/resize",
+      )}
+    >
+      <span
+        className={cn(
+          "w-[2px] h-4/6 rounded-full transition-colors",
+          resizingCol === colKey
+            ? "bg-primary opacity-100"
+            : "bg-primary/60 opacity-0 group-hover/resize:opacity-100"
+        )}
+      />
+    </div>
+  );
 
   // Quick Log Call Outcome Modal state
   const [pendingQuickDisp, setPendingQuickDisp] = useState<{
@@ -837,15 +946,27 @@ export function LeadsTable({
             )}
           </span>
         </div>
+        {Object.keys(columnWidths).length > 0 && (
+          <button
+            type="button"
+            onClick={() => persistColumnWidths({})}
+            className="text-[11px] font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          >
+            Reset column widths
+          </button>
+        )}
       </div>
 
       {/* Table Container */}
       <div className="overflow-x-auto min-h-[420px]">
-          <Table>
+          <Table style={{ tableLayout: "fixed", width: "max-content", minWidth: "100%" }}>
           <TableHeader className="bg-muted/40 sticky top-0 z-10">
             <TableRow className="hover:bg-transparent border-b border-border">
               {!isTelecaller && (
-                <TableHead className="w-12 min-w-[44px] h-9 py-1.5 !px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell">
+                <TableHead
+                  style={{ width: "44px", minWidth: "44px" }}
+                  className="h-9 py-1.5 !px-3 text-center border-b border-r border-border last:border-r-0 hidden sm:table-cell"
+                >
                   <div className="flex items-center justify-center">
                     <Checkbox
                       checked={isAllPageSelected || isAllFilteredSelected}
@@ -857,73 +978,109 @@ export function LeadsTable({
               )}
 
               {visibleColumns.includes("lead_code") && (
-                <TableHead className="w-28 h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
+                <TableHead
+                  style={getColStyle("lead_code")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
+                >
                   <button
                     onClick={() => onSortChange("lead_code")}
-                    className="flex items-center gap-1 hover:text-foreground transition-colors"
+                    className="flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-full"
                   >
-                    <span>Code</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    <span className="truncate">Code</span>
+                    <ArrowUpDown className="w-3 h-3 opacity-60 shrink-0" />
                   </button>
+                  {renderResizeHandle("lead_code")}
                 </TableHead>
               )}
 
               {visibleColumns.includes("name") && (
-                <TableHead className="min-w-[150px] sm:min-w-[180px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
+                <TableHead
+                  style={getColStyle("name")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
+                >
                   <button
                     onClick={() => onSortChange("name")}
-                    className="flex items-center gap-1 hover:text-foreground transition-colors"
+                    className="flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-full"
                   >
-                    <span>Student Name</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    <span className="truncate">Student Name</span>
+                    <ArrowUpDown className="w-3 h-3 opacity-60 shrink-0" />
                   </button>
+                  {renderResizeHandle("name")}
                 </TableHead>
               )}
 
               {visibleColumns.includes("phone") && (
-                <TableHead className="min-w-[130px] sm:min-w-[150px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
-                  <span>Contact</span>
+                <TableHead
+                  style={getColStyle("phone")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
+                >
+                  <span className="truncate block">Contact</span>
+                  {renderResizeHandle("phone")}
                 </TableHead>
               )}
 
               {visibleColumns.includes("status") && (
-                <TableHead className="w-28 sm:w-32 h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
+                <TableHead
+                  style={getColStyle("status")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
+                >
                   <button
                     onClick={() => onSortChange("status")}
-                    className="flex items-center gap-1 hover:text-foreground transition-colors"
+                    className="flex items-center gap-1 hover:text-foreground transition-colors truncate max-w-full"
                   >
-                    <span>Stage</span>
-                    <ArrowUpDown className="w-3 h-3 opacity-60" />
+                    <span className="truncate">Stage</span>
+                    <ArrowUpDown className="w-3 h-3 opacity-60 shrink-0" />
                   </button>
+                  {renderResizeHandle("status")}
                 </TableHead>
               )}
 
               {visibleColumns.includes("disposition") && (
-                <TableHead className="min-w-[135px] sm:min-w-[160px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
-                  <span>Call Outcome</span>
+                <TableHead
+                  style={getColStyle("disposition")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
+                >
+                  <span className="truncate block">Call Outcome</span>
+                  {renderResizeHandle("disposition")}
                 </TableHead>
               )}
 
               {visibleColumns.includes("campaign") && (
-                <TableHead className="min-w-[140px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
-                  <span>Campaign</span>
+                <TableHead
+                  style={getColStyle("campaign")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
+                >
+                  <span className="truncate block">Campaign</span>
+                  {renderResizeHandle("campaign")}
                 </TableHead>
               )}
 
               {visibleColumns.includes("assigned_to") && (
-                <TableHead className="min-w-[160px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
-                  <span>Counselor</span>
+                <TableHead
+                  style={getColStyle("assigned_to")}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
+                >
+                  <span className="truncate block">Counselor</span>
+                  {renderResizeHandle("assigned_to")}
                 </TableHead>
               )}
 
               {/* Dynamic Columns - Hidden on mobile by default to preserve compact view */}
               {dynamicColumns.map((col) => (
-                <TableHead key={col.key_name} className="min-w-[140px] h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell">
-                  <span className="truncate">{col.display_label}</span>
+                <TableHead
+                  key={col.key_name}
+                  style={getColStyle(col.key_name)}
+                  className="relative h-9 py-1.5 px-3 text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0 hidden md:table-cell"
+                >
+                  <span className="truncate block">{col.display_label}</span>
+                  {renderResizeHandle(col.key_name)}
                 </TableHead>
               ))}
 
-              <TableHead className="w-12 h-9 py-1.5 px-3 text-right text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0">
+              <TableHead
+                style={getColStyle("action")}
+                className="h-9 py-1.5 px-3 text-right text-[12px] font-medium text-muted-foreground border-b border-r border-border last:border-r-0"
+              >
                 Action
               </TableHead>
             </TableRow>
@@ -1046,9 +1203,9 @@ export function LeadsTable({
                           <div className="w-5 h-5 rounded-full bg-muted text-foreground flex items-center justify-center text-[10px] font-semibold shrink-0 border border-border">
                             {(lead.name || "S").charAt(0).toUpperCase()}
                           </div>
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[13px] font-medium text-foreground truncate max-w-[160px] hover:text-blue-600 dark:hover:text-blue-400 transition-colors block">
+                              <span className="text-[13px] font-medium text-foreground truncate max-w-full hover:text-blue-600 dark:hover:text-blue-400 transition-colors block">
                                 {lead.name || "Unnamed Student"}
                               </span>
                               <span className="md:hidden font-mono text-[10px] font-semibold text-muted-foreground bg-muted/80 px-1 rounded">
@@ -1249,7 +1406,7 @@ export function LeadsTable({
                           </DropdownMenu>
                         ) : lead.disposition_name ? (
                           <span
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shadow-2xs truncate max-w-[140px]"
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium border shadow-2xs truncate max-w-full"
                             style={{
                               backgroundColor: `${lead.disposition_color || "#3b82f6"}12`,
                               borderColor: `${lead.disposition_color || "#3b82f6"}40`,
@@ -1274,7 +1431,7 @@ export function LeadsTable({
                     {visibleColumns.includes("campaign") && (
                       <TableCell className="py-1.5 px-3 border-b border-r border-border last:border-r-0 hidden md:table-cell">
                         {lead.campaign_name ? (
-                          <Badge variant="outline" className="text-[10px] bg-muted/40 font-normal border-border/80 truncate max-w-[130px]">
+                          <Badge variant="outline" className="text-[10px] bg-muted/40 font-normal border-border/80 truncate max-w-full">
                             {lead.campaign_name}
                           </Badge>
                         ) : (
@@ -1297,7 +1454,7 @@ export function LeadsTable({
                                   >
                                     {lead.assigned_user_name.charAt(0)}
                                   </div>
-                                  <span className="text-[11px] font-medium text-foreground truncate max-w-[100px]">
+                                  <span className="text-[11px] font-medium text-foreground truncate max-w-full">
                                     {lead.assigned_user_name}
                                   </span>
                                   <ChevronDown className="w-2.5 h-2.5 opacity-0 group-hover:opacity-100 text-muted-foreground" />
@@ -1344,7 +1501,7 @@ export function LeadsTable({
                             >
                               {lead.assigned_user_name.charAt(0)}
                             </div>
-                            <span className="text-[11px] font-medium text-foreground truncate max-w-[100px]">
+                            <span className="text-[11px] font-medium text-foreground truncate max-w-full">
                               {lead.assigned_user_name}
                             </span>
                           </div>
@@ -1386,7 +1543,7 @@ export function LeadsTable({
                       return (
                         <TableCell key={col.key_name} className="py-1.5 px-3 text-muted-foreground text-[13px] tabular-nums border-b border-r border-border last:border-r-0 hidden md:table-cell">
                           {val !== undefined && val !== null && String(val) !== "" ? (
-                            <span className="truncate block max-w-[130px]" title={String(val)}>
+                            <span className="truncate block max-w-full" title={String(val)}>
                               {String(val)}
                             </span>
                           ) : (

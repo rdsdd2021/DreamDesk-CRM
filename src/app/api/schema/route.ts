@@ -38,6 +38,7 @@ export async function POST(request: NextRequest) {
       filter_type: body.filter_type || (body.data_type === "number" ? "range" : "faceted"),
       is_visible: body.is_visible !== undefined ? body.is_visible : 1,
       display_order: body.display_order,
+      icon: body.icon,
     });
 
     return NextResponse.json(created, { status: 201 });

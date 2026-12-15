@@ -439,15 +439,80 @@ export class LeadsService {
       }
     }
 
-    // Calling Recency Filter (Uncalled Today, Never Called, Called Today)
+    // Calling Recency Filter (Uncalled Today, Never Called, Called Today, Called 7d, Uncalled 7d)
+    const SQL_CALLED_7D = `((leads.last_attempt_at IS NOT NULL AND datetime(leads.last_attempt_at, 'localtime') >= datetime('now', 'localtime', '-7 days')) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND datetime(cl.call_timestamp, 'localtime') >= datetime('now', 'localtime', '-7 days')))`;
     if (excludeKey !== "calling_recency" && params.calling_recency && params.calling_recency !== "all") {
-      if (params.calling_recency === "uncalled_today") {
-        conditions.push(LeadsService.SQL_UNCALLED_TODAY);
-      } else if (params.calling_recency === "never_called") {
-        conditions.push(LeadsService.SQL_NEVER_CALLED);
-      } else if (params.calling_recency === "called_today") {
-        conditions.push(LeadsService.SQL_CALLED_TODAY);
+      const recencyVals = String(params.calling_recency).split(",").map((v) => v.trim()).filter(Boolean);
+      const recencyConds: string[] = [];
+      for (const val of recencyVals) {
+        if (val === "uncalled_today") recencyConds.push(LeadsService.SQL_UNCALLED_TODAY);
+        else if (val === "never_called") recencyConds.push(LeadsService.SQL_NEVER_CALLED);
+        else if (val === "called_today") recencyConds.push(LeadsService.SQL_CALLED_TODAY);
+        else if (val === "called_7d") recencyConds.push(SQL_CALLED_7D);
+        else if (val === "uncalled_7d") recencyConds.push(`(NOT ${SQL_CALLED_7D})`);
       }
+      if (recencyConds.length > 0) {
+        conditions.push(`(${recencyConds.join(" OR ")})`);
+      }
+    }
+
+    // Call Volume & Connection Preset Filter
+    const SQL_DIALLED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(cl.call_type,'')) IN ('dialled','outgoing','outbound') THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
+    const SQL_CONNECTED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN COALESCE(cl.duration_sec, 0) >= 5 THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
+    if (excludeKey !== "call_volume" && params.call_volume && params.call_volume.length > 0) {
+      const volConds: string[] = [];
+      for (const preset of params.call_volume) {
+        if (preset === "dialled_1_unreceived") volConds.push(`(${SQL_DIALLED_COUNT} >= 1 AND ${SQL_CONNECTED_COUNT} = 0)`);
+        else if (preset === "dialled_5_unreceived") volConds.push(`(${SQL_DIALLED_COUNT} >= 5 AND ${SQL_CONNECTED_COUNT} = 0)`);
+        else if (preset === "dialled_10_received_5") volConds.push(`(${SQL_DIALLED_COUNT} >= 10 AND ${SQL_CONNECTED_COUNT} >= 5)`);
+        else if (preset === "received_1_plus") volConds.push(`(${SQL_CONNECTED_COUNT} >= 1)`);
+      }
+      if (volConds.length > 0) {
+        conditions.push(`(${volConds.join(" OR ")})`);
+      }
+    }
+
+    // Custom Calling Recency (N days or date range)
+    if (params.custom_recency) {
+      const cr = params.custom_recency;
+      if ((cr.mode === "called_within_days" || cr.mode === "uncalled_for_days") && cr.days && cr.days > 0) {
+        queryParams.recency_days_offset = `-${Math.round(cr.days)} days`;
+        const calledWithinExpr = `((leads.last_attempt_at IS NOT NULL AND datetime(leads.last_attempt_at, 'localtime') >= datetime('now', 'localtime', @recency_days_offset)) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND datetime(cl.call_timestamp, 'localtime') >= datetime('now', 'localtime', @recency_days_offset)))`;
+        conditions.push(cr.mode === "called_within_days" ? calledWithinExpr : `NOT ${calledWithinExpr}`);
+      } else if ((cr.mode === "called_between" || cr.mode === "uncalled_between") && (cr.from || cr.to)) {
+        const fromDate = cr.from || cr.to!;
+        const toDate = cr.to || cr.from!;
+        queryParams.recency_from = fromDate <= toDate ? fromDate : toDate;
+        queryParams.recency_to = fromDate <= toDate ? toDate : fromDate;
+        const calledBetweenExpr = `((leads.last_attempt_at IS NOT NULL AND date(leads.last_attempt_at, 'localtime') BETWEEN @recency_from AND @recency_to) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND date(cl.call_timestamp, 'localtime') BETWEEN @recency_from AND @recency_to))`;
+        conditions.push(cr.mode === "called_between" ? calledBetweenExpr : `NOT ${calledBetweenExpr}`);
+      }
+    }
+
+    // Dynamic Call Count / Duration Rule Builder
+    if (params.call_rules && params.call_rules.length > 0) {
+      const metricExprMap: Record<string, string> = {
+        total_calls: `(SELECT COUNT(*) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`,
+        dialled: `(SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(cl.call_type,'')) IN ('dialled','outgoing','outbound') THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`,
+        connected: `(SELECT COALESCE(SUM(CASE WHEN COALESCE(cl.duration_sec, 0) >= 5 THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`,
+        unanswered: `(SELECT COALESCE(SUM(CASE WHEN COALESCE(cl.duration_sec, 0) < 5 THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`,
+        talk_minutes: `(SELECT ROUND(COALESCE(SUM(COALESCE(cl.duration_sec, 0)), 0) / 60.0, 1) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`,
+      };
+      const opSqlMap: Record<string, string> = {
+        gte: ">=",
+        lte: "<=",
+        eq: "=",
+        gt: ">",
+        lt: "<",
+      };
+      params.call_rules.forEach((rule, idx) => {
+        const expr = metricExprMap[rule.metric];
+        const sqlOp = opSqlMap[rule.op];
+        if (!expr || !sqlOp || !Number.isFinite(Number(rule.value))) return;
+        const paramKey = `call_rule_${idx}`;
+        conditions.push(`${expr} ${sqlOp} @${paramKey}`);
+        queryParams[paramKey] = Number(rule.value);
+      });
     }
 
     if (params.reassigned_only) {
@@ -691,6 +756,7 @@ export class LeadsService {
     });
 
     // 4b. Calling Recency Facet (Calculated dynamically across active filters)
+    const SQL_CALLED_7D = `((leads.last_attempt_at IS NOT NULL AND datetime(leads.last_attempt_at, 'localtime') >= datetime('now', 'localtime', '-7 days')) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND datetime(cl.call_timestamp, 'localtime') >= datetime('now', 'localtime', '-7 days')))`;
     try {
       const { whereClause: recencyWhere, queryParams: recencyParams } = this.buildWhereClause(params, "calling_recency", userScope);
       const recencyJoins = getJoinClause(recencyWhere);
@@ -698,7 +764,9 @@ export class LeadsService {
         SELECT 
           SUM(CASE WHEN ${LeadsService.SQL_UNCALLED_TODAY} THEN 1 ELSE 0 END) as uncalled_today,
           SUM(CASE WHEN ${LeadsService.SQL_NEVER_CALLED} THEN 1 ELSE 0 END) as never_called,
-          SUM(CASE WHEN ${LeadsService.SQL_CALLED_TODAY} THEN 1 ELSE 0 END) as called_today
+          SUM(CASE WHEN ${LeadsService.SQL_CALLED_TODAY} THEN 1 ELSE 0 END) as called_today,
+          SUM(CASE WHEN ${SQL_CALLED_7D} THEN 1 ELSE 0 END) as called_7d,
+          SUM(CASE WHEN NOT ${SQL_CALLED_7D} THEN 1 ELSE 0 END) as uncalled_7d
         FROM leads
         ${recencyJoins}
         ${recencyWhere}
@@ -711,10 +779,43 @@ export class LeadsService {
           { label: "Uncalled Today", value: "uncalled_today", count: recencyStats?.uncalled_today || 0 },
           { label: "Never Called", value: "never_called", count: recencyStats?.never_called || 0 },
           { label: "Called Today", value: "called_today", count: recencyStats?.called_today || 0 },
+          { label: "Called Last 7 Days", value: "called_7d", count: recencyStats?.called_7d || 0 },
+          { label: "Uncalled 7+ Days", value: "uncalled_7d", count: recencyStats?.uncalled_7d || 0 },
         ],
       });
     } catch (recErr) {
       console.error("Failed to compute calling_recency facet:", recErr);
+    }
+
+    // 4c. Call Volume & Connection Facet (Calculated dynamically across active filters)
+    const SQL_DIALLED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(cl.call_type,'')) IN ('dialled','outgoing','outbound') THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
+    const SQL_CONNECTED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN COALESCE(cl.duration_sec, 0) >= 5 THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
+    try {
+      const { whereClause: volWhere, queryParams: volParams } = this.buildWhereClause(params, "call_volume", userScope);
+      const volJoins = getJoinClause(volWhere);
+      const volStats = db.prepare(`
+        SELECT 
+          SUM(CASE WHEN ${SQL_DIALLED_COUNT} >= 1 AND ${SQL_CONNECTED_COUNT} = 0 THEN 1 ELSE 0 END) as dialled_1_unreceived,
+          SUM(CASE WHEN ${SQL_DIALLED_COUNT} >= 5 AND ${SQL_CONNECTED_COUNT} = 0 THEN 1 ELSE 0 END) as dialled_5_unreceived,
+          SUM(CASE WHEN ${SQL_DIALLED_COUNT} >= 10 AND ${SQL_CONNECTED_COUNT} >= 5 THEN 1 ELSE 0 END) as dialled_10_received_5,
+          SUM(CASE WHEN ${SQL_CONNECTED_COUNT} >= 1 THEN 1 ELSE 0 END) as received_1_plus
+        FROM leads
+        ${volJoins}
+        ${volWhere}
+      `).get(volParams) as any;
+
+      facetGroups.push({
+        key_name: "call_volume",
+        display_label: "Call Volume & Connection",
+        options: [
+          { label: "Dialled 1+, Never Received", value: "dialled_1_unreceived", count: volStats?.dialled_1_unreceived || 0 },
+          { label: "Dialled 5+, Never Received", value: "dialled_5_unreceived", count: volStats?.dialled_5_unreceived || 0 },
+          { label: "Dialled 10+, Received 5+", value: "dialled_10_received_5", count: volStats?.dialled_10_received_5 || 0 },
+          { label: "Received 1+ Calls", value: "received_1_plus", count: volStats?.received_1_plus || 0 },
+        ],
+      });
+    } catch (volErr) {
+      console.error("Failed to compute call_volume facet:", volErr);
     }
 
     // 5. Dynamic Schema Attribute Facets (scoped by all filters except the current attribute, strictly constrained by userScope)
@@ -733,7 +834,7 @@ export class LeadsService {
           AND json_extract(leads.raw_attributes, '$.' || '${cleanKey}') != ''
         GROUP BY value
         ORDER BY count DESC
-        LIMIT 20
+        LIMIT 500
       `;
       try {
         const rows = db.prepare(facetQuery).all(metaParams) as { value: any; count: number }[];
@@ -1975,6 +2076,7 @@ export class LeadsService {
     filter_type?: 'faceted' | 'range' | 'search';
     is_visible?: number | boolean;
     display_order?: number;
+    icon?: string | null;
   }): SchemaMeta {
     const db = getDatabase();
     const cleanKey = data.key_name.toLowerCase().trim().replace(/[^a-z0-9_]/g, "_");
@@ -1996,10 +2098,11 @@ export class LeadsService {
     const isFilterable = data.is_filterable !== undefined ? (data.is_filterable ? 1 : 0) : 1;
     const filterType = data.filter_type || (dataType === "number" ? "range" : "faceted");
     const isVisible = data.is_visible !== undefined ? (data.is_visible ? 1 : 0) : 1;
+    const icon = data.icon ? data.icon.trim() : null;
 
     db.prepare(`
-      INSERT INTO lead_schema_meta (id, key_name, display_label, data_type, is_filterable, filter_type, is_visible, display_order)
-      VALUES (@id, @key_name, @display_label, @data_type, @is_filterable, @filter_type, @is_visible, @display_order)
+      INSERT INTO lead_schema_meta (id, key_name, display_label, data_type, is_filterable, filter_type, is_visible, display_order, icon)
+      VALUES (@id, @key_name, @display_label, @data_type, @is_filterable, @filter_type, @is_visible, @display_order, @icon)
     `).run({
       id,
       key_name: cleanKey,
@@ -2009,7 +2112,10 @@ export class LeadsService {
       filter_type: filterType,
       is_visible: isVisible,
       display_order,
+      icon,
     });
+
+    LeadsService._facetCacheMap.clear();
 
     db.prepare(`
       INSERT INTO activity_logs (action_type, description, affected_count, metadata, performed_by)
@@ -2028,6 +2134,7 @@ export class LeadsService {
       filter_type: filterType,
       is_visible: isVisible,
       display_order,
+      icon,
       lead_count: 0,
       created_at: new Date().toISOString(),
     };
@@ -2104,9 +2211,14 @@ export class LeadsService {
       setClauses.push("display_order = @display_order");
       params.display_order = Number(updates.display_order);
     }
+    if (updates.icon !== undefined) {
+      setClauses.push("icon = @icon");
+      params.icon = updates.icon ? updates.icon.trim() : null;
+    }
 
     if (setClauses.length > 0) {
       db.prepare(`UPDATE lead_schema_meta SET ${setClauses.join(", ")} WHERE key_name = @keyName`).run(params);
+      LeadsService._facetCacheMap.clear();
     }
   }
 

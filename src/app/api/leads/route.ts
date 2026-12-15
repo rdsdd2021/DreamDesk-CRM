@@ -80,7 +80,61 @@ export async function GET(request: NextRequest) {
     const date_from = searchParams.get("date_from") || undefined;
     const date_to = searchParams.get("date_to") || undefined;
     const calling_recency = (searchParams.get("calling_recency") || searchParams.get("facet_calling_recency")) as any;
+    const rawCallVolume = searchParams.get("call_volume") || searchParams.get("facet_call_volume");
+    const call_volume = rawCallVolume ? rawCallVolume.split(",").map((s) => s.trim()).filter(Boolean) : undefined;
     const reassigned_only = searchParams.get("reassigned_only") === "1" || searchParams.get("reassigned_only") === "true";
+
+    let call_rules: FilterParams["call_rules"] = undefined;
+    const rawCallRules = searchParams.get("call_rules");
+    if (rawCallRules) {
+      try {
+        const parsed = JSON.parse(rawCallRules);
+        const validMetrics = new Set(["total_calls", "dialled", "connected", "unanswered", "talk_minutes"]);
+        const validOps = new Set(["gte", "lte", "eq", "gt", "lt"]);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.filter(
+            (r) =>
+              r &&
+              typeof r === "object" &&
+              validMetrics.has(r.metric) &&
+              validOps.has(r.op) &&
+              Number.isFinite(Number(r.value))
+          ).map((r, i) => ({
+            id: String(r.id || `cr_${i}`),
+            metric: r.metric,
+            op: r.op,
+            value: Number(r.value),
+          }));
+          if (cleaned.length > 0) call_rules = cleaned;
+        }
+      } catch {
+        // ignore malformed call_rules
+      }
+    }
+
+    let custom_recency: FilterParams["custom_recency"] = undefined;
+    const rawCustomRecency = searchParams.get("custom_recency");
+    if (rawCustomRecency) {
+      try {
+        const parsed = JSON.parse(rawCustomRecency);
+        const validModes = new Set([
+          "called_within_days",
+          "uncalled_for_days",
+          "called_between",
+          "uncalled_between",
+        ]);
+        if (parsed && typeof parsed === "object" && validModes.has(parsed.mode)) {
+          custom_recency = {
+            mode: parsed.mode,
+            days: Number.isFinite(Number(parsed.days)) ? Math.max(1, Math.round(Number(parsed.days))) : undefined,
+            from: typeof parsed.from === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.from) ? parsed.from : undefined,
+            to: typeof parsed.to === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.to) ? parsed.to : undefined,
+          };
+        }
+      } catch {
+        // ignore malformed custom_recency
+      }
+    }
 
     const filterParams: FilterParams = {
       page,
@@ -91,6 +145,9 @@ export async function GET(request: NextRequest) {
       campaign_id: campaign_id || filterParamsCampaigns,
       disposition_id: disposition_id || filterParamsDisps,
       calling_recency: calling_recency && calling_recency !== "all" ? calling_recency : undefined,
+      call_volume,
+      custom_recency,
+      call_rules,
       reassigned_only: reassigned_only || undefined,
       facets: Object.keys(facets).length > 0 ? facets : undefined,
       date_from,

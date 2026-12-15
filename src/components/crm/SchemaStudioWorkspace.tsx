@@ -46,6 +46,7 @@ import {
   ArrowDown,
   GripVertical,
 } from "lucide-react";
+import { FUNNEL_ICON_OPTIONS, getFunnelIcon } from "@/lib/utils/funnelTheme";
 
 interface SchemaStudioWorkspaceProps {
   schemaMeta: SchemaMeta[];
@@ -89,6 +90,7 @@ export function SchemaStudioWorkspace({
   const [fieldFilterType, setFieldFilterType] = useState<"faceted" | "range" | "search">("faceted");
   const [fieldIsFilterable, setFieldIsFilterable] = useState(true);
   const [fieldIsVisible, setFieldIsVisible] = useState(true);
+  const [fieldIcon, setFieldIcon] = useState<string>("");
   const [fieldSubmitting, setFieldSubmitting] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
 
@@ -138,6 +140,7 @@ export function SchemaStudioWorkspace({
     setFieldFilterType("faceted");
     setFieldIsFilterable(true);
     setFieldIsVisible(true);
+    setFieldIcon("");
     setEditingField(null);
     setFieldError(null);
   };
@@ -155,6 +158,7 @@ export function SchemaStudioWorkspace({
     setFieldFilterType(field.filter_type);
     setFieldIsFilterable(Boolean(field.is_filterable));
     setFieldIsVisible(Boolean(field.is_visible));
+    setFieldIcon(field.icon || "");
     setFieldError(null);
     setIsAddFieldOpen(true);
   };
@@ -220,6 +224,7 @@ export function SchemaStudioWorkspace({
               filter_type: fieldFilterType,
               is_filterable: fieldIsFilterable ? 1 : 0,
               is_visible: fieldIsVisible ? 1 : 0,
+              icon: fieldIcon || null,
             },
           }),
         });
@@ -236,6 +241,7 @@ export function SchemaStudioWorkspace({
             filter_type: fieldFilterType,
             is_filterable: fieldIsFilterable ? 1 : 0,
             is_visible: fieldIsVisible ? 1 : 0,
+            icon: fieldIcon || null,
           }),
         });
         if (!res.ok) {
@@ -515,7 +521,13 @@ export function SchemaStudioWorkspace({
                     <td className="py-1.5 px-3 border-r border-border">
                       <div className="flex items-center gap-2">
                         <span className="p-1 rounded-md bg-muted/60 border border-border shrink-0">
-                          {getDataTypeIcon(isEditingRow ? inlineDataType : field.data_type)}
+                          {(() => {
+                            if (field.icon) {
+                              const FieldIcon = getFunnelIcon(field.icon);
+                              return <FieldIcon className="w-3.5 h-3.5 text-muted-foreground" />;
+                            }
+                            return getDataTypeIcon(isEditingRow ? inlineDataType : field.data_type);
+                          })()}
                         </span>
                         <div className="min-w-0">
                           {isEditingRow ? (
@@ -663,6 +675,16 @@ export function SchemaStudioWorkspace({
                           <Button
                             size="icon"
                             variant="ghost"
+                            onClick={() => handleOpenEditField(field)}
+                            className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                            title="Configure Field & Icon"
+                            aria-label="Configure Field"
+                          >
+                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
                             onClick={() => handleStartInlineEdit(field)}
                             className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
                             title="Edit Inline"
@@ -781,6 +803,50 @@ export function SchemaStudioWorkspace({
                     <SelectItem value="search">Text Search</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">
+                Sidebar Icon
+                <span className="text-[10px] font-normal text-muted-foreground ml-1.5">
+                  (optional — defaults by data type)
+                </span>
+              </label>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setFieldIcon("")}
+                  className={`h-8 px-2.5 rounded-md border text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    !fieldIcon
+                      ? "border-primary bg-primary/10 text-primary font-semibold"
+                      : "border-border bg-muted/20 text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                  }`}
+                  title="Auto by data type"
+                >
+                  {getDataTypeIcon(fieldDataType)}
+                  <span>Auto</span>
+                </button>
+                {FUNNEL_ICON_OPTIONS.map((opt) => {
+                  const IconComp = getFunnelIcon(opt.id);
+                  const active = fieldIcon === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFieldIcon(opt.id)}
+                      className={`h-8 w-8 rounded-md border inline-flex items-center justify-center transition-colors cursor-pointer ${
+                        active
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-muted/20 text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                      }`}
+                      title={opt.label}
+                      aria-label={opt.label}
+                    >
+                      <IconComp className="w-3.5 h-3.5" />
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
