@@ -15,6 +15,7 @@ import {
 import { VisualSalesFunnel } from "@/components/crm/VisualSalesFunnel";
 import { AnalyticsDrilldownDrawer } from "@/components/crm/AnalyticsDrilldownDrawer";
 import { InfoTip } from "@/components/ui/InfoTip";
+import { formatDuration } from "@/lib/utils/formatters";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -147,16 +148,6 @@ function StatusDotBadge({ status, color }: { status: string; color: string }) {
       <span className="capitalize">{status}</span>
     </span>
   );
-}
-
-function formatDuration(sec?: number | null): string {
-  const total = Math.max(0, Math.round(Number(sec || 0)));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}h ${m}m ${s}s`;
-  if (m > 0) return `${m}m ${s}s`;
-  return `${s}s`;
 }
 
 export function AnalyticsDashboard({

@@ -40,15 +40,19 @@ export function CompactKpiBar({
 
   const totalDisplay = summary.totalLeads.toLocaleString();
   const globalTotalDisplay = (globalSummary.totalLeads || totalCount).toLocaleString();
+  const wonCount =
+    (summary.statusBreakdown["Converted"] || 0) +
+    (summary.statusBreakdown["Won"] || 0) +
+    (summary.statusBreakdown["Admitted"] || 0);
+  const interestedAndWonCount = (summary.statusBreakdown["Interested"] || 0) + wonCount;
   const conversionPct =
     summary.totalLeads > 0
-      ? (((summary.statusBreakdown["Interested"] || 0) + (summary.statusBreakdown["Admitted"] || 0)) / summary.totalLeads * 100).toFixed(1)
+      ? ((interestedAndWonCount / summary.totalLeads) * 100).toFixed(1)
       : "0";
   const reachedCount =
     (summary.statusBreakdown["Contacted"] || 0) +
-    (summary.statusBreakdown["Interested"] || 0) +
     (summary.statusBreakdown["Follow-up"] || 0) +
-    (summary.statusBreakdown["Admitted"] || 0);
+    interestedAndWonCount;
   const reachedPct =
     summary.totalLeads > 0 ? ((reachedCount / summary.totalLeads) * 100).toFixed(0) : "0";
 
@@ -111,7 +115,7 @@ export function CompactKpiBar({
           <div className="hidden sm:flex items-center gap-1.5 pl-3 pr-1 text-xs tabular-nums">
             <CheckCircle2 className="w-3 h-3 text-muted-foreground shrink-0" />
             <span className="font-medium text-foreground tabular-nums">
-              {((summary.statusBreakdown["Interested"] || 0) + (summary.statusBreakdown["Admitted"] || 0)).toLocaleString()}
+              {interestedAndWonCount.toLocaleString()}
             </span>
             <span className="text-muted-foreground">
               interested ({conversionPct}%)
@@ -222,11 +226,11 @@ export function CompactKpiBar({
           {/* Card 3: High Intent / Conversion */}
           <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium">Interested & Admitted</span>
+              <span className="text-xs font-medium">Interested & Won</span>
               <CheckCircle2 className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             </div>
             <div className="text-lg font-semibold tracking-tight text-foreground tabular-nums">
-              {((summary.statusBreakdown["Interested"] || 0) + (summary.statusBreakdown["Admitted"] || 0)).toLocaleString()}
+              {interestedAndWonCount.toLocaleString()}
             </div>
             <div className="text-[11px] text-muted-foreground flex items-center gap-1 tabular-nums">
               <span className="font-medium text-foreground">

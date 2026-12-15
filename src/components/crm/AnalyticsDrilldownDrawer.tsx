@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { formatDuration } from "@/lib/utils/formatters";
 
 export interface AnalyticsDrilldownLeadRow {
   id: number;
@@ -71,17 +72,6 @@ export interface AnalyticsDrilldownDrawerProps {
   title?: string;
   filterParams: URLSearchParams | Record<string, string> | string;
   onOpenLead?: (leadId: number) => void;
-}
-
-function formatDuration(seconds?: number | null): string {
-  const sec = Math.max(0, Math.round(Number(seconds || 0)));
-  if (sec === 0) return "0s";
-  const hrs = Math.floor(sec / 3600);
-  const mins = Math.floor((sec % 3600) / 60);
-  const rem = sec % 60;
-  if (hrs > 0) return `${hrs}h ${mins}m`;
-  if (mins > 0) return `${mins}m ${rem}s`;
-  return `${rem}s`;
 }
 
 function formatIstFallback(ts?: string | null): string {

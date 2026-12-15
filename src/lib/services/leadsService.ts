@@ -81,6 +81,14 @@ export class LeadsService {
   private static readonly CACHE_TTL_MS = 120000; // 120s TTL
   private static readonly SCHEMA_COUNTS_TTL_MS = 600000; // 10m TTL
 
+  // Shared SQL predicates for calling_recency filtering and facet counts
+  private static readonly SQL_CALLED_TODAY_EXPR =
+    "(leads.last_attempt_at IS NOT NULL AND date(leads.last_attempt_at, 'localtime') = date('now', 'localtime')) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND date(cl.call_timestamp, 'localtime') = date('now', 'localtime'))";
+  private static readonly SQL_CALLED_TODAY = `(${LeadsService.SQL_CALLED_TODAY_EXPR})`;
+  private static readonly SQL_UNCALLED_TODAY = `NOT (${LeadsService.SQL_CALLED_TODAY_EXPR})`;
+  private static readonly SQL_NEVER_CALLED =
+    "(leads.disposition_id IS NULL AND (leads.attempt_count = 0 OR leads.attempt_count IS NULL) AND leads.last_attempt_at IS NULL AND NOT EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id))";
+
   public static invalidateCache(userId?: string) {
     if (!userId) {
       LeadsService._facetCacheMap.clear();
@@ -434,11 +442,11 @@ export class LeadsService {
     // Calling Recency Filter (Uncalled Today, Never Called, Called Today)
     if (excludeKey !== "calling_recency" && params.calling_recency && params.calling_recency !== "all") {
       if (params.calling_recency === "uncalled_today") {
-        conditions.push(`(leads.last_attempt_at IS NULL OR date(leads.last_attempt_at, 'localtime') != date('now', 'localtime'))`);
+        conditions.push(LeadsService.SQL_UNCALLED_TODAY);
       } else if (params.calling_recency === "never_called") {
-        conditions.push(`(leads.attempt_count = 0 OR leads.attempt_count IS NULL OR leads.last_attempt_at IS NULL)`);
+        conditions.push(LeadsService.SQL_NEVER_CALLED);
       } else if (params.calling_recency === "called_today") {
-        conditions.push(`(leads.last_attempt_at IS NOT NULL AND date(leads.last_attempt_at, 'localtime') = date('now', 'localtime'))`);
+        conditions.push(LeadsService.SQL_CALLED_TODAY);
       }
     }
 
@@ -551,14 +559,28 @@ export class LeadsService {
       )
       .all(statusParams) as { value: string; count: number }[];
 
-    const standardStatuses = ["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested"];
+    const categoryRows = db
+      .prepare("SELECT label, target_status FROM disposition_categories ORDER BY display_order ASC")
+      .all() as { label: string; target_status: string | null }[];
+
+    const configuredStatuses: string[] = ["New"];
+    const seenStatuses = new Set<string>(configuredStatuses);
+    for (const row of categoryRows) {
+      const statusVal = (row.target_status || row.label)?.trim();
+      if (statusVal && !seenStatuses.has(statusVal)) {
+        seenStatuses.add(statusVal);
+        configuredStatuses.push(statusVal);
+      }
+    }
+
     const statusMap = new Map(statusRows.map((r) => [r.value, r.count]));
-    const finalStatusOptions = standardStatuses.map((s) => ({
+    const finalStatusOptions = configuredStatuses.map((s) => ({
       value: s,
       count: statusMap.get(s) || 0,
     }));
     for (const r of statusRows) {
-      if (!standardStatuses.includes(r.value)) {
+      if (r.value && !seenStatuses.has(r.value)) {
+        seenStatuses.add(r.value);
         finalStatusOptions.push(r);
       }
     }
@@ -674,9 +696,9 @@ export class LeadsService {
       const recencyJoins = getJoinClause(recencyWhere);
       const recencyStats = db.prepare(`
         SELECT 
-          SUM(CASE WHEN leads.last_attempt_at IS NULL OR date(leads.last_attempt_at, 'localtime') != date('now', 'localtime') THEN 1 ELSE 0 END) as uncalled_today,
-          SUM(CASE WHEN leads.attempt_count = 0 OR leads.attempt_count IS NULL OR leads.last_attempt_at IS NULL THEN 1 ELSE 0 END) as never_called,
-          SUM(CASE WHEN leads.last_attempt_at IS NOT NULL AND date(leads.last_attempt_at, 'localtime') = date('now', 'localtime') THEN 1 ELSE 0 END) as called_today
+          SUM(CASE WHEN ${LeadsService.SQL_UNCALLED_TODAY} THEN 1 ELSE 0 END) as uncalled_today,
+          SUM(CASE WHEN ${LeadsService.SQL_NEVER_CALLED} THEN 1 ELSE 0 END) as never_called,
+          SUM(CASE WHEN ${LeadsService.SQL_CALLED_TODAY} THEN 1 ELSE 0 END) as called_today
         FROM leads
         ${recencyJoins}
         ${recencyWhere}

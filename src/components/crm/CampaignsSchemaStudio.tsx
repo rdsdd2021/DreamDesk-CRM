@@ -551,7 +551,7 @@ export function CampaignsSchemaStudio({
                       </div>
                       <div>
                         <div className="text-[10px] uppercase font-semibold text-muted-foreground">
-                          Interested / Admitted
+                          Interested / Won
                         </div>
                         <div className="text-lg font-bold text-primary font-mono tabular-nums">
                           {converted.toLocaleString()}

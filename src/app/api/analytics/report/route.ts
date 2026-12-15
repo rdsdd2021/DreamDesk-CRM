@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
 import { AnalyticsReportParams, UserScope } from "@/types/crm";
+import { escapeCsv } from "@/lib/utils/formatters";
 
 export const dynamic = "force-dynamic";
 
@@ -65,14 +66,6 @@ export async function GET(request: NextRequest) {
     const report = LeadsService.getFilteredAnalyticsReport(params, userScope);
 
     if (exportMode === "numbers_csv") {
-      const escapeCsv = (val: string | number | null | undefined): string => {
-        const str = val === null || val === undefined ? "" : String(val);
-        if (/[",\r\n]/.test(str)) {
-          return `"${str.replace(/"/g, '""')}"`;
-        }
-        return str;
-      };
-
       const headers = [
         "Phone Digits",
         "Display Number",

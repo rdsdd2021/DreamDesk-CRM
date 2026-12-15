@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Non-app / generated directories:
+    ".agents/**",
+    "mobile/.expo/**",
+    "scratch/**",
   ]),
 ]);
 

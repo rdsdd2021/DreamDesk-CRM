@@ -140,6 +140,7 @@ interface LeadsTableProps {
   users: User[];
   loading: boolean;
   dispositions?: Disposition[];
+  stageOptions?: string[];
   onQuickDispositionChange?: (
     leadId: number,
     dispositionId: string,
@@ -179,6 +180,7 @@ export function LeadsTable({
   users,
   loading,
   dispositions = [],
+  stageOptions = ["New"],
   onQuickDispositionChange,
   density = "comfortable",
   activeLeadId = null,
@@ -415,9 +417,21 @@ export function LeadsTable({
         return <StatusDotBadge tone="danger">Not Interested</StatusDotBadge>;
       case "unreachable":
         return <StatusDotBadge tone="warning">Unreachable</StatusDotBadge>;
+      case "converted":
+        return <StatusDotBadge tone="positive">Converted</StatusDotBadge>;
+      case "won":
+        return <StatusDotBadge tone="positive">Won</StatusDotBadge>;
+      case "closed":
+        return <StatusDotBadge tone="neutral">Closed</StatusDotBadge>;
       default:
         return <StatusDotBadge tone="neutral">{status}</StatusDotBadge>;
     }
+  };
+
+  const getLeadStageOptions = (currentStatus?: string | null) => {
+    const trimmed = currentStatus?.trim();
+    if (!trimmed || stageOptions.includes(trimmed)) return stageOptions;
+    return [...stageOptions, trimmed];
   };
 
   const renderAttemptPill = (lead: Lead) => {
@@ -559,7 +573,7 @@ export function LeadsTable({
                         <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                           Change Stage
                         </div>
-                        {["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested", "Unreachable"].map((st) => (
+                        {getLeadStageOptions(lead.status).map((st) => (
                           <DropdownMenuItem
                             key={st}
                             onClick={() => onInlineUpdate?.(lead.id, "status", st)}
@@ -1153,7 +1167,7 @@ export function LeadsTable({
                                 <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                                   Change Stage
                                 </div>
-                                {["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested", "Unreachable"].map((st) => (
+                                {getLeadStageOptions(lead.status).map((st) => (
                                   <DropdownMenuItem
                                     key={st}
                                     onClick={() => onInlineUpdate?.(lead.id, "status", st)}

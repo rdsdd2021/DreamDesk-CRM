@@ -2,7 +2,7 @@
 
 import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useRef } from "react";
-import { Lead, User, SchemaMeta, Disposition, Campaign, LeadActivity } from "@/types/crm";
+import { Lead, User, SchemaMeta, Disposition, DispositionCategory, Campaign, LeadActivity } from "@/types/crm";
 import {
   Sheet,
   SheetContent,
@@ -204,6 +204,7 @@ export function EnhancedLeadDrawer({
 
   // Call & Disposition Logging State
   const [campaignDispositions, setCampaignDispositions] = useState<Disposition[]>([]);
+  const [categories, setCategories] = useState<DispositionCategory[]>([]);
   const [selectedDispId, setSelectedDispId] = useState<string>("");
   const [selectedSubDispId, setSelectedSubDispId] = useState<string>("");
   const [callbackDate, setCallbackDate] = useState<string>("");
@@ -579,6 +580,12 @@ export function EnhancedLeadDrawer({
     };
 
     fetchDispositions();
+    fetch("/api/dispositions/categories")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (Array.isArray(d?.categories)) setCategories(d.categories);
+      })
+      .catch(() => {});
     if (lead.id) {
       setUnmaskedPhone(null);
       setSelectedCallLogId("auto");
@@ -1124,6 +1131,17 @@ export function EnhancedLeadDrawer({
     }
   };
 
+  // Dynamic Stage Select options derived from funnel categories + current lead status
+  const stageOptions = Array.from(
+    new Set(
+      [
+        "New",
+        ...categories.map((c) => (c.target_status || c.label || "").trim()).filter(Boolean),
+        lead?.status,
+      ].filter(Boolean) as string[]
+    )
+  );
+
   // Active dispositions for dynamic rendering (resolved by category_behavior so custom stages appear!)
   const activeReachableDisps = campaignDispositions.filter(
     (d) => d.is_active !== 0 && (d.category_behavior || d.category) !== "unreachable"
@@ -1340,7 +1358,7 @@ export function EnhancedLeadDrawer({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested", "Unreachable", "Invalid"].map((s) => (
+                    {stageOptions.map((s) => (
                       <SelectItem key={s} value={s} className="text-xs">
                         {s}
                       </SelectItem>
@@ -1724,7 +1742,7 @@ export function EnhancedLeadDrawer({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested", "Unreachable", "Invalid"].map((s) => (
+                    {stageOptions.map((s) => (
                       <SelectItem key={s} value={s} className="text-xs">
                         {s}
                       </SelectItem>

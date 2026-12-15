@@ -47,8 +47,11 @@ const STATUS_CONFIG: Record<string, { color: string; dotClass: string }> = {
   Contacted: { color: "#3b82f6", dotClass: "bg-blue-500" },
   Interested: { color: "#10b981", dotClass: "bg-emerald-500" },
   "Follow-up": { color: "#f59e0b", dotClass: "bg-amber-500" },
+  Converted: { color: "#10b981", dotClass: "bg-emerald-500" },
+  Won: { color: "#10b981", dotClass: "bg-emerald-500" },
   Admitted: { color: "#8b5cf6", dotClass: "bg-purple-500" },
   "Not Interested": { color: "#ef4444", dotClass: "bg-rose-500" },
+  Closed: { color: "#ef4444", dotClass: "bg-rose-500" },
 };
 
 export function FilterSidebar({
@@ -337,7 +340,7 @@ export function FilterSidebar({
             </div>
           </div>
 
-          <div className="flex items-center gap-1">
+          <div className={`flex items-center gap-1.5 ${onCloseMobile ? "mr-9" : ""}`}>
             {activeFiltersCount > 0 && (
               <Button
                 variant="ghost"

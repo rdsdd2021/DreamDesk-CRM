@@ -550,7 +550,7 @@ export function CampaignsWorkspace({
                     </div>
                     <div>
                       <div className="text-[10px] uppercase font-semibold text-muted-foreground">
-                        Interested / Admitted
+                        Interested / Won
                       </div>
                       <div className="text-xl font-bold text-foreground font-mono tabular-nums mt-0.5">
                         {converted.toLocaleString()}

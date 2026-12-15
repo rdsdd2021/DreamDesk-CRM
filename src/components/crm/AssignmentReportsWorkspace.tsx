@@ -97,7 +97,7 @@ export function AssignmentReportsWorkspace() {
         "Dialled",
         "Pending New",
         "Follow-ups",
-        "Positive (Interested/Admitted)",
+        "Positive (Interested / Won)",
         "Conversion %",
       ].join(","),
     ];

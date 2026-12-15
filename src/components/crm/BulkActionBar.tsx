@@ -32,6 +32,7 @@ interface BulkActionBarProps {
   onClearSelection: () => void;
   onOpenAssignModal?: () => void;
   onBulkStatusChange: (status: string) => void;
+  stageOptions?: string[];
   onBulkDelete?: () => void;
   onExportCsv?: () => void;
   campaigns?: Campaign[];
@@ -48,6 +49,7 @@ export function BulkActionBar({
   onClearSelection,
   onOpenAssignModal,
   onBulkStatusChange,
+  stageOptions = ["New"],
   onBulkDelete,
   onExportCsv,
   campaigns = [],
@@ -109,7 +111,7 @@ export function BulkActionBar({
             <DropdownMenuContent align="center" className="w-44">
               <DropdownMenuLabel className="text-xs">Select New Status</DropdownMenuLabel>
               <DropdownMenuSeparator />
-              {["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested", "Invalid"].map((status) => (
+              {stageOptions.map((status) => (
                 <DropdownMenuItem
                   key={status}
                   onClick={() => onBulkStatusChange(status)}

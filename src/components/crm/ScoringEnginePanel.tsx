@@ -896,7 +896,7 @@ export function ScoringEnginePanel({
                   return vals.map((v) => ({ value: v, label: v }));
                 }
                 if (rule.source === "status") {
-                  return (ruleOptions?.statuses || ["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested"]).map((s) => ({
+                  return (ruleOptions?.statuses?.length ? ruleOptions.statuses : ["New"]).map((s) => ({
                     value: s,
                     label: s,
                   }));

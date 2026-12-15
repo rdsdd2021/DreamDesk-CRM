@@ -71,10 +71,6 @@ export function FilterModal({
   const [campaigns, setCampaigns] = useState<{ id: string; name: string }[]>([]);
 
   useEffect(() => {
-    setLocalFilters(filters);
-  }, [filters, visible]);
-
-  useEffect(() => {
     if (!visible) return;
     MobileApiClient.fetchJson<{ categories?: { label: string; target_status?: string }[] }>(
       "/api/dispositions/categories"
@@ -123,7 +119,13 @@ export function FilterModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onShow={() => setLocalFilters(filters)}
+      onRequestClose={onClose}
+    >
       <View style={styles.overlay}>
         <View
           style={[

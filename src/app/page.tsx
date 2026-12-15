@@ -10,6 +10,7 @@ import {
   SchemaMeta,
   User,
   Disposition,
+  DispositionCategory,
   FilterParams,
   LeadsResponse,
   LeadSummaryStats,
@@ -421,6 +422,7 @@ export default function CRMPage() {
   const [savedViews, setSavedViews] = useState<SavedView[]>([]);
   const [activeQueue, setActiveQueue] = useState<WorkQueueId>("all");
   const [dispositions, setDispositions] = useState<Disposition[]>([]);
+  const [stageOptions, setStageOptions] = useState<string[]>(["New"]);
   const [highIntentThreshold, setHighIntentThreshold] = useState<number>(70);
   const [density, setDensity] = useState<"compact" | "comfortable">("comfortable");
   const [activeLeadIndex, setActiveLeadIndex] = useState<number | null>(null);
@@ -644,13 +646,14 @@ export default function CRMPage() {
   // Load initial Schema, Users, Dispositions & Saved Views
   const loadMetaAndUsers = useCallback(async () => {
     try {
-      const [metaRes, usersRes, dispRes, viewsRes, campsRes, scoringRes] = await Promise.all([
+      const [metaRes, usersRes, dispRes, viewsRes, campsRes, scoringRes, catsRes] = await Promise.all([
         fetch("/api/schema").then((r) => r.json()),
         fetch("/api/users").then((r) => r.json()),
         fetch("/api/dispositions").then((r) => r.json()),
         fetch("/api/saved-views").then((r) => r.json()),
         fetch("/api/campaigns").then((r) => r.json()),
         fetch("/api/dispositions/scoring-config").then((r) => r.json()).catch(() => null),
+        fetch("/api/dispositions/categories").then((r) => r.json()).catch(() => null),
       ]);
       if (Array.isArray(metaRes)) setSchemaMeta(metaRes);
       if (Array.isArray(usersRes)) setUsers(usersRes);
@@ -660,6 +663,16 @@ export default function CRMPage() {
       if (scoringRes?.config?.high_intent_threshold !== undefined) {
         setHighIntentThreshold(Number(scoringRes.config.high_intent_threshold) || 70);
       }
+      const cats: DispositionCategory[] = Array.isArray(catsRes)
+        ? catsRes
+        : Array.isArray(catsRes?.categories)
+          ? catsRes.categories
+          : [];
+      setStageOptions(
+        Array.from(
+          new Set(["New", ...cats.map((c) => (c.target_status || c.label || "").trim()).filter(Boolean)])
+        )
+      );
     } catch (err) {
       console.error("Failed to load metadata/users/dispositions/views/campaigns:", err);
     }
@@ -1935,6 +1948,7 @@ export default function CRMPage() {
                     users={users}
                     loading={loading}
                     dispositions={dispositions}
+                    stageOptions={stageOptions}
                     onQuickDispositionChange={handleQuickDispositionChange}
                     density={density}
                     activeLeadId={activeLeadIndex !== null && leads[activeLeadIndex] ? leads[activeLeadIndex].id : null}
@@ -2213,6 +2227,7 @@ export default function CRMPage() {
           onClearSelection={handleClearSelection}
           onOpenAssignModal={permissions?.canAssignLeads ? () => setIsAssignModalOpen(true) : undefined}
           onBulkStatusChange={handleBulkStatusChange}
+          stageOptions={stageOptions}
           onBulkDelete={permissions?.canDeleteLeads ? handleBulkDelete : undefined}
           onExportCsv={permissions?.canExportLeads ? handleExportCsv : undefined}
           campaigns={campaigns}

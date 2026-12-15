@@ -4,6 +4,7 @@ import React, { useState, useRef } from "react";
 import Papa from "papaparse";
 import { uploadCsvInChunks } from "@/lib/utils/chunkedUpload";
 import { Campaign, SchemaMeta } from "@/types/crm";
+import { escapeCsv } from "@/lib/utils/formatters";
 import { appToast } from "@/components/ui/FeedbackProvider";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -288,9 +289,6 @@ export function ImportWorkspace({
   };
 
   const downloadSampleTemplate = () => {
-    const escapeCsv = (val: string) =>
-      /[",\n]/.test(val) ? `"${val.replace(/"/g, '""')}"` : val;
-
     const sampleValueForField = (field: SchemaMeta, rowIdx: number): string => {
       switch (field.data_type) {
         case "number":
