@@ -6,21 +6,29 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   ScrollView,
-  Linking,
   Alert,
   RefreshControl,
 } from "react-native";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
+import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { MobileLead } from "../components/LeadCard";
-import { AcademicHighlightsCard } from "../components/AcademicHighlightsCard";
 import { RapidLoggerModal } from "../components/RapidLoggerModal";
 import { WhatsAppChatModal } from "../components/WhatsAppChatModal";
 import { useCallTracker } from "../hooks/useCallTracker";
 import { MobileCache } from "../utils/cache";
-import { PhoneCall, Sparkles, CheckCircle2, ChevronRight, MessageSquare, Eye } from "lucide-react-native";
+import {
+  PhoneCall,
+  Sparkles,
+  CheckCircle2,
+  ChevronRight,
+  MessageSquare,
+  Eye,
+  FileCheck2,
+} from "lucide-react-native";
 
 export function QueueScreen({ navigation }: any) {
+  const { colors } = useTheme();
   const [queueLeads, setQueueLeads] = useState<MobileLead[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
@@ -28,7 +36,6 @@ export function QueueScreen({ navigation }: any) {
   const [refreshing, setRefreshing] = useState(false);
   const [dispositions, setDispositions] = useState<any[]>([]);
 
-  // Rapid Logger Modal
   const [isRapidLoggerOpen, setIsRapidLoggerOpen] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
@@ -42,7 +49,9 @@ export function QueueScreen({ navigation }: any) {
     try {
       if (!isPull && queueLeads.length === 0) setLoading(true);
       const [leadsRes, dispRes] = await Promise.all([
-        MobileApiClient.fetchJson<{ leads: MobileLead[] }>("/api/leads?calling_recency=uncalled_today&limit=50"),
+        MobileApiClient.fetchJson<{ leads: MobileLead[] }>(
+          "/api/leads?calling_recency=uncalled_today&limit=50"
+        ),
         MobileApiClient.fetchJson<any[]>("/api/dispositions"),
       ]);
 
@@ -75,11 +84,6 @@ export function QueueScreen({ navigation }: any) {
 
   const currentLead = queueLeads[currentIndex];
 
-  const handleTriggerWhatsApp = () => {
-    if (!currentLead) return;
-    setIsWhatsAppOpen(true);
-  };
-
   const handleNextLead = (logged = false) => {
     if (logged) setCompletedCount((c) => c + 1);
     if (currentIndex < queueLeads.length - 1) {
@@ -92,35 +96,45 @@ export function QueueScreen({ navigation }: any) {
 
   if (loading && queueLeads.length === 0) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.loadingText}>Loading telecaller dialing queue...</Text>
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={[styles.loadingText, { color: colors.textMuted }]}>
+          Loading calling queue...
+        </Text>
       </View>
     );
   }
 
   if (!currentLead) {
     return (
-      <View style={styles.emptyContainer}>
-        <View style={styles.emptyIconCircle}>
-          <CheckCircle2 size={44} color={Colors.success} />
+      <View style={[styles.emptyContainer, { backgroundColor: colors.background }]}>
+        <View style={[styles.emptyIconCircle, { backgroundColor: colors.successMuted }]}>
+          <CheckCircle2 size={46} color={colors.success} />
         </View>
-        <Text style={styles.emptyTitle}>Dialing Queue Complete!</Text>
-        <Text style={styles.emptySubtitle}>
-          You have contacted all leads assigned for today. Excellent outreach velocity!
+        <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>
+          Calling Queue Complete!
         </Text>
-        <TouchableOpacity onPress={() => loadQueue()} style={styles.reloadBtn}>
-          <Text style={styles.reloadBtnText}>Check for New Leads</Text>
+        <Text style={[styles.emptySubtitle, { color: colors.textSecondary }]}>
+          You have contacted all uncalled leads in today&apos;s queue.
+        </Text>
+        <TouchableOpacity
+          onPress={() => loadQueue()}
+          style={[styles.reloadBtn, { backgroundColor: colors.primary }]}
+        >
+          <Text style={styles.reloadBtnText}>Check for More Leads</Text>
         </TouchableOpacity>
       </View>
     );
   }
 
   const remainingCount = Math.max(0, queueLeads.length - currentIndex);
+  const rawAttrs = Object.entries(currentLead.raw_attributes || {})
+    .filter(([, val]) => val !== null && val !== undefined && String(val).trim() !== "")
+    .slice(0, 6);
 
   return (
     <ScrollView
-      style={styles.container}
+      style={[styles.container, { backgroundColor: colors.background }]}
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
@@ -129,137 +143,175 @@ export function QueueScreen({ navigation }: any) {
             setRefreshing(true);
             loadQueue(true);
           }}
-          tintColor={Colors.primary}
+          tintColor={colors.primary}
         />
       }
     >
       {/* KPI Summary Strip */}
       <View style={styles.kpiRow}>
-        <View style={styles.kpiCard}>
-          <Text style={styles.kpiValue}>{remainingCount}</Text>
-          <Text style={styles.kpiLabel}>REMAINING</Text>
+        <View style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.kpiValue, { color: colors.textPrimary }]}>{remainingCount}</Text>
+          <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>REMAINING</Text>
         </View>
-        <View style={styles.kpiCard}>
-          <Text style={[styles.kpiValue, { color: Colors.success }]}>{completedCount}</Text>
-          <Text style={styles.kpiLabel}>LOGGED</Text>
+        <View style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.kpiValue, { color: colors.success }]}>{completedCount}</Text>
+          <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>LOGGED</Text>
         </View>
-        <View style={styles.kpiCard}>
-          <Text style={[styles.kpiValue, { color: Colors.primaryLight }]}>{queueLeads.length}</Text>
-          <Text style={styles.kpiLabel}>TODAY QUEUE</Text>
+        <View style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Text style={[styles.kpiValue, { color: colors.primaryLight }]}>{queueLeads.length}</Text>
+          <Text style={[styles.kpiLabel, { color: colors.textMuted }]}>IN QUEUE</Text>
         </View>
       </View>
 
-      {/* Queue Progress Header */}
+      {/* Queue Progress */}
       <View style={styles.progressHeader}>
         <View style={styles.badgeRow}>
-          <View style={styles.queueBadge}>
-            <Sparkles size={12} color={Colors.primaryLight} />
-            <Text style={styles.queueBadgeText}>DIALING QUEUE FOCUS</Text>
+          <View style={[styles.queueBadge, { backgroundColor: colors.primaryMuted }]}>
+            <Sparkles size={14} color={colors.primaryLight} />
+            <Text style={[styles.queueBadgeText, { color: colors.primaryLight }]}>
+              SPEED DIALER
+            </Text>
           </View>
-          <Text style={styles.progressCounter}>
+          <Text style={[styles.progressCounter, { color: colors.textMuted }]}>
             Lead {currentIndex + 1} of {queueLeads.length}
           </Text>
         </View>
 
-        <View style={styles.progressBarBg}>
+        <View style={[styles.progressBarBg, { backgroundColor: colors.cardMuted }]}>
           <View
             style={[
               styles.progressBarFill,
-              { width: `${((currentIndex + 1) / queueLeads.length) * 100}%` },
+              {
+                backgroundColor: colors.primary,
+                width: `${((currentIndex + 1) / queueLeads.length) * 100}%`,
+              },
             ]}
           />
         </View>
       </View>
 
-      {/* Hero Student Card */}
-      <View style={styles.heroCard}>
+      {/* Hero Lead Card */}
+      <View style={[styles.heroCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.heroTop}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{(currentLead.name || "S").charAt(0).toUpperCase()}</Text>
+          <View style={[styles.avatar, { backgroundColor: colors.primaryMuted }]}>
+            <Text style={[styles.avatarText, { color: colors.primaryLight }]}>
+              {(currentLead.name || "L").charAt(0).toUpperCase()}
+            </Text>
           </View>
           <View style={styles.heroNameBlock}>
-            <Text style={styles.studentName} numberOfLines={1}>
-              {currentLead.name || "Unnamed Student"}
+            <Text style={[styles.leadName, { color: colors.textPrimary }]} numberOfLines={1}>
+              {currentLead.name || "Unnamed Lead"}
             </Text>
-            <Text style={styles.leadCode}>{currentLead.lead_code}</Text>
+            <Text style={[styles.leadCode, { color: colors.textMuted }]}>
+              {currentLead.lead_code}
+              {currentLead.campaign_name ? ` · ${currentLead.campaign_name}` : ""}
+            </Text>
           </View>
-          <View style={styles.stagePill}>
-            <Text style={styles.stageText}>{currentLead.status}</Text>
+          <View style={[styles.stagePill, { backgroundColor: colors.primaryMuted }]}>
+            <Text style={[styles.stageText, { color: colors.primaryLight }]}>
+              {currentLead.status}
+            </Text>
           </View>
         </View>
 
-        {/* Academic Highlights */}
-        <AcademicHighlightsCard rawAttributes={currentLead.raw_attributes} />
+        {/* Dynamic Key Details */}
+        {rawAttrs.length > 0 && (
+          <View style={[styles.detailsBox, { backgroundColor: colors.cardMuted }]}>
+            {rawAttrs.map(([key, val]) => (
+              <View key={key} style={styles.detailChip}>
+                <Text style={[styles.detailKey, { color: colors.textMuted }]}>
+                  {key.replace(/_/g, " ")}
+                </Text>
+                <Text style={[styles.detailVal, { color: colors.textPrimary }]} numberOfLines={1}>
+                  {String(val)}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
 
-        {/* Call + WhatsApp Action Row */}
+        {/* Primary Call + WhatsApp */}
         {currentLead.phone ? (
           <View style={styles.primaryActionsRow}>
             <TouchableOpacity
               onPress={() => startCall(currentLead.id, currentLead.name, currentLead.phone)}
-              style={styles.bigCallBtn}
+              style={[styles.bigCallBtn, { backgroundColor: colors.success }]}
               activeOpacity={0.8}
             >
-              <PhoneCall size={18} color="#fff" />
-              <Text style={styles.bigCallBtnText}>Call ({currentLead.phone})</Text>
+              <PhoneCall size={20} color="#ffffff" />
+              <Text style={styles.bigCallBtnText}>Call {currentLead.phone}</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={handleTriggerWhatsApp}
-              style={styles.waBtn}
+              onPress={() => setIsWhatsAppOpen(true)}
+              style={[
+                styles.waBtn,
+                {
+                  backgroundColor: colors.successMuted,
+                  borderColor: colors.success + "44",
+                },
+              ]}
               activeOpacity={0.8}
             >
-              <MessageSquare size={20} color="#10b981" />
+              <MessageSquare size={22} color={colors.success} />
             </TouchableOpacity>
           </View>
         ) : (
-          <View style={styles.noPhoneBox}>
-            <Text style={styles.noPhoneText}>No phone number available for this student</Text>
-          </View>
+          <Text style={[styles.noPhoneText, { color: colors.textMuted }]}>
+            No phone number on this lead.
+          </Text>
         )}
 
-        {/* Secondary Actions */}
-        <View style={styles.skipRow}>
+        {/* Secondary Actions: Log Outcome / Open Profile / Skip */}
+        <View style={styles.secondaryRow}>
           <TouchableOpacity
             onPress={() => {
               setCallDuration(0);
               setIsRapidLoggerOpen(true);
             }}
-            style={styles.logWithoutCallBtn}
+            style={[
+              styles.secondaryBtn,
+              { backgroundColor: colors.primaryMuted, borderColor: colors.primary + "44" },
+            ]}
           >
-            <Text style={styles.logWithoutCallText}>Log Outcome</Text>
+            <FileCheck2 size={18} color={colors.primaryLight} />
+            <Text style={[styles.secondaryBtnText, { color: colors.primaryLight }]}>
+              Log Outcome
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             onPress={() => navigation.navigate("LeadDetail", { leadId: currentLead.id })}
-            style={styles.logWithoutCallBtn}
+            style={[
+              styles.secondaryBtn,
+              { backgroundColor: colors.cardMuted, borderColor: colors.border },
+            ]}
           >
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-              <Eye size={15} color={Colors.textSecondary} />
-              <Text style={styles.logWithoutCallText}>Profile</Text>
-            </View>
+            <Eye size={18} color={colors.textPrimary} />
+            <Text style={[styles.secondaryBtnText, { color: colors.textPrimary }]}>Profile</Text>
           </TouchableOpacity>
 
-          <TouchableOpacity onPress={() => handleNextLead(false)} style={styles.nextLeadBtn}>
-            <Text style={styles.nextLeadBtnText}>Skip</Text>
-            <ChevronRight size={16} color={Colors.textSecondary} />
+          <TouchableOpacity
+            onPress={() => handleNextLead(false)}
+            style={[
+              styles.secondaryBtn,
+              { backgroundColor: colors.cardMuted, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.secondaryBtnText, { color: colors.textSecondary }]}>Skip</Text>
+            <ChevronRight size={18} color={colors.textSecondary} />
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Rapid Logger Modal */}
       <RapidLoggerModal
         visible={isRapidLoggerOpen}
         leadId={currentLead.id}
         studentName={currentLead.name}
         dispositions={dispositions}
         initialDurationSeconds={callDuration}
-        onClose={() => {
-          setIsRapidLoggerOpen(false);
-          setCallDuration(0);
-        }}
-        onSuccess={() => {
-          handleNextLead(true);
-        }}
+        onClose={() => setIsRapidLoggerOpen(false)}
+        onSuccess={() => handleNextLead(true)}
       />
 
       <WhatsAppChatModal
@@ -273,263 +325,120 @@ export function QueueScreen({ navigation }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
+  container: { flex: 1 },
+  content: { padding: Spacing.lg, gap: Spacing.lg, paddingBottom: 40 },
+  center: { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
+  loadingText: { fontSize: Typography.body },
+  emptyContainer: {
     flex: 1,
-    backgroundColor: Colors.backgroundDark,
-  },
-  content: {
-    padding: 16,
-    paddingBottom: 32,
-    gap: 16,
-  },
-  center: {
-    flex: 1,
-    backgroundColor: Colors.backgroundDark,
-    alignItems: "center",
     justifyContent: "center",
+    alignItems: "center",
+    padding: Spacing.xl,
+    gap: Spacing.md,
   },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 14,
-    color: Colors.textSecondary,
+  emptyIconCircle: {
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    justifyContent: "center",
+    alignItems: "center",
   },
-  kpiRow: {
-    flexDirection: "row",
-    gap: 12,
+  emptyTitle: { fontSize: Typography.h1, fontWeight: "800", textAlign: "center" },
+  emptySubtitle: { fontSize: Typography.body, textAlign: "center", lineHeight: 24 },
+  reloadBtn: {
+    marginTop: Spacing.sm,
+    paddingHorizontal: Spacing.xl,
+    height: Touch.ctaHeight,
+    borderRadius: 14,
+    justifyContent: "center",
+    alignItems: "center",
   },
+  reloadBtnText: { color: "#ffffff", fontSize: Typography.body, fontWeight: "700" },
+  kpiRow: { flexDirection: "row", gap: Spacing.sm },
   kpiCard: {
     flex: 1,
-    backgroundColor: Colors.cardDark,
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    padding: 16,
+    paddingVertical: Spacing.md,
     alignItems: "center",
     gap: 4,
   },
-  kpiValue: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: Colors.textPrimary,
-  },
-  kpiLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: Colors.textMuted,
-    letterSpacing: 0.4,
-    textAlign: "center",
-  },
-  progressHeader: {
-    gap: 10,
-  },
-  badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 8,
-  },
+  kpiValue: { fontSize: Typography.h2, fontWeight: "800" },
+  kpiLabel: { fontSize: 11, fontWeight: "700", letterSpacing: 0.5 },
+  progressHeader: { gap: 8 },
+  badgeRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   queueBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.primaryMuted,
+    gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 5,
-    borderRadius: 10,
-    gap: 6,
+    borderRadius: 8,
   },
-  queueBadgeText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: Colors.primaryLight,
-  },
-  progressCounter: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: Colors.textSecondary,
-  },
-  progressBarBg: {
-    height: 6,
-    backgroundColor: Colors.cardBorder,
-    borderRadius: 3,
-    overflow: "hidden",
-  },
-  progressBarFill: {
-    height: "100%",
-    backgroundColor: Colors.primary,
-  },
+  queueBadgeText: { fontSize: Typography.caption, fontWeight: "800" },
+  progressCounter: { fontSize: Typography.label, fontWeight: "600" },
+  progressBarBg: { height: 8, borderRadius: 4, overflow: "hidden" },
+  progressBarFill: { height: "100%", borderRadius: 4 },
   heroCard: {
-    backgroundColor: Colors.cardDark,
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    padding: 16,
-    gap: 14,
+    padding: Spacing.lg,
+    gap: Spacing.lg,
   },
-  heroTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
+  heroTop: { flexDirection: "row", alignItems: "center", gap: Spacing.md },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: Colors.primaryMuted,
-    borderWidth: 1,
-    borderColor: Colors.primaryLight,
-    alignItems: "center",
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     justifyContent: "center",
+    alignItems: "center",
   },
-  avatarText: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: Colors.primaryLight,
-  },
-  heroNameBlock: {
-    flex: 1,
-    gap: 2,
-  },
-  studentName: {
-    fontSize: 17,
-    fontWeight: "800",
-    color: Colors.textPrimary,
-  },
-  leadCode: {
-    fontSize: 12,
-    fontFamily: "monospace",
-    color: Colors.textMuted,
-  },
-  stagePill: {
-    backgroundColor: "rgba(59, 130, 246, 0.15)",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  avatarText: { fontSize: Typography.h2, fontWeight: "800" },
+  heroNameBlock: { flex: 1, gap: 2 },
+  leadName: { fontSize: Typography.h2, fontWeight: "800" },
+  leadCode: { fontSize: Typography.caption, fontWeight: "500" },
+  stagePill: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10 },
+  stageText: { fontSize: Typography.caption, fontWeight: "700" },
+  detailsBox: {
     borderRadius: 12,
-  },
-  stageText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: Colors.primaryLight,
-  },
-  primaryActionsRow: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  bigCallBtn: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 48,
-    backgroundColor: Colors.success,
-    borderRadius: 16,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  bigCallBtnText: {
-    color: "#fff",
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  waBtn: {
-    width: 52,
-    minWidth: 48,
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: Colors.successMuted,
-    borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.35)",
-    borderRadius: 16,
-  },
-  noPhoneBox: {
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
-    borderRadius: 14,
-    padding: 16,
-    alignItems: "center",
-  },
-  noPhoneText: {
-    color: Colors.textMuted,
-    fontSize: 14,
-  },
-  skipRow: {
+    padding: Spacing.md,
     flexDirection: "row",
     flexWrap: "wrap",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 10,
+    gap: Spacing.md,
   },
-  logWithoutCallBtn: {
-    minHeight: 44,
-    justifyContent: "center",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  logWithoutCallText: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    fontWeight: "600",
-  },
-  nextLeadBtn: {
+  detailChip: { width: "46%", gap: 2 },
+  detailKey: { fontSize: 11, fontWeight: "700", textTransform: "uppercase" },
+  detailVal: { fontSize: Typography.label, fontWeight: "600" },
+  primaryActionsRow: { flexDirection: "row", gap: 10 },
+  bigCallBtn: {
+    flex: 1,
+    height: Touch.ctaHeight,
+    borderRadius: 14,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 44,
-    gap: 6,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginLeft: "auto",
+    gap: 10,
   },
-  nextLeadBtnText: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    fontWeight: "600",
-  },
-  emptyContainer: {
-    flex: 1,
-    backgroundColor: Colors.backgroundDark,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 32,
-  },
-  emptyIconCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: Colors.successMuted,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 16,
-  },
-  emptyTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: Colors.textPrimary,
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  emptySubtitle: {
-    fontSize: 15,
-    color: Colors.textSecondary,
-    textAlign: "center",
-    lineHeight: 22,
-    marginBottom: 24,
-  },
-  reloadBtn: {
-    minHeight: 48,
-    justifyContent: "center",
-    backgroundColor: Colors.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
+  bigCallBtnText: { color: "#ffffff", fontSize: Typography.body, fontWeight: "800" },
+  waBtn: {
+    width: Touch.ctaHeight,
+    height: Touch.ctaHeight,
     borderRadius: 14,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  reloadBtnText: {
-    color: "#fff",
-    fontSize: 15,
-    fontWeight: "700",
+  noPhoneText: { fontSize: Typography.body, textAlign: "center", paddingVertical: 8 },
+  secondaryRow: { flexDirection: "row", gap: 8 },
+  secondaryBtn: {
+    flex: 1,
+    height: Touch.minHeight,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
   },
+  secondaryBtnText: { fontSize: Typography.label, fontWeight: "700" },
 });

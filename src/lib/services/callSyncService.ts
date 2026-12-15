@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { getDatabase, getDefaultCountryCode } from "@/lib/db/database";
 import { PushNotificationService } from "@/lib/services/pushNotificationService";
 import { SyncService } from "@/lib/services/syncService";
+import { ScoringService } from "@/lib/services/scoringService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { classifyCallDirection, MIN_CONNECTED_SEC } from "@/lib/utils/callAnalytics";
@@ -649,6 +650,7 @@ export class CallSyncService {
     let synced = 0;
     let matched = 0;
     let unmatched = 0;
+    const touchedLeadIds = new Set<number>();
 
     for (const c of callers) {
       const callerId = Number(c.caller_id);
@@ -781,6 +783,7 @@ export class CallSyncService {
           const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
 
           for (const t of targets) {
+            touchedLeadIds.add(t.leadId);
             this.insertCallTimelineActivity({
               leadId: t.leadId,
               callLogId,
@@ -821,6 +824,13 @@ export class CallSyncService {
     }
 
     this.reconcileAllPendingDispositions();
+    if (touchedLeadIds.size > 0) {
+      try {
+        ScoringService.recalculateLeads(Array.from(touchedLeadIds));
+      } catch {
+        // non-blocking
+      }
+    }
     if (!options?.onlyUserId) {
       this.autoProcessUnloggedCalls();
     }
@@ -862,6 +872,7 @@ export class CallSyncService {
     );
 
     let relinked = 0;
+    const relinkedLeadIds = new Set<number>();
     db.transaction(() => {
       for (const row of unmatchedRows) {
         const raw = row.contact_number || row.phone_digits || "";
@@ -875,11 +886,17 @@ export class CallSyncService {
 
         const primary = targets[0];
         updateStmt.run(primary.leadId, primary.label, effectiveUserId, row.id);
+        relinkedLeadIds.add(primary.leadId);
         relinked++;
       }
     })();
 
     if (relinked > 0) {
+      try {
+        ScoringService.recalculateLeads(Array.from(relinkedLeadIds));
+      } catch {
+        // non-blocking
+      }
       SyncService.publish("system", "callsync_updated");
     }
     return relinked;
@@ -1975,6 +1992,11 @@ export class CallSyncService {
     }
 
     this.reconcileDispositionsForLead(leadId);
+    try {
+      ScoringService.recalculateLeads([leadId]);
+    } catch {
+      // non-blocking
+    }
     SyncService.publish("system", `lead_callsync:${leadId}`);
     return { linkedCalls: matchingCalls.length, leadId };
   }

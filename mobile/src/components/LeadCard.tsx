@@ -1,8 +1,8 @@
 import React from "react";
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
-import { PhoneCall, MessageSquare, Clock } from "lucide-react-native";
+import { PhoneCall, MessageSquare, Clock, Flame } from "lucide-react-native";
 
 export interface MobileLead {
   id: number;
@@ -11,6 +11,7 @@ export interface MobileLead {
   phone?: string;
   email?: string;
   status: string;
+  score?: number;
   disposition_name?: string;
   disposition_color?: string;
   campaign_name?: string;
@@ -28,23 +29,26 @@ interface LeadCardProps {
   onPressWhatsApp: (lead: MobileLead) => void;
 }
 
-const getStatusStyle = (status: string) => {
-  switch (status.toLowerCase()) {
+const getStatusStyle = (status: string, fallbackText: string, fallbackBorder: string) => {
+  switch ((status || "").toLowerCase()) {
     case "new":
-      return { bg: "rgba(59, 130, 246, 0.16)", text: "#60a5fa", border: "rgba(59, 130, 246, 0.3)" };
+      return { bg: "rgba(59, 130, 246, 0.14)", text: "#2563eb", border: "rgba(59, 130, 246, 0.35)" };
     case "contacted":
-      return { bg: "rgba(245, 158, 11, 0.16)", text: "#fbbf24", border: "rgba(245, 158, 11, 0.3)" };
+      return { bg: "rgba(245, 158, 11, 0.14)", text: "#d97706", border: "rgba(245, 158, 11, 0.35)" };
     case "interested":
-      return { bg: "rgba(16, 185, 129, 0.16)", text: "#34d399", border: "rgba(16, 185, 129, 0.3)" };
+      return { bg: "rgba(16, 185, 129, 0.14)", text: "#059669", border: "rgba(16, 185, 129, 0.35)" };
     case "follow-up":
-      return { bg: "rgba(6, 182, 212, 0.16)", text: "#22d3ee", border: "rgba(6, 182, 212, 0.3)" };
+      return { bg: "rgba(6, 182, 212, 0.14)", text: "#0284c7", border: "rgba(6, 182, 212, 0.35)" };
+    case "converted":
+    case "won":
     case "admitted":
-      return { bg: "rgba(139, 92, 246, 0.16)", text: "#a78bfa", border: "rgba(139, 92, 246, 0.3)" };
+      return { bg: "rgba(139, 92, 246, 0.14)", text: "#7c3aed", border: "rgba(139, 92, 246, 0.35)" };
     case "unreachable":
     case "not interested":
-      return { bg: "rgba(239, 68, 68, 0.16)", text: "#f87171", border: "rgba(239, 68, 68, 0.3)" };
+    case "closed":
+      return { bg: "rgba(239, 68, 68, 0.14)", text: "#dc2626", border: "rgba(239, 68, 68, 0.35)" };
     default:
-      return { bg: "rgba(255, 255, 255, 0.08)", text: Colors.textSecondary, border: Colors.cardBorder };
+      return { bg: "rgba(148, 163, 184, 0.12)", text: fallbackText, border: fallbackBorder };
   }
 };
 
@@ -54,7 +58,8 @@ export const LeadCard = React.memo(function LeadCard({
   onPressCall,
   onPressWhatsApp,
 }: LeadCardProps) {
-  const statusStyle = getStatusStyle(lead.status || "New");
+  const { colors } = useTheme();
+  const statusStyle = getStatusStyle(lead.status || "New", colors.textSecondary, colors.border);
   const callbackTime = lead.callback_at
     ? new Date(lead.callback_at).toLocaleTimeString([], {
         hour: "2-digit",
@@ -63,23 +68,47 @@ export const LeadCard = React.memo(function LeadCard({
     : null;
 
   return (
-    <TouchableOpacity activeOpacity={0.75} onPress={onPress} style={styles.card}>
-      {/* Tier 1: Name (16px bold) + Stage pill (12px) */}
+    <TouchableOpacity
+      activeOpacity={0.78}
+      onPress={onPress}
+      style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+    >
+      {/* Tier 1: Avatar + Lead Name (18px) + Stage Pill */}
       <View style={styles.topRow}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{(lead.name || "S").charAt(0).toUpperCase()}</Text>
+        <View
+          style={[
+            styles.avatar,
+            { backgroundColor: colors.primaryMuted, borderColor: colors.primary + "44" },
+          ]}
+        >
+          <Text style={[styles.avatarText, { color: colors.primaryLight }]}>
+            {(lead.name || "L").charAt(0).toUpperCase()}
+          </Text>
         </View>
 
-        <Text style={styles.nameText} numberOfLines={1}>
-          {lead.name || "Unnamed Student"}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.nameText, { color: colors.textPrimary }]} numberOfLines={1}>
+            {lead.name || "Unnamed Lead"}
+          </Text>
+          <View style={styles.metaSubRow}>
+            <Text style={[styles.codeText, { color: colors.textMuted }]} numberOfLines={1}>
+              {lead.lead_code}
+              {lead.campaign_name ? ` · ${lead.campaign_name}` : ""}
+            </Text>
+          </View>
+        </View>
 
-        <View style={[styles.statusBadge, { backgroundColor: statusStyle.bg, borderColor: statusStyle.border }]}>
+        <View
+          style={[
+            styles.statusBadge,
+            { backgroundColor: statusStyle.bg, borderColor: statusStyle.border },
+          ]}
+        >
           <Text style={[styles.statusText, { color: statusStyle.text }]}>{lead.status}</Text>
         </View>
       </View>
 
-      {/* Tier 2: 1 concise status/disposition/callback line (14px) + 44px action buttons */}
+      {/* Tier 2: Disposition + Score + Callback + 48px Call & WhatsApp buttons */}
       <View style={styles.tierTwo}>
         <View style={styles.statusLine}>
           <View
@@ -87,19 +116,26 @@ export const LeadCard = React.memo(function LeadCard({
               styles.dispDot,
               {
                 backgroundColor: lead.disposition_name
-                  ? lead.disposition_color || Colors.primary
-                  : Colors.textMuted,
+                  ? lead.disposition_color || colors.primary
+                  : colors.textMuted,
               },
             ]}
           />
-          <Text style={styles.statusLineText} numberOfLines={1}>
+          <Text style={[styles.statusLineText, { color: colors.textSecondary }]} numberOfLines={1}>
             {lead.disposition_name || "Uncontacted"}
           </Text>
+
+          {typeof lead.score === "number" && lead.score > 0 ? (
+            <View style={[styles.scorePill, { backgroundColor: colors.cardMuted }]}>
+              <Flame size={13} color={lead.score >= 70 ? colors.warning : colors.textMuted} />
+              <Text style={[styles.scoreText, { color: colors.textPrimary }]}>{lead.score}</Text>
+            </View>
+          ) : null}
+
           {callbackTime ? (
             <View style={styles.callbackInline}>
-              <Text style={styles.dot}>·</Text>
-              <Clock size={13} color={Colors.warning} />
-              <Text style={styles.callbackText}>{callbackTime}</Text>
+              <Clock size={14} color={colors.warning} />
+              <Text style={[styles.callbackText, { color: colors.warning }]}>{callbackTime}</Text>
             </View>
           ) : null}
         </View>
@@ -108,26 +144,32 @@ export const LeadCard = React.memo(function LeadCard({
           <View style={styles.actionButtons}>
             <TouchableOpacity
               onPress={() => onPressCall(lead)}
-              style={styles.callButton}
+              style={[styles.callButton, { backgroundColor: colors.success }]}
               activeOpacity={0.8}
               hitSlop={Touch.hitSlop}
             >
-              <PhoneCall size={15} color="#fff" />
+              <PhoneCall size={18} color="#ffffff" />
               <Text style={styles.callButtonText}>Call</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               onPress={() => onPressWhatsApp(lead)}
-              style={styles.whatsAppButton}
+              style={[
+                styles.whatsAppButton,
+                {
+                  backgroundColor: colors.successMuted,
+                  borderColor: colors.success + "44",
+                },
+              ]}
               activeOpacity={0.75}
               hitSlop={Touch.hitSlop}
             >
-              <MessageSquare size={15} color="#10b981" />
-              <Text style={styles.whatsAppButtonText}>WhatsApp</Text>
+              <MessageSquare size={18} color={colors.success} />
+              <Text style={[styles.whatsAppButtonText, { color: colors.success }]}>WhatsApp</Text>
             </TouchableOpacity>
           </View>
         ) : (
-          <Text style={styles.noPhoneText}>No phone number</Text>
+          <Text style={[styles.noPhoneText, { color: colors.textMuted }]}>No phone number</Text>
         )}
       </View>
     </TouchableOpacity>
@@ -136,10 +178,8 @@ export const LeadCard = React.memo(function LeadCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.cardDark,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
     padding: Spacing.lg,
     marginBottom: Spacing.md,
     gap: Spacing.md,
@@ -150,29 +190,33 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: Colors.primaryMuted,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: "rgba(59, 130, 246, 0.35)",
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: {
-    fontSize: Typography.body,
+    fontSize: Typography.title,
     fontWeight: "800",
-    color: Colors.primaryLight,
   },
   nameText: {
-    flex: 1,
-    fontSize: Typography.body,
+    fontSize: Typography.title,
     fontWeight: "700",
-    color: Colors.textPrimary,
+  },
+  metaSubRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: 2,
+  },
+  codeText: {
+    fontSize: Typography.caption,
+    fontWeight: "500",
   },
   statusBadge: {
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.xs,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 10,
     borderWidth: 1,
   },
@@ -186,36 +230,42 @@ const styles = StyleSheet.create({
   statusLine: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.sm,
+    gap: 8,
+    flexWrap: "wrap",
   },
   dispDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 9,
+    height: 9,
+    borderRadius: 5,
   },
   statusLineText: {
     fontSize: Typography.label,
-    fontWeight: "500",
-    color: Colors.textSecondary,
+    fontWeight: "600",
     flexShrink: 1,
+  },
+  scorePill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  scoreText: {
+    fontSize: Typography.caption,
+    fontWeight: "700",
   },
   callbackInline: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.xs,
-  },
-  dot: {
-    fontSize: Typography.label,
-    color: Colors.textMuted,
+    gap: 4,
   },
   callbackText: {
     fontSize: Typography.label,
-    fontWeight: "600",
-    color: Colors.warning,
+    fontWeight: "700",
   },
   noPhoneText: {
     fontSize: Typography.label,
-    color: Colors.textMuted,
   },
   actionButtons: {
     flexDirection: "row",
@@ -228,15 +278,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Spacing.sm,
-    backgroundColor: Colors.success,
+    gap: 8,
     paddingHorizontal: Spacing.md,
     borderRadius: 12,
   },
   callButtonText: {
-    fontSize: Typography.label,
+    fontSize: Typography.body,
     fontWeight: "700",
-    color: "#fff",
+    color: "#ffffff",
   },
   whatsAppButton: {
     flex: 1,
@@ -244,16 +293,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Spacing.sm,
-    backgroundColor: Colors.successMuted,
+    gap: 8,
     paddingHorizontal: Spacing.md,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.3)",
   },
   whatsAppButtonText: {
-    fontSize: Typography.label,
+    fontSize: Typography.body,
     fontWeight: "700",
-    color: "#10b981",
   },
 });

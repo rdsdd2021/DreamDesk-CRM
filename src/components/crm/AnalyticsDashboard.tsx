@@ -187,12 +187,9 @@ export function AnalyticsDashboard({
   const [minScore, setMinScore] = useState<number>(0);
 
   // Active Top-Level Section Tab & Filter Drawer Toggle
-  const [activeSectionTab, setActiveSectionTab] = useState<"presentation" | "call_sync" | "breakdowns">("presentation");
+  const [activeSectionTab, setActiveSectionTab] = useState<"overview" | "calling" | "team" | "records">("overview");
   const [counselorChartMode, setCounselorChartMode] = useState<"calls" | "duration">("calls");
   const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
-
-  // Active Report Tab: counselor, campaigns, sample
-  const [activeReportTab, setActiveReportTab] = useState<"counselors" | "campaigns" | "drilldown">("counselors");
 
   // Drill-Down Drawer State
   const [drilldownState, setDrilldownState] = useState<{
@@ -977,23 +974,33 @@ export function AnalyticsDashboard({
       )}
 
       {/* Section Sub-Tabs (Attio underline tabs) */}
-      <div className="flex items-center gap-5 border-b border-border">
+      <div className="flex items-center gap-5 border-b border-border overflow-x-auto">
         {[
-          { id: "presentation" as const, label: "Visual Presentation" },
-          { id: "call_sync" as const, label: "Call Sync & Numbers" },
-          { id: "breakdowns" as const, label: "Data Breakdowns" },
+          { id: "overview" as const, label: "Overview & Funnel" },
+          { id: "calling" as const, label: "Calling & Audit" },
+          { id: "team" as const, label: "Team & Campaigns" },
+          {
+            id: "records" as const,
+            label: "Records",
+            count: reportData?.numbersCalled?.total ?? reportData?.sampleLeads?.length,
+          },
         ].map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setActiveSectionTab(tab.id)}
-            className={`-mb-px pb-2 pt-1 text-[13px] border-b-2 transition-colors cursor-pointer ${
+            className={`-mb-px pb-2 pt-1 text-[13px] border-b-2 transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-1.5 ${
               activeSectionTab === tab.id
                 ? "border-foreground text-foreground font-medium"
                 : "border-transparent text-muted-foreground hover:text-foreground font-normal"
             }`}
           >
-            {tab.label}
+            <span>{tab.label}</span>
+            {typeof tab.count === "number" && (
+              <span className="text-[10px] font-mono px-1.5 py-0 rounded-full bg-muted text-muted-foreground tabular-nums">
+                {tab.count.toLocaleString()}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -1005,8 +1012,8 @@ export function AnalyticsDashboard({
         </div>
       )}
 
-      {/* TAB 1: VISUAL PRESENTATION */}
-      {activeSectionTab === "presentation" && (
+      {/* TAB 1: OVERVIEW & FUNNEL */}
+      {activeSectionTab === "overview" && (
         <div className="space-y-4">
           {/* a) Neutral KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -1460,247 +1467,77 @@ export function AnalyticsDashboard({
               </CardContent>
             </Card>
           </div>
-
-          {/* Campaign Attribution */}
-          <Card size="sm" className="bg-card border border-border shadow-none">
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold text-foreground">Campaign Attribution</CardTitle>
-              <CardDescription className="text-xs">Leads generated across marketing campaigns</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="h-60">
-                {campaignData.length > 0 ? (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={campaignData} layout="vertical" margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                      <XAxis type="number" tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
-                      <YAxis type="category" dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" width={95} />
-                      <Tooltip
-                        cursor={RECHARTS_BAR_CURSOR}
-                        formatter={(val: any, _: any, item: any) => [
-                          `${Number(val).toLocaleString()} ${Number(val) === 1 ? "lead" : "leads"}`,
-                          item.payload.fullName,
-                        ]}
-                        contentStyle={RECHARTS_TOOLTIP_STYLE}
-                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                      />
-                      <Bar dataKey="count" radius={[0, 4, 4, 0]}>
-                        {campaignData.map((_, index) => (
-                          <Cell key={`pres-camp-${index}`} fill={STREAM_COLORS[index % STREAM_COLORS.length]} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                ) : (
-                  <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                    No campaign attribution data for the selected filters.
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* d) Users / Team Visuals */}
-          {counselorPerfData.length > 0 && (
-            <Card size="sm" className="bg-card border border-border shadow-none">
-              <CardHeader>
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <CardTitle className="text-sm font-semibold text-foreground">Counselor Performance Comparison</CardTitle>
-                    <CardDescription className="text-xs">
-                      Team comparison of {counselorChartMode === "calls" ? "dialled vs connected calls" : "total synced talk time"} across counselors
-                    </CardDescription>
-                  </div>
-                  <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 self-start sm:self-auto">
-                    <button
-                      type="button"
-                      onClick={() => setCounselorChartMode("calls")}
-                      className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
-                        counselorChartMode === "calls"
-                          ? "bg-card text-foreground border border-border"
-                          : "text-muted-foreground hover:text-foreground border border-transparent"
-                      }`}
-                    >
-                      Dialled vs Connected
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCounselorChartMode("duration")}
-                      className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
-                        counselorChartMode === "duration"
-                          ? "bg-card text-foreground border border-border"
-                          : "text-muted-foreground hover:text-foreground border border-transparent"
-                      }`}
-                    >
-                      Talk Time
-                    </button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    {counselorChartMode === "calls" ? (
-                      <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -16, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                        <XAxis dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" />
-                        <YAxis tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
-                        <Tooltip
-                          cursor={RECHARTS_BAR_CURSOR}
-                          content={({ active, payload }) => {
-                            if (!active || !payload || !payload.length) return null;
-                            const d = payload[0]?.payload;
-                            return (
-                              <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-lg shadow-lg text-xs space-y-1 min-w-[180px]">
-                                <div className="font-semibold text-foreground border-b border-border pb-1">{d.fullName}</div>
-                                <div className="flex justify-between text-blue-600 dark:text-blue-400">
-                                  <span>Dialled:</span>
-                                  <span className="font-mono font-semibold tabular-nums">{d.dialled.toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                                  <span>Connected:</span>
-                                  <span className="font-mono font-semibold tabular-nums">{d.connected.toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between text-violet-600 dark:text-violet-400">
-                                  <span>Talk Time:</span>
-                                  <span className="font-mono font-semibold tabular-nums">{formatDuration(d.durationSec)}</span>
-                                </div>
-                                <div className="flex justify-between text-muted-foreground pt-1 border-t border-border">
-                                  <span>Won / Leads:</span>
-                                  <span className="font-mono font-semibold tabular-nums text-foreground">{d.admissions} / {d.leads}</span>
-                                </div>
-                              </div>
-                            );
-                          }}
-                        />
-                        <Legend verticalAlign="bottom" iconType="circle" formatter={legendFormatter} wrapperStyle={{ fontSize: "11px" }} />
-                        <Bar dataKey="dialled" name="Dialled" fill="#2f66e8" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="connected" name="Connected" fill="#10b981" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    ) : (
-                      <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                        <XAxis dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" />
-                        <YAxis tick={RECHARTS_TICK} stroke="var(--border)" tickFormatter={(v) => formatDuration(Number(v))} />
-                        <Tooltip
-                          cursor={RECHARTS_BAR_CURSOR}
-                          formatter={(val: any, _: any, item: any) => [
-                            formatDuration(Number(val)),
-                            `${item.payload.fullName} Talk Time`,
-                          ]}
-                          contentStyle={RECHARTS_TOOLTIP_STYLE}
-                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                        />
-                        <Bar dataKey="durationSec" name="Talk Time" fill="#4daee8" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    )}
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* e) Call Sync Pulse */}
-          {reportData?.callSyncTrend && reportData.callSyncTrend.length > 0 && (
-            <Card size="sm" className="bg-card border border-border shadow-none">
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold text-foreground">Call Sync Pulse</CardTitle>
-                <CardDescription className="text-xs">
-                  Stacked Dialled / Inbound / Missed &amp; Rejected activity alongside Talk Duration trend
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-                  <div className="lg:col-span-2 h-60">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -18, bottom: 5 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                        <XAxis dataKey="label" tick={RECHARTS_TICK} stroke="var(--border)" />
-                        <YAxis tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
-                        <Tooltip
-                          cursor={RECHARTS_BAR_CURSOR}
-                          content={({ active, payload, label }) => {
-                            if (!active || !payload || !payload.length) return null;
-                            const p = payload[0]?.payload;
-                            return (
-                              <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-lg shadow-lg text-xs space-y-1 min-w-[185px]">
-                                <div className="font-semibold text-foreground border-b border-border pb-1">{label}</div>
-                                <div className="flex justify-between text-blue-600 dark:text-blue-400">
-                                  <span>Dialled:</span>
-                                  <span className="font-mono font-semibold tabular-nums">{p.dialled}</span>
-                                </div>
-                                <div className="flex justify-between text-violet-600 dark:text-violet-400">
-                                  <span>Inbound:</span>
-                                  <span className="font-mono font-semibold tabular-nums">{p.inbound}</span>
-                                </div>
-                                <div className="flex justify-between text-amber-600 dark:text-amber-400">
-                                  <span>Missed / Rejected:</span>
-                                  <span className="font-mono font-semibold tabular-nums">{p.missed}</span>
-                                </div>
-                                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                                  <span>Connected (&ge;5s):</span>
-                                  <span className="font-mono font-semibold tabular-nums">{p.connected}</span>
-                                </div>
-                                <div className="flex justify-between text-muted-foreground pt-1 border-t border-border">
-                                  <span>Talk Duration:</span>
-                                  <span className="font-mono font-semibold tabular-nums text-foreground">{formatDuration(p.durationSec)}</span>
-                                </div>
-                              </div>
-                            );
-                          }}
-                        />
-                        <Legend verticalAlign="bottom" iconType="circle" formatter={legendFormatter} wrapperStyle={{ fontSize: "11px" }} />
-                        <Bar dataKey="dialled" name="Dialled" stackId="pulse" fill="#2f66e8" />
-                        <Bar dataKey="inbound" name="Inbound" stackId="pulse" fill="#4daee8" />
-                        <Bar dataKey="missed" name="Missed / Rejected" stackId="pulse" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                      </BarChart>
-                    </ResponsiveContainer>
-                  </div>
-
-                  <div className="lg:col-span-1 h-60">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
-                        <defs>
-                          <linearGradient id="pulseDurationGrad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#4daee8" stopOpacity={0.35} />
-                            <stop offset="95%" stopColor="#4daee8" stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                        <XAxis dataKey="label" tick={RECHARTS_TICK} stroke="var(--border)" />
-                        <YAxis tick={RECHARTS_TICK} stroke="var(--border)" tickFormatter={(v) => formatDuration(Number(v))} />
-                        <Tooltip
-                          formatter={(val: any) => [formatDuration(Number(val)), "Talk Duration"]}
-                          contentStyle={RECHARTS_TOOLTIP_STYLE}
-                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                        />
-                        <Legend verticalAlign="bottom" iconType="circle" formatter={legendFormatter} wrapperStyle={{ fontSize: "11px" }} />
-                        <Area
-                          type="monotone"
-                          dataKey="durationSec"
-                          name="Talk Duration"
-                          stroke="#4daee8"
-                          strokeWidth={2}
-                          dot={{ r: 3 }}
-                          activeDot={{ r: 5 }}
-                          fill="url(#pulseDurationGrad)"
-                        />
-                      </AreaChart>
-                    </ResponsiveContainer>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
         </div>
       )}
 
-      {/* TAB 2: CALL SYNC & NUMBERS */}
-      {activeSectionTab === "call_sync" && (
-      <div className="space-y-3">
+      {/* TAB 2: CALLING & AUDIT */}
+      {activeSectionTab === "calling" && (
+      <div className="space-y-3.5">
+      {/* Calling & Audit KPI Strip */}
+      {reportData?.callSync && (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
+            <div className="text-xs font-medium text-muted-foreground">Total Dialled</div>
+            <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {reportData.callSync.totalDialled.toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {reportData.callSync.totalCalls.toLocaleString()} total · {reportData.callSync.totalInbound.toLocaleString()} in
+            </p>
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
+            <div className="text-xs font-medium text-muted-foreground">Connected (&ge;5s)</div>
+            <div className="text-xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
+              {reportData.callSync.connectedCalls.toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {formatDuration(reportData.callSync.totalDurationSec)} talk time
+            </p>
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
+            <div className="text-xs font-medium text-muted-foreground">Unique Connect %</div>
+            <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {reportData.callSync.uniqueConnectRate}%
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {counselorCallTotals.uniqueConnected.toLocaleString()} / {counselorCallTotals.uniqueNumbers.toLocaleString()} numbers
+            </p>
+          </div>
+
+          <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-0.5">
+            <div className="text-xs font-medium text-muted-foreground">Verified Dials</div>
+            <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
+              {reportData.callSync.verifiedDispositions.toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              Disposition + CallSync match
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => openDrilldown("log_without_disp", { title: "Call Logs Without Disposition" })}
+            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+          >
+            <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+              <span>Audit Gaps</span>
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+            </div>
+            <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
+              {(
+                counselorCallTotals.dispWithoutLogCount +
+                counselorCallTotals.logWithoutDispCount +
+                counselorCallTotals.mismatchCount
+              ).toLocaleString()}
+            </div>
+            <p className="text-[11px] text-muted-foreground tabular-nums">
+              {reportData.callSync.unmatchedCallsCount.toLocaleString()} unmatched numbers
+            </p>
+          </button>
+        </div>
+      )}
       {/* CALL SYNC & CALLING INTELLIGENCE SECTION */}
       {reportData?.callSync && (
         <div className="space-y-3">
@@ -2487,153 +2324,6 @@ export function AnalyticsDashboard({
           </CardContent>
         </Card>
       )}
-      {/* Counselor Call Tally Table (inside Call Sync & Numbers) */}
-          {reportData?.counselorBreakdown && reportData.counselorBreakdown.length > 0 && (
-            <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
-              <CardHeader className="p-3 bg-muted/20 border-b border-border">
-                <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-muted-foreground" />
-                  <span>Counselor Call Tally (Synced Phone Logs &amp; Verification)</span>
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  Per-counselor outbound/inbound volume, unique reach, talk duration, and disposition verification tally
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="p-0">
-                <div className="overflow-x-auto">
-                  <table className={TABLE_GRID_CLASSES}>
-                    <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
-                      <tr>
-                        <th className="py-2 px-3 font-medium">Counselor</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Total Calls</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Dialled</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Inbound</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Missed</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Connected</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Short Drop</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Unanswered</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Unique Nos.</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Unique Conn.</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Total Dur.</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Avg Conn.</th>
-                        <th className="py-2 px-2.5 text-right font-medium">Connect %</th>
-                        <th className="py-2 px-3 text-right font-medium">Verified / Mismatch</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {reportData.counselorBreakdown.map((c) => {
-                        const cTotal = c.totalCalls ?? c.calls_in_period ?? 0;
-                        const cConn = c.connectedCalls ?? c.connected_calls ?? 0;
-                        const cConnectPct = cTotal > 0 ? Math.round((cConn / cTotal) * 100) : 0;
-                        return (
-                          <tr key={c.counselor_id} className="hover:bg-muted/30 transition-colors">
-                            <td className="py-1.5 px-3 font-medium">
-                              <div className="flex items-center gap-2">
-                                <div
-                                  className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
-                                  style={{ backgroundColor: c.avatar_color }}
-                                >
-                                  {c.name.charAt(0)}
-                                </div>
-                                <span className="font-medium text-foreground whitespace-nowrap">{c.name}</span>
-                              </div>
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono font-semibold tabular-nums">{cTotal.toLocaleString()}</td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                              {(c.totalDialled ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400">
-                              {(c.totalInbound ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                              {(c.totalMissed ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono font-medium tabular-nums text-emerald-600 dark:text-emerald-400">
-                              {cConn.toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                              {(c.shortDropCalls ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                              {(c.unansweredCalls ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
-                              {(c.uniqueNumbers ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                              {(c.uniqueConnected ?? 0).toLocaleString()}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                              {formatDuration(c.totalDurationSec)}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                              {formatDuration(c.avgConnectedDurationSec)}
-                            </td>
-                            <td className="py-1.5 px-2.5 text-right font-mono font-semibold tabular-nums text-foreground">
-                              {cConnectPct}%
-                            </td>
-                            <td className="py-1.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                              <span className="text-emerald-600 dark:text-emerald-400 font-medium">{c.verifiedCount ?? 0}</span>
-                              {" / "}
-                              <span className={(c.mismatchCount ?? 0) > 0 ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-muted-foreground"}>
-                                {c.mismatchCount ?? 0}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot className="bg-muted/50 border-t border-border font-semibold text-foreground">
-                      <tr>
-                        <td className="py-2 px-3 text-xs font-medium">Total ({reportData.counselorBreakdown.length})</td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums">{counselorCallTotals.totalCalls.toLocaleString()}</td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
-                          {counselorCallTotals.totalDialled.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-sky-600 dark:text-sky-400">
-                          {counselorCallTotals.totalInbound.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                          {counselorCallTotals.totalMissed.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                          {counselorCallTotals.connectedCalls.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                          {counselorCallTotals.shortDropCalls.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-muted-foreground">
-                          {counselorCallTotals.unansweredCalls.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums">
-                          {counselorCallTotals.uniqueNumbers.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-                          {counselorCallTotals.uniqueConnected.toLocaleString()}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {formatDuration(counselorCallTotals.totalDurationSec)}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums whitespace-nowrap">
-                          {formatDuration(counselorCallTotals.avgConnectedDurationSec)}
-                        </td>
-                        <td className="py-2 px-2.5 text-right font-mono tabular-nums text-foreground">
-                          {counselorCallTotals.connectPct}%
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                          <span className="text-emerald-600 dark:text-emerald-400">{counselorCallTotals.verifiedCount}</span>
-                          {" / "}
-                          <span className={counselorCallTotals.mismatchCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground"}>
-                            {counselorCallTotals.mismatchCount}
-                          </span>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </CardContent>
-            </Card>
-          )}
 
           {/* Leads Dialled by Disposition (with Callers) */}
           {reportData?.dispositionBreakdown && reportData.dispositionBreakdown.length > 0 && (
@@ -2768,6 +2458,365 @@ export function AnalyticsDashboard({
             </Card>
           )}
 
+        </div>
+      )}
+
+      {/* TAB 3: TEAM & CAMPAIGNS */}
+      {activeSectionTab === "team" && (
+        <div className="space-y-4">
+          {counselorPerfData.length > 0 && (
+            <Card size="sm" className="bg-card border border-border shadow-none">
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-sm font-semibold text-foreground">Counselor Performance Comparison</CardTitle>
+                    <CardDescription className="text-xs">
+                      Team comparison of {counselorChartMode === "calls" ? "dialled vs connected calls" : "total synced talk time"} across counselors
+                    </CardDescription>
+                  </div>
+                  <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => setCounselorChartMode("calls")}
+                      className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
+                        counselorChartMode === "calls"
+                          ? "bg-card text-foreground border border-border"
+                          : "text-muted-foreground hover:text-foreground border border-transparent"
+                      }`}
+                    >
+                      Dialled vs Connected
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCounselorChartMode("duration")}
+                      className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
+                        counselorChartMode === "duration"
+                          ? "bg-card text-foreground border border-border"
+                          : "text-muted-foreground hover:text-foreground border border-transparent"
+                      }`}
+                    >
+                      Talk Time
+                    </button>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    {counselorChartMode === "calls" ? (
+                      <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -16, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <XAxis dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" />
+                        <YAxis tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
+                        <Tooltip
+                          cursor={RECHARTS_BAR_CURSOR}
+                          content={({ active, payload }) => {
+                            if (!active || !payload || !payload.length) return null;
+                            const d = payload[0]?.payload;
+                            return (
+                              <div className="bg-popover/95 backdrop-blur-md border border-border p-3 rounded-lg shadow-lg text-xs space-y-1 min-w-[180px]">
+                                <div className="font-semibold text-foreground border-b border-border pb-1">{d.fullName}</div>
+                                <div className="flex justify-between text-blue-600 dark:text-blue-400">
+                                  <span>Dialled:</span>
+                                  <span className="font-mono font-semibold tabular-nums">{d.dialled.toLocaleString()}</span>
+                                </div>
+                                <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                                  <span>Connected:</span>
+                                  <span className="font-mono font-semibold tabular-nums">{d.connected.toLocaleString()}</span>
+                                </div>
+                                <div className="flex justify-between text-violet-600 dark:text-violet-400">
+                                  <span>Talk Time:</span>
+                                  <span className="font-mono font-semibold tabular-nums">{formatDuration(d.durationSec)}</span>
+                                </div>
+                                <div className="flex justify-between text-muted-foreground pt-1 border-t border-border">
+                                  <span>Won / Leads:</span>
+                                  <span className="font-mono font-semibold tabular-nums text-foreground">{d.admissions} / {d.leads}</span>
+                                </div>
+                              </div>
+                            );
+                          }}
+                        />
+                        <Legend verticalAlign="bottom" iconType="circle" formatter={legendFormatter} wrapperStyle={{ fontSize: "11px" }} />
+                        <Bar dataKey="dialled" name="Dialled" fill="#2f66e8" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="connected" name="Connected" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    ) : (
+                      <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                        <XAxis dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" />
+                        <YAxis tick={RECHARTS_TICK} stroke="var(--border)" tickFormatter={(v) => formatDuration(Number(v))} />
+                        <Tooltip
+                          cursor={RECHARTS_BAR_CURSOR}
+                          formatter={(val: any, _: any, item: any) => [
+                            formatDuration(Number(val)),
+                            `${item.payload.fullName} Talk Time`,
+                          ]}
+                          contentStyle={RECHARTS_TOOLTIP_STYLE}
+                          labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
+                          itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                        />
+                        <Bar dataKey="durationSec" name="Talk Time" fill="#4daee8" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    )}
+                  </ResponsiveContainer>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Counselor Leaderboard & Velocity */}
+          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            <CardHeader className="p-3 bg-muted/20 border-b border-border">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Users className="w-4 h-4 text-muted-foreground" />
+                <span>Counselor Velocity &amp; Conversion Leaderboard</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Active pipeline load, contact rate, won conversions, and average lead score per team member
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+            <div className="overflow-x-auto">
+              <table className={TABLE_GRID_CLASSES}>
+                <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                  <tr>
+                    <th className="py-2 px-3 w-14 text-center font-medium">Rank</th>
+                    <th className="py-2 px-3 font-medium">Counselor</th>
+                    <th className="py-2 px-3 text-right font-medium">Active Leads</th>
+                    <th className="py-2 px-3 text-right font-medium">Total Calls</th>
+                    <th className="py-2 px-3 text-right font-medium">Connected</th>
+                    <th className="py-2 px-3 text-right font-medium">Unreachable</th>
+                    <th className="py-2 px-3 font-medium">
+                      <span className="inline-flex items-center gap-1">
+                        Contact Rate
+                        <InfoTip
+                          label="Contact Rate"
+                          formula="(Connected Calls / Total Calls) × 100"
+                          description="Share of this counselor's calls that resulted in a connected conversation."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-3 text-right font-medium">Won / Converted</th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Conversion %
+                        <InfoTip
+                          label="Conversion Rate"
+                          formula="(Won / Active Leads) × 100"
+                          description="Percentage of assigned leads converted to Won / Admitted by this counselor."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Profile Score
+                        <InfoTip
+                          label="Avg Score"
+                          formula="Mean lead score (0–100)"
+                          description="Average profile & outcome priority score across this counselor's assigned leads."
+                        />
+                      </span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(reportData?.counselorBreakdown || []).map((c, idx) => (
+                    <tr key={c.counselor_id} className="hover:bg-muted/30 transition-colors">
+                      <td className="py-1.5 px-3 text-center font-mono tabular-nums font-medium text-muted-foreground">
+                        #{idx + 1}
+                      </td>
+                      <td className="py-1.5 px-3 font-medium">
+                        <div className="flex items-center gap-2">
+                          <div
+                            className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
+                            style={{ backgroundColor: c.avatar_color }}
+                          >
+                            {c.name.charAt(0)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-medium text-foreground text-xs truncate">{c.name}</div>
+                            <div className="text-[10px] text-muted-foreground font-mono truncate">{c.counselor_id}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
+                        {c.total_assigned.toLocaleString()}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-foreground">
+                        {c.calls_in_period.toLocaleString()}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 text-foreground">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span>{(c.connected_calls || 0).toLocaleString()}</span>
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
+                          <span>{(c.unreachable_calls || 0).toLocaleString()}</span>
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3 w-40">
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+                            <span className="font-medium text-foreground">{c.contact_rate}%</span>
+                            <span className="text-[10px] text-muted-foreground">contacted</span>
+                          </div>
+                          <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-emerald-500"
+                              style={{ width: `${Math.min(100, Math.max(0, c.contact_rate))}%` }}
+                            />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span>{c.admissions_count} won</span>
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
+                        {c.conversion_rate}%
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
+                        {c.avg_score} pts
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            </CardContent>
+          </Card>
+
+          {/* Campaign Attribution Chart */}
+          <Card size="sm" className="bg-card border border-border shadow-none">
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold text-foreground">Campaign Attribution</CardTitle>
+              <CardDescription className="text-xs">Leads generated across marketing campaigns</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="h-60">
+                {campaignData.length > 0 ? (
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={campaignData} layout="vertical" margin={{ top: 5, right: 20, left: 30, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                      <XAxis type="number" tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
+                      <YAxis type="category" dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" width={95} />
+                      <Tooltip
+                        cursor={RECHARTS_BAR_CURSOR}
+                        formatter={(val: any, _: any, item: any) => [
+                          `${Number(val).toLocaleString()} ${Number(val) === 1 ? "lead" : "leads"}`,
+                          item.payload.fullName,
+                        ]}
+                        contentStyle={RECHARTS_TOOLTIP_STYLE}
+                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
+                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                      />
+                      <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                        {campaignData.map((_, index) => (
+                          <Cell key={`pres-camp-${index}`} fill={STREAM_COLORS[index % STREAM_COLORS.length]} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+                    No campaign attribution data for the selected filters.
+                  </div>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* CAMPAIGN ROI REPORT */}
+          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            <CardHeader className="p-3 bg-muted/20 border-b border-border">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <Target className="w-4 h-4 text-muted-foreground" />
+                <span>Campaign ROI &amp; Conversion Breakdown</span>
+              </CardTitle>
+              <CardDescription className="text-xs">
+                Total leads, contact rate, won conversions, and average lead score per campaign
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+              <table className={TABLE_GRID_CLASSES}>
+                <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                  <tr>
+                    <th className="py-2 px-3 font-medium">Campaign Name</th>
+                    <th className="py-2 px-3 text-right font-medium">Total Leads</th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Contacted Leads
+                        <InfoTip
+                          label="Contacted Leads"
+                          description="Campaign leads that have been reached or logged with a connected call."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-3 text-right font-medium">Won / Converted</th>
+                    <th className="py-2 px-3 text-right font-medium">
+                      <span className="inline-flex items-center gap-1 justify-end">
+                        Conversion Rate
+                        <InfoTip
+                          label="Conv. Rate"
+                          formula="(Won / Total Leads) × 100"
+                          description="Percentage of leads from this campaign that reached a Won / Admitted outcome."
+                        />
+                      </span>
+                    </th>
+                    <th className="py-2 px-3 text-right font-medium">Quick Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(reportData?.campaignBreakdown || []).map((camp) => (
+                    <tr key={camp.id} className="hover:bg-muted/30 transition-colors">
+                      <td className="py-1.5 px-3 font-medium">
+                        <div className="font-medium text-foreground">{camp.name}</div>
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
+                        {camp.total.toLocaleString()}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                        {camp.contacted.toLocaleString()}
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
+                        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span>{camp.admitted} won</span>
+                        </span>
+                      </td>
+                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
+                        {camp.conversionRate}%
+                      </td>
+                      <td className="py-1.5 px-3 text-right">
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onNavigateToFilter("campaign_id", camp.id)}
+                          className="h-7 rounded-md text-xs text-foreground gap-1 cursor-pointer"
+                        >
+                          <span>Drilldown</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* TAB 4: RECORDS & CALL LOG EXPLORER */}
+      {activeSectionTab === "records" && (
+        <div className="space-y-4">
           {/* Numbers Called Drill-Down Table */}
           {reportData?.numbersCalled && (
             <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
@@ -3019,304 +3068,78 @@ export function AnalyticsDashboard({
               </CardContent>
             </Card>
           )}
-        </div>
-      )}
 
-      {/* TAB 3: DATA BREAKDOWNS */}
-      {activeSectionTab === "breakdowns" && (
-      <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
-        <CardHeader className="p-3 bg-muted/20 border-b border-border space-y-2">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
+          {/* MATCHING CRM LEADS */}
+          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            <CardHeader className="p-3 bg-muted/20 border-b border-border">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <FileSpreadsheet className="w-4 h-4 text-muted-foreground" />
-                <span>Detailed Tabular Breakdown &amp; Audit Drilldown</span>
+                <span>Matching CRM Leads</span>
+                <Badge variant="secondary" className="text-[11px] font-mono tabular-nums">
+                  {reportData?.sampleLeads?.length || 0}
+                </Badge>
               </CardTitle>
               <CardDescription className="text-xs">
-                In-depth reporting tables for counselor performance, campaign conversions, and sample filtered leads
+                Sample of leads matching your active dashboard filters (click any lead to open)
               </CardDescription>
-            </div>
-
-            {/* Sub-tab selection */}
-            <div className="inline-flex items-center gap-0.5 bg-muted/40 p-0.5 rounded-md border border-border text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => setActiveReportTab("counselors")}
-                className={`px-2.5 h-7 rounded transition-colors cursor-pointer ${
-                  activeReportTab === "counselors"
-                    ? "bg-card text-foreground border border-border"
-                    : "text-muted-foreground hover:text-foreground border border-transparent"
-                }`}
-              >
-                Counselor Velocity
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveReportTab("campaigns")}
-                className={`px-2.5 h-7 rounded transition-colors cursor-pointer ${
-                  activeReportTab === "campaigns"
-                    ? "bg-card text-foreground border border-border"
-                    : "text-muted-foreground hover:text-foreground border border-transparent"
-                }`}
-              >
-                Campaign ROI
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveReportTab("drilldown")}
-                className={`px-2.5 h-7 rounded transition-colors cursor-pointer tabular-nums ${
-                  activeReportTab === "drilldown"
-                    ? "bg-card text-foreground border border-border"
-                    : "text-muted-foreground hover:text-foreground border border-transparent"
-                }`}
-              >
-                Matching Records ({reportData?.sampleLeads?.length || 0})
-              </button>
-            </div>
-          </div>
-        </CardHeader>
-
-        <CardContent className="p-0">
-          {/* TAB 1: COUNSELOR VELOCITY REPORT */}
-          {activeReportTab === "counselors" && (
-            <div className="overflow-x-auto">
-              <table className={TABLE_GRID_CLASSES}>
-                <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
-                  <tr>
-                    <th className="py-2 px-3 w-14 text-center font-medium">Rank</th>
-                    <th className="py-2 px-3 font-medium">Counselor</th>
-                    <th className="py-2 px-3 text-right font-medium">Active Leads</th>
-                    <th className="py-2 px-3 text-right font-medium">Total Calls</th>
-                    <th className="py-2 px-3 text-right font-medium">Connected</th>
-                    <th className="py-2 px-3 text-right font-medium">Unreachable</th>
-                    <th className="py-2 px-3 font-medium">
-                      <span className="inline-flex items-center gap-1">
-                        Contact Rate
-                        <InfoTip
-                          label="Contact Rate"
-                          formula="(Connected Calls / Total Calls) × 100"
-                          description="Share of this counselor's calls that resulted in a connected conversation."
-                        />
-                      </span>
-                    </th>
-                    <th className="py-2 px-3 text-right font-medium">Won / Converted</th>
-                    <th className="py-2 px-3 text-right font-medium">
-                      <span className="inline-flex items-center gap-1 justify-end">
-                        Conversion %
-                        <InfoTip
-                          label="Conversion Rate"
-                          formula="(Won / Active Leads) × 100"
-                          description="Percentage of assigned leads converted to Won / Admitted by this counselor."
-                        />
-                      </span>
-                    </th>
-                    <th className="py-2 px-3 text-right font-medium">
-                      <span className="inline-flex items-center gap-1 justify-end">
-                        Profile Score
-                        <InfoTip
-                          label="Avg Score"
-                          formula="Mean lead score (0–100)"
-                          description="Average profile & outcome priority score across this counselor's assigned leads."
-                        />
-                      </span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(reportData?.counselorBreakdown || []).map((c, idx) => (
-                    <tr key={c.counselor_id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-1.5 px-3 text-center font-mono tabular-nums font-medium text-muted-foreground">
-                        #{idx + 1}
-                      </td>
-                      <td className="py-1.5 px-3 font-medium">
-                        <div className="flex items-center gap-2">
-                          <div
-                            className="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-semibold text-white shrink-0"
-                            style={{ backgroundColor: c.avatar_color }}
-                          >
-                            {c.name.charAt(0)}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-medium text-foreground text-xs truncate">{c.name}</div>
-                            <div className="text-[10px] text-muted-foreground font-mono truncate">{c.counselor_id}</div>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
-                        {c.total_assigned.toLocaleString()}
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-foreground">
-                        {c.calls_in_period.toLocaleString()}
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
-                        <span className="inline-flex items-center gap-1.5 text-foreground">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                          <span>{(c.connected_calls || 0).toLocaleString()}</span>
-                        </span>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
-                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0" />
-                          <span>{(c.unreachable_calls || 0).toLocaleString()}</span>
-                        </span>
-                      </td>
-                      <td className="py-1.5 px-3 w-40">
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-                            <span className="font-medium text-foreground">{c.contact_rate}%</span>
-                            <span className="text-[10px] text-muted-foreground">contacted</span>
-                          </div>
-                          <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
-                            <div
-                              className="h-full rounded-full bg-emerald-500"
-                              style={{ width: `${Math.min(100, Math.max(0, c.contact_rate))}%` }}
-                            />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                          <span>{c.admissions_count} won</span>
-                        </span>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
-                        {c.conversion_rate}%
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
-                        {c.avg_score} pts
-                      </td>
+            </CardHeader>
+            <CardContent className="p-0">
+              <div className="overflow-x-auto">
+                <table className={TABLE_GRID_CLASSES}>
+                  <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
+                    <tr>
+                      <th className="py-2 px-3 font-medium">Lead</th>
+                      <th className="py-2 px-3 font-medium">Contact</th>
+                      <th className="py-2 px-3 font-medium">Details &amp; Attribute</th>
+                      <th className="py-2 px-3 text-right font-medium">Score</th>
+                      <th className="py-2 px-3 font-medium">Stage</th>
+                      <th className="py-2 px-3 font-medium">Assigned Counselor</th>
+                      <th className="py-2 px-3 text-right font-medium">Date Added</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* TAB 2: CAMPAIGN ROI REPORT */}
-          {activeReportTab === "campaigns" && (
-            <div className="overflow-x-auto">
-              <table className={TABLE_GRID_CLASSES}>
-                <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
-                  <tr>
-                    <th className="py-2 px-3 font-medium">Campaign Name</th>
-                    <th className="py-2 px-3 text-right font-medium">Total Leads</th>
-                    <th className="py-2 px-3 text-right font-medium">
-                      <span className="inline-flex items-center gap-1 justify-end">
-                        Contacted Leads
-                        <InfoTip
-                          label="Contacted Leads"
-                          description="Campaign leads that have been reached or logged with a connected call."
-                        />
-                      </span>
-                    </th>
-                    <th className="py-2 px-3 text-right font-medium">Won / Converted</th>
-                    <th className="py-2 px-3 text-right font-medium">
-                      <span className="inline-flex items-center gap-1 justify-end">
-                        Conversion Rate
-                        <InfoTip
-                          label="Conv. Rate"
-                          formula="(Won / Total Leads) × 100"
-                          description="Percentage of leads from this campaign that reached a Won / Admitted outcome."
-                        />
-                      </span>
-                    </th>
-                    <th className="py-2 px-3 text-right font-medium">Quick Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(reportData?.campaignBreakdown || []).map((camp) => (
-                    <tr key={camp.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-1.5 px-3 font-medium">
-                        <div className="font-medium text-foreground">{camp.name}</div>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
-                        {camp.total.toLocaleString()}
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                        {camp.contacted.toLocaleString()}
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                          <span>{camp.admitted} won</span>
-                        </span>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground">
-                        {camp.conversionRate}%
-                      </td>
-                      <td className="py-1.5 px-3 text-right">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => onNavigateToFilter("campaign_id", camp.id)}
-                          className="h-7 rounded-md text-xs text-foreground gap-1 cursor-pointer"
-                        >
-                          <span>Drilldown</span>
-                          <ArrowRight className="w-3 h-3" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* TAB 3: SAMPLE FILTERED LEADS DRILLDOWN */}
-          {activeReportTab === "drilldown" && (
-            <div className="overflow-x-auto">
-              <table className={TABLE_GRID_CLASSES}>
-                <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
-                  <tr>
-                    <th className="py-2 px-3 font-medium">Lead</th>
-                    <th className="py-2 px-3 font-medium">Contact</th>
-                    <th className="py-2 px-3 font-medium">Details &amp; Attribute</th>
-                    <th className="py-2 px-3 text-right font-medium">Score</th>
-                    <th className="py-2 px-3 font-medium">Stage</th>
-                    <th className="py-2 px-3 font-medium">Assigned Counselor</th>
-                    <th className="py-2 px-3 text-right font-medium">Date Added</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(reportData?.sampleLeads || []).map((lead) => (
-                    <tr key={lead.id} className="hover:bg-muted/30 transition-colors">
-                      <td className="py-1.5 px-3">
-                        <div className="font-medium text-foreground">{lead.name}</div>
-                        <div className="text-[10px] text-muted-foreground font-mono tabular-nums">{lead.lead_code}</div>
-                      </td>
-                      <td className="py-1.5 px-3 font-mono tabular-nums text-[11px] text-muted-foreground whitespace-nowrap">
-                        {lead.phone}
-                      </td>
-                      <td className="py-1.5 px-3">
-                        <div className="text-foreground truncate max-w-[180px]">{lead.school}</div>
-                        <div className="text-[11px] text-muted-foreground">{lead.stream}</div>
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground whitespace-nowrap">
-                        {lead.score} pts
-                      </td>
-                      <td className="py-1.5 px-3">
-                        <StatusDotBadge
-                          status={lead.status}
-                          color={STATUS_COLORS[lead.status] || "#94a3b8"}
-                        />
-                      </td>
-                      <td className="py-1.5 px-3 text-foreground font-medium">
-                        {lead.assigned_user_name || (
-                          <span className="text-amber-600 dark:text-amber-400 font-normal">Unassigned</span>
-                        )}
-                      </td>
-                      <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[11px] text-muted-foreground whitespace-nowrap">
-                        {lead.created_at}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  </thead>
+                  <tbody>
+                    {(reportData?.sampleLeads || []).map((lead) => (
+                      <tr
+                        key={lead.id}
+                        onClick={() => onOpenLead?.(lead.id)}
+                        className={`hover:bg-muted/30 transition-colors ${onOpenLead ? "cursor-pointer" : ""}`}
+                      >
+                        <td className="py-1.5 px-3">
+                          <div className="font-medium text-foreground">{lead.name}</div>
+                          <div className="text-[10px] text-muted-foreground font-mono tabular-nums">{lead.lead_code}</div>
+                        </td>
+                        <td className="py-1.5 px-3 font-mono tabular-nums text-[11px] text-muted-foreground whitespace-nowrap">
+                          {lead.phone}
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <div className="text-foreground truncate max-w-[180px]">{lead.school}</div>
+                          <div className="text-[11px] text-muted-foreground">{lead.stream}</div>
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums font-medium text-foreground whitespace-nowrap">
+                          {lead.score} pts
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <StatusDotBadge
+                            status={lead.status}
+                            color={STATUS_COLORS[lead.status] || "#94a3b8"}
+                          />
+                        </td>
+                        <td className="py-1.5 px-3 text-foreground font-medium">
+                          {lead.assigned_user_name || (
+                            <span className="text-amber-600 dark:text-amber-400 font-normal">Unassigned</span>
+                          )}
+                        </td>
+                        <td className="py-1.5 px-3 text-right font-mono tabular-nums text-[11px] text-muted-foreground whitespace-nowrap">
+                          {lead.created_at}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
       )}
 
       <AnalyticsDrilldownDrawer

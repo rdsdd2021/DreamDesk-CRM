@@ -7,14 +7,16 @@ import {
   TextInput,
   ScrollView,
   Alert,
+  Switch,
 } from "react-native";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { useAuth } from "../context/AuthContext";
 import { MobileApiClient, DEFAULT_SERVER_URL } from "../api/mobileApiClient";
-import { User, LogOut, Server, Shield, Sparkles } from "lucide-react-native";
+import { LogOut, Server, Shield, Sun, Moon, PhoneCall } from "lucide-react-native";
 
 export function ProfileScreen() {
+  const { colors, isDark, toggleMode } = useTheme();
   const { currentUser, logout } = useAuth();
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [isEditingServer, setIsEditingServer] = useState(false);
@@ -38,233 +40,209 @@ export function ProfileScreen() {
   };
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.background }]}
+      contentContainerStyle={styles.content}
+    >
       {/* Profile Card */}
-      <View style={styles.profileCard}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{(currentUser?.name || "U").charAt(0)}</Text>
+      <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={[styles.avatar, { backgroundColor: colors.primaryMuted }]}>
+          <Text style={[styles.avatarText, { color: colors.primaryLight }]}>
+            {(currentUser?.name || "U").charAt(0).toUpperCase()}
+          </Text>
         </View>
-        <Text style={styles.userName}>{currentUser?.name || "Staff Member"}</Text>
-        <Text style={styles.userEmail}>{currentUser?.email}</Text>
+        <Text style={[styles.userName, { color: colors.textPrimary }]}>
+          {currentUser?.name || "Counselor"}
+        </Text>
+        <Text style={[styles.userEmail, { color: colors.textMuted }]}>{currentUser?.email}</Text>
 
-        <View style={styles.roleBadge}>
-          <Shield size={12} color={Colors.primaryLight} />
-          <Text style={styles.roleText}>
+        <View style={[styles.roleBadge, { backgroundColor: colors.primaryMuted }]}>
+          <Shield size={14} color={colors.primaryLight} />
+          <Text style={[styles.roleText, { color: colors.primaryLight }]}>
             {(currentUser?.role || "Counselor").replace("_", " ").toUpperCase()}
           </Text>
         </View>
       </View>
 
-      {/* Backend Settings */}
-      <View style={styles.sectionCard}>
+      {/* Theme Switcher */}
+      <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.switchRow}>
+          <View style={styles.switchLeft}>
+            {isDark ? (
+              <Moon size={20} color={colors.primaryLight} />
+            ) : (
+              <Sun size={20} color={colors.warning} />
+            )}
+            <View>
+              <Text style={[styles.switchTitle, { color: colors.textPrimary }]}>
+                {isDark ? "Dark Mode" : "Light Mode"}
+              </Text>
+              <Text style={[styles.switchSub, { color: colors.textMuted }]}>
+                Switch between light and dark appearance
+              </Text>
+            </View>
+          </View>
+          <Switch
+            value={isDark}
+            onValueChange={toggleMode}
+            trackColor={{ false: colors.borderStrong, true: colors.primary }}
+            thumbColor="#ffffff"
+          />
+        </View>
+      </View>
+
+      {/* CallSync Info */}
+      <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.sectionHeader}>
-          <Server size={16} color={Colors.primaryLight} />
-          <Text style={styles.sectionTitle}>SERVER CONNECTIVITY</Text>
+          <PhoneCall size={18} color={colors.success} />
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>CALLSYNC TRACKING</Text>
+        </View>
+        <Text style={[styles.infoBody, { color: colors.textSecondary }]}>
+          Calls placed from this app automatically prompt you to log outcomes and sync with your workspace CallSync logs.
+        </Text>
+      </View>
+
+      {/* Server Connectivity */}
+      <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.sectionHeader}>
+          <Server size={18} color={colors.primaryLight} />
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>SERVER ENDPOINT</Text>
         </View>
 
-        <Text style={styles.serverLabel}>CURRENT ENDPOINT</Text>
         {isEditingServer ? (
-          <View>
+          <View style={{ gap: 10 }}>
             <TextInput
-              style={styles.serverInput}
+              style={[
+                styles.serverInput,
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
               value={serverUrl}
               onChangeText={setServerUrl}
               autoCapitalize="none"
             />
-            <TouchableOpacity onPress={handleSaveServer} style={styles.saveServerBtn}>
+            <TouchableOpacity
+              onPress={handleSaveServer}
+              style={[styles.saveServerBtn, { backgroundColor: colors.primary }]}
+            >
               <Text style={styles.saveServerBtnText}>Save Server URL</Text>
             </TouchableOpacity>
           </View>
         ) : (
           <View style={styles.serverRow}>
-            <Text style={styles.serverUrlText} numberOfLines={1}>
+            <Text style={[styles.serverUrlText, { color: colors.textSecondary }]} numberOfLines={1}>
               {serverUrl}
             </Text>
-            <TouchableOpacity onPress={() => setIsEditingServer(true)} style={styles.editBtn}>
-              <Text style={styles.editBtnText}>Edit</Text>
+            <TouchableOpacity
+              onPress={() => setIsEditingServer(true)}
+              style={[styles.editBtn, { backgroundColor: colors.cardMuted }]}
+            >
+              <Text style={[styles.editBtnText, { color: colors.textPrimary }]}>Edit</Text>
             </TouchableOpacity>
           </View>
         )}
       </View>
 
-      {/* App Information */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <Sparkles size={16} color={Colors.primaryLight} />
-          <Text style={styles.sectionTitle}>ABOUT DREAMDESK MOBILE</Text>
-        </View>
-        <Text style={styles.aboutText}>
-          DreamDesk Native Telecaller Suite v1.4.2{"\n"}
-          Optimized for low-RAM devices, 60fps gesture rendering, and direct Android telephony integration.
-        </Text>
-      </View>
-
-      {/* Logout Action */}
-      <TouchableOpacity onPress={handleLogout} style={styles.logoutBtn} activeOpacity={0.8}>
-        <LogOut size={16} color={Colors.danger} />
-        <Text style={styles.logoutBtnText}>Sign Out of Session</Text>
+      {/* Sign Out */}
+      <TouchableOpacity
+        onPress={handleLogout}
+        style={[
+          styles.logoutBtn,
+          { backgroundColor: colors.dangerMuted, borderColor: colors.danger + "44" },
+        ]}
+      >
+        <LogOut size={20} color={colors.danger} />
+        <Text style={[styles.logoutBtnText, { color: colors.danger }]}>Sign Out</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.backgroundDark,
-  },
-  content: {
-    padding: Spacing.lg,
-  },
+  container: { flex: 1 },
+  content: { padding: Spacing.lg, gap: Spacing.md, paddingBottom: 40 },
   profileCard: {
-    backgroundColor: Colors.cardDark,
-    borderRadius: 20,
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
     padding: Spacing.xl,
     alignItems: "center",
-    marginBottom: Spacing.lg,
+    gap: 8,
   },
   avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: Colors.primaryMuted,
-    borderWidth: 2,
-    borderColor: Colors.primaryLight,
+    width: 72,
+    height: 72,
+    borderRadius: 36,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: Spacing.md,
+    marginBottom: 4,
   },
-  avatarText: {
-    fontSize: Typography.h1,
-    fontWeight: "800",
-    color: Colors.primaryLight,
-  },
-  userName: {
-    fontSize: Typography.h2,
-    fontWeight: "800",
-    color: Colors.textPrimary,
-  },
-  userEmail: {
-    fontSize: Typography.label,
-    color: Colors.textSecondary,
-    marginTop: Spacing.xs,
-  },
+  avatarText: { fontSize: 28, fontWeight: "800" },
+  userName: { fontSize: Typography.h2, fontWeight: "800" },
+  userEmail: { fontSize: Typography.label },
   roleBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.primaryMuted,
-    borderRadius: 12,
-    paddingHorizontal: Spacing.md,
+    gap: 6,
+    paddingHorizontal: 12,
     paddingVertical: 6,
-    gap: Spacing.sm,
-    marginTop: Spacing.md,
+    borderRadius: 10,
+    marginTop: 4,
   },
-  roleText: {
-    fontSize: Typography.caption,
-    fontWeight: "700",
-    color: Colors.primaryLight,
-  },
+  roleText: { fontSize: Typography.caption, fontWeight: "800" },
   sectionCard: {
-    backgroundColor: Colors.cardDark,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
     padding: Spacing.lg,
-    marginBottom: Spacing.lg,
+    gap: 10,
   },
-  sectionHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-  },
-  sectionTitle: {
-    fontSize: Typography.caption,
-    fontWeight: "700",
-    color: Colors.textSecondary,
-    letterSpacing: 0.8,
-  },
-  serverLabel: {
-    fontSize: Typography.caption,
-    fontWeight: "700",
-    color: Colors.textMuted,
-    marginBottom: Spacing.sm,
-  },
-  serverRow: {
+  switchRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "rgba(255, 255, 255, 0.03)",
-    padding: Spacing.md,
-    borderRadius: 10,
-    gap: Spacing.sm,
+    gap: 12,
   },
-  serverUrlText: {
-    fontSize: Typography.label,
-    fontFamily: "monospace",
-    color: Colors.textSecondary,
-    flex: 1,
-  },
+  switchLeft: { flexDirection: "row", alignItems: "center", gap: 12, flex: 1 },
+  switchTitle: { fontSize: Typography.body, fontWeight: "700" },
+  switchSub: { fontSize: Typography.caption, marginTop: 2 },
+  sectionHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sectionTitle: { fontSize: Typography.caption, fontWeight: "800", letterSpacing: 0.6 },
+  infoBody: { fontSize: Typography.label, lineHeight: 22 },
+  serverRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 },
+  serverUrlText: { fontSize: Typography.label, flex: 1 },
   editBtn: {
-    minHeight: Touch.minHeight,
-    paddingHorizontal: Spacing.lg,
-    borderRadius: 8,
-    backgroundColor: Colors.cardBorder,
-    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    minHeight: 38,
     justifyContent: "center",
   },
-  editBtnText: {
-    fontSize: Typography.label,
-    fontWeight: "600",
-    color: Colors.textPrimary,
-  },
+  editBtnText: { fontSize: Typography.label, fontWeight: "700" },
   serverInput: {
-    minHeight: Touch.ctaHeight,
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderRadius: 10,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    fontSize: Typography.label,
-    color: Colors.textPrimary,
-    fontFamily: "monospace",
-    marginBottom: Spacing.md,
+    height: Touch.minHeight,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: Typography.body,
   },
   saveServerBtn: {
-    minHeight: Touch.ctaHeight,
-    backgroundColor: Colors.primary,
-    borderRadius: 10,
+    height: Touch.minHeight,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
-  saveServerBtnText: {
-    color: "#fff",
-    fontSize: Typography.body,
-    fontWeight: "700",
-  },
-  aboutText: {
-    fontSize: Typography.label,
-    color: Colors.textSecondary,
-    lineHeight: 20,
-  },
+  saveServerBtnText: { color: "#ffffff", fontSize: Typography.body, fontWeight: "700" },
   logoutBtn: {
-    minHeight: Touch.ctaHeight,
+    height: Touch.ctaHeight,
+    borderRadius: 14,
+    borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: Colors.dangerMuted,
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.3)",
-    borderRadius: 14,
-    paddingHorizontal: Spacing.lg,
-    gap: Spacing.sm,
-    marginTop: Spacing.sm,
-    marginBottom: 24,
+    gap: 10,
+    marginTop: 6,
   },
-  logoutBtnText: {
-    fontSize: Typography.body,
-    fontWeight: "700",
-    color: Colors.danger,
-  },
+  logoutBtnText: { fontSize: Typography.body, fontWeight: "700" },
 });

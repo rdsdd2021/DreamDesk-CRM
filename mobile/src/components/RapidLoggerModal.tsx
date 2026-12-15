@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   Modal,
   View,
@@ -10,10 +10,16 @@ import {
   ActivityIndicator,
   Alert,
 } from "react-native";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { X, Clock, Check, PhoneOff, PhoneCall, Sparkles, Calendar } from "lucide-react-native";
+
+interface SubDispositionOption {
+  id: string;
+  name: string;
+  score?: number;
+}
 
 interface DispositionOption {
   id: string;
@@ -21,6 +27,9 @@ interface DispositionOption {
   color?: string;
   category?: string;
   code?: string;
+  score?: number;
+  requires_callback?: number;
+  sub_dispositions?: SubDispositionOption[];
 }
 
 interface RapidLoggerModalProps {
@@ -38,12 +47,8 @@ type CallbackPreset = "none" | "15m" | "1h" | "tom_10am" | "tom_4pm";
 function computeCallbackIso(preset: CallbackPreset): string | undefined {
   if (preset === "none") return undefined;
   const now = new Date();
-  if (preset === "15m") {
-    return new Date(now.getTime() + 15 * 60 * 1000).toISOString();
-  }
-  if (preset === "1h") {
-    return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
-  }
+  if (preset === "15m") return new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+  if (preset === "1h") return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
   const tom = new Date(now);
   tom.setDate(tom.getDate() + 1);
   tom.setMinutes(0, 0, 0);
@@ -60,21 +65,30 @@ export function RapidLoggerModal({
   onSuccess,
   initialDurationSeconds = 0,
 }: RapidLoggerModalProps) {
+  const { colors } = useTheme();
   const [outcomeType, setOutcomeType] = useState<"connected" | "unreachable">("connected");
   const [selectedDispId, setSelectedDispId] = useState<string>("");
+  const [selectedSubDispId, setSelectedSubDispId] = useState<string>("");
   const [callbackPreset, setCallbackPreset] = useState<CallbackPreset>("none");
   const [notes, setNotes] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
 
-  // Reset form cleanly whenever opened for a lead
   useEffect(() => {
     if (visible) {
       setOutcomeType("connected");
       setSelectedDispId("");
+      setSelectedSubDispId("");
       setCallbackPreset("none");
       setNotes("");
     }
   }, [visible, leadId]);
+
+  const selectedDisposition = useMemo(
+    () => dispositions.find((d) => d.id === selectedDispId) || null,
+    [dispositions, selectedDispId]
+  );
+
+  const subDispositions = selectedDisposition?.sub_dispositions || [];
 
   const formatDuration = (secs: number) => {
     const mins = Math.floor(secs / 60);
@@ -84,7 +98,7 @@ export function RapidLoggerModal({
 
   const handleSaveOutcome = async () => {
     if (!selectedDispId) {
-      Alert.alert("Disposition Required", "Please select a call disposition to log this interaction.");
+      Alert.alert("Outcome Required", "Please select a call outcome before saving.");
       return;
     }
 
@@ -97,6 +111,7 @@ export function RapidLoggerModal({
           method: "POST",
           body: JSON.stringify({
             disposition_id: selectedDispId,
+            sub_disposition_id: selectedSubDispId || undefined,
             call_outcome: outcomeType,
             notes: notes.trim(),
             callback_at: callbackAt,
@@ -113,7 +128,7 @@ export function RapidLoggerModal({
       onSuccess(data?.lead || data);
       onClose();
     } catch (err: any) {
-      Alert.alert("Error", err?.message || "Failed to log disposition");
+      Alert.alert("Error", err?.message || "Failed to log outcome");
     } finally {
       setSubmitting(false);
     }
@@ -136,57 +151,58 @@ export function RapidLoggerModal({
   ];
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={true} onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.sheetContainer}>
+        <View style={[styles.sheetContainer, { backgroundColor: colors.card, borderColor: colors.border }]}>
           {/* Header */}
-          <View style={styles.header}>
+          <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <View style={{ flex: 1, marginRight: 10 }}>
               <View style={styles.titleRow}>
-                <Sparkles size={16} color={Colors.primaryLight} />
-                <Text style={styles.sheetTitle}>Log Call Outcome</Text>
+                <Sparkles size={18} color={colors.primaryLight} />
+                <Text style={[styles.sheetTitle, { color: colors.textPrimary }]}>Log Call Outcome</Text>
               </View>
-              <Text style={styles.subTitle} numberOfLines={1}>
-                Student: <Text style={styles.studentNameHighlight}>{studentName}</Text>
+              <Text style={[styles.subTitle, { color: colors.textMuted }]} numberOfLines={1}>
+                Lead: <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>{studentName}</Text>
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
-              <X size={20} color={Colors.textSecondary} />
+              <X size={24} color={colors.textSecondary} />
             </TouchableOpacity>
           </View>
 
-          <ScrollView style={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-            {/* Duration Pill */}
+          <ScrollView style={styles.scrollBody} showsVerticalScrollIndicator={false}>
+            {/* Call Duration */}
             {initialDurationSeconds > 0 && (
-              <View style={styles.durationPill}>
-                <Clock size={14} color={Colors.warning} />
-                <Text style={styles.durationText}>
-                  Call Duration: <Text style={styles.bold}>{formatDuration(initialDurationSeconds)}</Text>
+              <View style={[styles.durationBanner, { backgroundColor: colors.primaryMuted }]}>
+                <Clock size={18} color={colors.primaryLight} />
+                <Text style={[styles.durationText, { color: colors.primaryLight }]}>
+                  Detected Call Duration: {formatDuration(initialDurationSeconds)}
                 </Text>
               </View>
             )}
 
-            {/* Outcome Switcher */}
-            <Text style={styles.sectionLabel}>STEP 1: CALL STATUS</Text>
-            <View style={styles.outcomeToggleContainer}>
+            {/* 1. Connected vs Unreachable */}
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>1. CALL RESULT</Text>
+            <View style={styles.outcomeRow}>
               <TouchableOpacity
                 onPress={() => {
                   setOutcomeType("connected");
                   setSelectedDispId("");
+                  setSelectedSubDispId("");
                 }}
                 style={[
-                  styles.outcomeBtn,
-                  outcomeType === "connected" && styles.outcomeBtnConnectedActive,
+                  styles.outcomeToggleBtn,
+                  {
+                    backgroundColor: outcomeType === "connected" ? colors.successMuted : colors.background,
+                    borderColor: outcomeType === "connected" ? colors.success : colors.border,
+                  },
                 ]}
               >
-                <PhoneCall
-                  size={16}
-                  color={outcomeType === "connected" ? "#fff" : Colors.textSecondary}
-                />
+                <PhoneCall size={18} color={outcomeType === "connected" ? colors.success : colors.textSecondary} />
                 <Text
                   style={[
-                    styles.outcomeBtnText,
-                    outcomeType === "connected" && styles.outcomeBtnTextActive,
+                    styles.outcomeToggleText,
+                    { color: outcomeType === "connected" ? colors.success : colors.textSecondary },
                   ]}
                 >
                   Connected
@@ -197,20 +213,21 @@ export function RapidLoggerModal({
                 onPress={() => {
                   setOutcomeType("unreachable");
                   setSelectedDispId("");
+                  setSelectedSubDispId("");
                 }}
                 style={[
-                  styles.outcomeBtn,
-                  outcomeType === "unreachable" && styles.outcomeBtnUnreachableActive,
+                  styles.outcomeToggleBtn,
+                  {
+                    backgroundColor: outcomeType === "unreachable" ? colors.dangerMuted : colors.background,
+                    borderColor: outcomeType === "unreachable" ? colors.danger : colors.border,
+                  },
                 ]}
               >
-                <PhoneOff
-                  size={16}
-                  color={outcomeType === "unreachable" ? "#fff" : Colors.textSecondary}
-                />
+                <PhoneOff size={18} color={outcomeType === "unreachable" ? colors.danger : colors.textSecondary} />
                 <Text
                   style={[
-                    styles.outcomeBtnText,
-                    outcomeType === "unreachable" && styles.outcomeBtnTextActive,
+                    styles.outcomeToggleText,
+                    { color: outcomeType === "unreachable" ? colors.danger : colors.textSecondary },
                   ]}
                 >
                   Unreachable
@@ -218,61 +235,105 @@ export function RapidLoggerModal({
               </TouchableOpacity>
             </View>
 
-            {/* Disposition List */}
-            <Text style={styles.sectionLabel}>STEP 2: SELECT DISPOSITION</Text>
+            {/* 2. Outcome Chips */}
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>2. SELECT OUTCOME</Text>
             <View style={styles.dispGrid}>
-              {filteredDispositions.map((d) => {
-                const isSelected = selectedDispId === d.id;
-                const badgeColor = d.color || Colors.primary;
+              {filteredDispositions.map((disp) => {
+                const isSelected = selectedDispId === disp.id;
                 return (
                   <TouchableOpacity
-                    key={d.id}
-                    onPress={() => setSelectedDispId(d.id)}
+                    key={disp.id}
+                    onPress={() => {
+                      setSelectedDispId(disp.id);
+                      setSelectedSubDispId("");
+                    }}
                     style={[
-                      styles.dispPill,
-                      isSelected && {
-                        borderColor: badgeColor,
-                        backgroundColor: `${badgeColor}25`,
+                      styles.dispChip,
+                      {
+                        backgroundColor: isSelected ? colors.primaryMuted : colors.background,
+                        borderColor: isSelected ? colors.primary : colors.border,
                       },
                     ]}
                   >
-                    <View style={[styles.dispDot, { backgroundColor: badgeColor }]} />
+                    <View style={[styles.dispDot, { backgroundColor: disp.color || colors.primary }]} />
                     <Text
                       style={[
-                        styles.dispText,
-                        isSelected && { color: "#fff", fontWeight: "700" },
+                        styles.dispChipText,
+                        { color: isSelected ? colors.primaryLight : colors.textPrimary },
                       ]}
-                      numberOfLines={1}
                     >
-                      {d.name}
+                      {disp.name}
                     </Text>
-                    {isSelected && <Check size={14} color={badgeColor} style={{ marginLeft: "auto" }} />}
+                    {isSelected && <Check size={16} color={colors.primaryLight} />}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            {/* Quick Callback Presets */}
-            <View style={styles.callbackHeaderRow}>
-              <Calendar size={12} color={Colors.textMuted} />
-              <Text style={[styles.sectionLabel, { marginBottom: 0, marginTop: 0 }]}>
-                SCHEDULE FOLLOW-UP CALLBACK
+            {/* 2b. Sub-Dispositions (Reason Chips) */}
+            {subDispositions.length > 0 && (
+              <>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
+                  REASON (OPTIONAL)
+                </Text>
+                <View style={styles.dispGrid}>
+                  {subDispositions.map((sub) => {
+                    const active = selectedSubDispId === sub.id;
+                    return (
+                      <TouchableOpacity
+                        key={sub.id}
+                        onPress={() => setSelectedSubDispId(active ? "" : sub.id)}
+                        style={[
+                          styles.subChip,
+                          {
+                            backgroundColor: active ? colors.primaryMuted : colors.cardMuted,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.subChipText,
+                            { color: active ? colors.primaryLight : colors.textSecondary },
+                          ]}
+                        >
+                          {sub.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
+
+            {/* 3. Schedule Callback */}
+            <View style={styles.callbackLabelRow}>
+              <Calendar size={14} color={colors.textMuted} />
+              <Text style={[styles.sectionLabel, { color: colors.textMuted, marginBottom: 0, marginTop: 0 }]}>
+                3. SCHEDULE CALLBACK
               </Text>
             </View>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.presetRow}
-            >
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presetsScroll}>
               {presets.map((p) => {
-                const active = callbackPreset === p.id;
+                const isSelected = callbackPreset === p.id;
                 return (
                   <TouchableOpacity
                     key={p.id}
                     onPress={() => setCallbackPreset(p.id)}
-                    style={[styles.presetChip, active && styles.presetChipActive]}
+                    style={[
+                      styles.presetChip,
+                      {
+                        backgroundColor: isSelected ? colors.warningMuted : colors.background,
+                        borderColor: isSelected ? colors.warning : colors.border,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>
+                    <Text
+                      style={[
+                        styles.presetChipText,
+                        { color: isSelected ? colors.warning : colors.textSecondary },
+                      ]}
+                    >
                       {p.label}
                     </Text>
                   </TouchableOpacity>
@@ -280,33 +341,49 @@ export function RapidLoggerModal({
               })}
             </ScrollView>
 
-            {/* Quick Notes */}
-            <Text style={styles.sectionLabel}>COUNSELOR CALL NOTES</Text>
+            {/* 4. Notes */}
+            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>4. CALL NOTES</Text>
             <TextInput
-              style={styles.notesInput}
+              style={[
+                styles.notesInput,
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+              placeholder="Write key takeaways from this call..."
+              placeholderTextColor={colors.textMuted}
               multiline
               numberOfLines={3}
-              placeholder="Record conversation summary, preferred course, budget..."
-              placeholderTextColor={Colors.textMuted}
               value={notes}
               onChangeText={setNotes}
             />
+
+            <View style={{ height: 24 }} />
           </ScrollView>
 
-          {/* Footer Save Action */}
-          <View style={styles.footer}>
+          {/* Save Footer */}
+          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+            <TouchableOpacity
+              onPress={onClose}
+              style={[styles.cancelBtn, { backgroundColor: colors.cardMuted }]}
+            >
+              <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Cancel</Text>
+            </TouchableOpacity>
+
             <TouchableOpacity
               onPress={handleSaveOutcome}
               disabled={submitting}
-              style={[
-                styles.saveButton,
-                !selectedDispId && styles.saveButtonDisabled,
-              ]}
+              style={[styles.saveBtn, { backgroundColor: colors.primary }, submitting && { opacity: 0.6 }]}
             >
               {submitting ? (
-                <ActivityIndicator color="#fff" size="small" />
+                <ActivityIndicator color="#ffffff" size="small" />
               ) : (
-                <Text style={styles.saveButtonText}>Save Call Outcome</Text>
+                <>
+                  <Check size={20} color="#ffffff" />
+                  <Text style={styles.saveBtnText}>Save Outcome</Text>
+                </>
               )}
             </TouchableOpacity>
           </View>
@@ -317,215 +394,112 @@ export function RapidLoggerModal({
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.78)",
-    justifyContent: "flex-end",
-  },
-  sheetContainer: {
-    backgroundColor: Colors.backgroundDark,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
-    maxHeight: "88%",
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
+  overlay: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.65)", justifyContent: "flex-end" },
+  sheetContainer: { borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: "90%", borderTopWidth: 1 },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
-    paddingBottom: Spacing.md,
+    alignItems: "center",
+    padding: Spacing.lg,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.cardBorder,
   },
-  titleRow: {
+  titleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  sheetTitle: { fontSize: Typography.h2, fontWeight: "800" },
+  subTitle: { fontSize: Typography.label, marginTop: 3 },
+  closeBtn: { padding: 6 },
+  scrollBody: { padding: Spacing.lg },
+  durationBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.sm,
-  },
-  sheetTitle: {
-    fontSize: Typography.title,
-    fontWeight: "700",
-    color: Colors.textPrimary,
-  },
-  subTitle: {
-    fontSize: Typography.label,
-    color: Colors.textSecondary,
-    marginTop: Spacing.xs,
-  },
-  studentNameHighlight: {
-    color: Colors.textPrimary,
-    fontWeight: "600",
-  },
-  closeBtn: {
-    minWidth: Touch.minHeight,
-    minHeight: Touch.minHeight,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.06)",
-    borderRadius: 22,
-  },
-  body: {
-    marginVertical: Spacing.md,
-  },
-  durationPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: Colors.warningMuted,
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: 12,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    gap: Spacing.sm,
-    marginBottom: Spacing.md,
-    borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.3)",
+    marginBottom: 14,
   },
-  durationText: {
-    fontSize: Typography.label,
-    color: Colors.textPrimary,
-  },
-  bold: {
-    fontWeight: "700",
-    color: Colors.warning,
-  },
+  durationText: { fontSize: Typography.label, fontWeight: "700" },
   sectionLabel: {
     fontSize: Typography.caption,
     fontWeight: "700",
-    color: Colors.textMuted,
-    letterSpacing: 0.8,
-    marginBottom: Spacing.sm,
-    marginTop: Spacing.sm,
+    letterSpacing: 0.6,
+    marginBottom: 10,
+    marginTop: 10,
   },
-  outcomeToggleContainer: {
-    flexDirection: "row",
-    gap: Spacing.md,
-    marginBottom: Spacing.md,
-  },
-  outcomeBtn: {
+  outcomeRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  outcomeToggleBtn: {
     flex: 1,
-    minHeight: Touch.minHeight,
+    height: Touch.ctaHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: Spacing.sm,
-    paddingVertical: Spacing.sm,
+    gap: 8,
     borderRadius: 12,
-    backgroundColor: Colors.cardDark,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    borderWidth: 1.5,
   },
-  outcomeBtnConnectedActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primaryLight,
-  },
-  outcomeBtnUnreachableActive: {
-    backgroundColor: Colors.danger,
-    borderColor: Colors.danger,
-  },
-  outcomeBtnText: {
-    fontSize: Typography.label,
-    fontWeight: "600",
-    color: Colors.textSecondary,
-  },
-  outcomeBtnTextActive: {
-    color: "#fff",
-    fontWeight: "700",
-  },
-  dispGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: Spacing.sm,
-    marginBottom: Spacing.lg,
-  },
-  dispPill: {
-    minHeight: Touch.minHeight,
+  outcomeToggleText: { fontSize: Typography.body, fontWeight: "700" },
+  dispGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 },
+  dispChip: {
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  dispDot: { width: 9, height: 9, borderRadius: 5 },
+  dispChipText: { fontSize: Typography.label, fontWeight: "700" },
+  subChip: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: Colors.cardDark,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    gap: Spacing.sm,
-    width: "48%",
+    justifyContent: "center",
   },
-  dispDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-  },
-  dispText: {
-    fontSize: Typography.label,
-    color: Colors.textSecondary,
-    fontWeight: "500",
-    flex: 1,
-  },
-  callbackHeaderRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.sm,
-    marginBottom: Spacing.sm,
-    marginTop: Spacing.xs,
-  },
-  presetRow: {
-    gap: Spacing.sm,
-    paddingBottom: Spacing.md,
-  },
+  subChipText: { fontSize: Typography.label, fontWeight: "600" },
+  callbackLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, marginBottom: 10 },
+  presetsScroll: { gap: 8, paddingBottom: 12 },
   presetChip: {
-    minHeight: Touch.minHeight,
-    justifyContent: "center",
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    minHeight: 42,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: Colors.cardDark,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    justifyContent: "center",
   },
-  presetChipActive: {
-    backgroundColor: Colors.primaryMuted,
-    borderColor: Colors.primaryLight,
-  },
-  presetChipText: {
-    fontSize: Typography.label,
-    fontWeight: "600",
-    color: Colors.textSecondary,
-  },
-  presetChipTextActive: {
-    color: Colors.primaryLight,
-    fontWeight: "700",
-  },
+  presetChipText: { fontSize: Typography.label, fontWeight: "600" },
   notesInput: {
-    backgroundColor: Colors.cardDark,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    padding: Spacing.md,
-    fontSize: Typography.label,
-    color: Colors.textPrimary,
+    padding: 14,
+    fontSize: Typography.body,
+    minHeight: 90,
     textAlignVertical: "top",
-    minHeight: 88,
   },
   footer: {
-    paddingTop: Spacing.md,
+    flexDirection: "row",
+    padding: Spacing.lg,
+    gap: 12,
+    borderTopWidth: 1,
   },
-  saveButton: {
-    minHeight: Touch.ctaHeight,
-    backgroundColor: Colors.primary,
-    borderRadius: 14,
-    paddingVertical: Spacing.md,
-    alignItems: "center",
+  cancelBtn: {
+    height: Touch.ctaHeight,
+    paddingHorizontal: 20,
+    borderRadius: 12,
     justifyContent: "center",
+    alignItems: "center",
   },
-  saveButtonDisabled: {
-    opacity: 0.5,
+  cancelBtnText: { fontSize: Typography.body, fontWeight: "600" },
+  saveBtn: {
+    flex: 1,
+    height: Touch.ctaHeight,
+    borderRadius: 12,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 8,
   },
-  saveButtonText: {
-    color: "#fff",
-    fontSize: Typography.body,
-    fontWeight: "700",
-  },
+  saveBtnText: { color: "#ffffff", fontSize: Typography.body, fontWeight: "800" },
 });

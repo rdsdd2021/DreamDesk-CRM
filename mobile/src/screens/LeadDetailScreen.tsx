@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -9,37 +9,93 @@ import {
   Linking,
   Alert,
   RefreshControl,
+  TextInput,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
+import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { MobileLead } from "../components/LeadCard";
-import { AcademicHighlightsCard } from "../components/AcademicHighlightsCard";
 import { RapidLoggerModal } from "../components/RapidLoggerModal";
 import { WhatsAppChatModal } from "../components/WhatsAppChatModal";
 import { useCallTracker } from "../hooks/useCallTracker";
-import { PhoneCall, MessageSquare, Mail, MapPin, Sparkles, History } from "lucide-react-native";
+import {
+  PhoneCall,
+  MessageSquare,
+  Mail,
+  History,
+  FileCheck2,
+  PhoneIncoming,
+  PhoneOutgoing,
+  PhoneMissed,
+  Play,
+  Link2,
+  Plus,
+  X,
+  Send,
+  Flame,
+  Edit3,
+  Check,
+} from "lucide-react-native";
 
 interface ActivityItem {
   id: number;
+  type?: string;
   title: string;
   description?: string;
   performed_by_name?: string;
   created_at: string;
 }
 
-const STAGES = ["New", "Contacted", "Interested", "Follow-up", "Admitted", "Unreachable"];
+interface CallLogItem {
+  id: number;
+  phone_number?: string;
+  call_type?: string;
+  duration_sec?: number;
+  ring_sec?: number;
+  recording_url?: string | null;
+  call_at?: string;
+  caller_name?: string;
+  lead_id?: number | null;
+}
+
+type DetailTab = "overview" | "calls" | "activity" | "details";
+type ActivityFilter = "all" | "call" | "whatsapp" | "note" | "system";
+
+const DEFAULT_STAGES = ["New", "Contacted", "Interested", "Follow-up", "Converted", "Unreachable"];
 
 export function LeadDetailScreen({ route }: any) {
   const { leadId } = route.params;
   const insets = useSafeAreaInsets();
+  const { colors } = useTheme();
+
+  const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const [lead, setLead] = useState<MobileLead | null>(null);
   const [activities, setActivities] = useState<ActivityItem[]>([]);
+  const [calls, setCalls] = useState<CallLogItem[]>([]);
+  const [unlinkedCalls, setUnlinkedCalls] = useState<CallLogItem[]>([]);
+  const [showOtherPhones, setShowOtherPhones] = useState(false);
+  const [stages, setStages] = useState<string[]>(DEFAULT_STAGES);
+  const [dispositions, setDispositions] = useState<any[]>([]);
+  const [schemaFields, setSchemaFields] = useState<{ key: string; label: string }[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [dispositions, setDispositions] = useState<any[]>([]);
 
-  // Rapid Logger
+  // Notes & Tags
+  const [noteInput, setNoteInput] = useState("");
+  const [savingNote, setSavingNote] = useState(false);
+  const [tagInput, setTagInput] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
+
+  // Activity filter
+  const [activityFilter, setActivityFilter] = useState<ActivityFilter>("all");
+
+  // Inline custom field edit
+  const [editingField, setEditingField] = useState<string | null>(null);
+  const [editingValue, setEditingValue] = useState("");
+
+  // Rapid Logger & WhatsApp
   const [isRapidLoggerOpen, setIsRapidLoggerOpen] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
@@ -52,23 +108,41 @@ export function LeadDetailScreen({ route }: any) {
   const fetchLeadDetails = useCallback(async (isPull = false) => {
     try {
       if (!isPull && !lead) setLoading(true);
-      const [leadRes, dispRes, actRes] = await Promise.all([
-        MobileApiClient.fetchJson<{ lead: MobileLead }>(`/api/leads/${leadId}`),
+      const [leadRes, dispRes, actRes, catRes, callsRes, schemaRes] = await Promise.all([
+        MobileApiClient.fetchJson<{ lead: MobileLead; tags?: string[] }>(`/api/leads/${leadId}`),
         MobileApiClient.fetchJson<any[]>("/api/dispositions"),
         MobileApiClient.fetchJson<{ activities: ActivityItem[] }>(`/api/leads/${leadId}/activities`),
+        MobileApiClient.fetchJson<{ categories?: { label: string; target_status?: string }[] }>(
+          "/api/dispositions/categories"
+        ),
+        MobileApiClient.fetchJson<{ calls?: CallLogItem[]; unlinked?: CallLogItem[] }>(
+          `/api/leads/${leadId}/calls?include_unlinked=1`
+        ),
+        MobileApiClient.fetchJson<{ fields?: { key: string; label: string }[] }>("/api/schema"),
       ]);
 
       if (leadRes.data?.lead) {
         setLead(leadRes.data.lead);
+        const leadTags = (leadRes.data.lead as any).tags || leadRes.data.tags;
+        if (Array.isArray(leadTags)) setTags(leadTags);
       }
-      if (Array.isArray(dispRes.data)) {
-        setDispositions(dispRes.data);
+      if (Array.isArray(dispRes.data)) setDispositions(dispRes.data);
+      if (Array.isArray(actRes.data?.activities)) setActivities(actRes.data.activities);
+      if (catRes.data?.categories && catRes.data.categories.length > 0) {
+        const dynamicStages = Array.from(
+          new Set(["New", ...catRes.data.categories.map((c) => c.target_status || c.label).filter(Boolean)])
+        );
+        setStages(dynamicStages);
       }
-      if (Array.isArray(actRes.data?.activities)) {
-        setActivities(actRes.data.activities);
+      if (callsRes.data) {
+        if (Array.isArray(callsRes.data.calls)) setCalls(callsRes.data.calls);
+        if (Array.isArray(callsRes.data.unlinked)) setUnlinkedCalls(callsRes.data.unlinked);
+      }
+      if (Array.isArray(schemaRes.data?.fields)) {
+        setSchemaFields(schemaRes.data.fields);
       }
     } catch {
-      Alert.alert("Error", "Could not load student profile");
+      Alert.alert("Error", "Could not load lead profile");
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -88,31 +162,134 @@ export function LeadDetailScreen({ route }: any) {
       body: JSON.stringify({ field: "status", value: newStage }),
     });
     if (error) {
-      setLead((curr) => (curr ? { ...curr, status: prevStage } : curr));
+      setLead({ ...lead, status: prevStage });
       Alert.alert("Update Failed", error.message);
     } else {
       fetchLeadDetails(true);
     }
   };
 
-  const handleWhatsApp = () => {
-    if (!lead?.id) return;
-    setIsWhatsAppOpen(true);
+  const handleAddNote = async () => {
+    if (!lead || !noteInput.trim()) return;
+    setSavingNote(true);
+    try {
+      const { error } = await MobileApiClient.fetchJson(`/api/leads/${lead.id}/notes`, {
+        method: "POST",
+        body: JSON.stringify({ note: noteInput.trim() }),
+      });
+      if (error) {
+        Alert.alert("Error", error.message);
+      } else {
+        setNoteInput("");
+        fetchLeadDetails(true);
+      }
+    } finally {
+      setSavingNote(false);
+    }
   };
 
-  if (loading || !lead) {
+  const handleAddTag = async () => {
+    if (!lead || !tagInput.trim()) return;
+    const tag = tagInput.trim();
+    const { error } = await MobileApiClient.fetchJson(`/api/leads/${lead.id}/tags`, {
+      method: "POST",
+      body: JSON.stringify({ tag }),
+    });
+    if (!error) {
+      setTagInput("");
+      setTags((prev) => Array.from(new Set([...prev, tag])));
+    }
+  };
+
+  const handleRemoveTag = async (tag: string) => {
+    if (!lead) return;
+    const { error } = await MobileApiClient.fetchJson(
+      `/api/leads/${lead.id}/tags?tag=${encodeURIComponent(tag)}`,
+      { method: "DELETE" }
+    );
+    if (!error) {
+      setTags((prev) => prev.filter((t) => t !== tag));
+    }
+  };
+
+  const handleLinkCall = async (callLogId: number) => {
+    if (!lead) return;
+    const { error } = await MobileApiClient.fetchJson(`/api/leads/${lead.id}/calls`, {
+      method: "POST",
+      body: JSON.stringify({ action: "link", call_log_id: callLogId }),
+    });
+    if (error) {
+      Alert.alert("Link Failed", error.message);
+    } else {
+      fetchLeadDetails(true);
+      setShowOtherPhones(false);
+    }
+  };
+
+  const handleSaveCustomField = async (fieldKey: string) => {
+    if (!lead) return;
+    const { error } = await MobileApiClient.fetchJson(`/api/leads/${lead.id}/field`, {
+      method: "PATCH",
+      body: JSON.stringify({ field: fieldKey, value: editingValue }),
+    });
+    if (error) {
+      Alert.alert("Update Failed", error.message);
+    } else {
+      setEditingField(null);
+      fetchLeadDetails(true);
+    }
+  };
+
+  const filteredActivities = useMemo(() => {
+    if (activityFilter === "all") return activities;
+    return activities.filter((a) => {
+      const t = (a.type || a.title || "").toLowerCase();
+      if (activityFilter === "call") return t.includes("call") || t.includes("disposition");
+      if (activityFilter === "whatsapp") return t.includes("whatsapp") || t.includes("wa");
+      if (activityFilter === "note") return t.includes("note");
+      return !t.includes("call") && !t.includes("whatsapp") && !t.includes("note");
+    });
+  }, [activities, activityFilter]);
+
+  const detailEntries = useMemo(() => {
+    const raw = lead?.raw_attributes || {};
+    const labelMap = new Map(schemaFields.map((f) => [f.key, f.label]));
+    const keys = Array.from(new Set([...schemaFields.map((f) => f.key), ...Object.keys(raw)]));
+    return keys.map((key) => ({
+      key,
+      label: labelMap.get(key) || key.replace(/_/g, " "),
+      value: raw[key] !== undefined && raw[key] !== null ? String(raw[key]) : "",
+    }));
+  }, [lead?.raw_attributes, schemaFields]);
+
+  const formatDuration = (secs?: number) => {
+    const s = secs || 0;
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+  };
+
+  if (loading && !lead) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={Colors.primary} />
-        <Text style={styles.loadingText}>Fetching student profile...</Text>
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text style={[styles.loadingText, { color: colors.textMuted }]}>Loading profile...</Text>
+      </View>
+    );
+  }
+
+  if (!lead) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <Text style={[styles.errorText, { color: colors.danger }]}>Lead not found</Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.content, { paddingBottom: Math.max(insets.bottom + 32, 40) }]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -120,182 +297,512 @@ export function LeadDetailScreen({ route }: any) {
               setRefreshing(true);
               fetchLeadDetails(true);
             }}
-            tintColor={Colors.primary}
+            tintColor={colors.primary}
           />
         }
       >
-        {/* Profile Card */}
-        <View style={styles.profileCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>{(lead.name || "S").charAt(0).toUpperCase()}</Text>
-          </View>
-          <Text style={styles.name}>{lead.name || "Unnamed Student"}</Text>
-          <Text style={styles.code}>{lead.lead_code}</Text>
-
-          <View style={styles.badgeRow}>
-            <View style={styles.stageBadge}>
-              <Text style={styles.stageText}>{lead.status}</Text>
+        {/* HERO PROFILE CARD */}
+        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={styles.heroHeader}>
+            <View style={[styles.avatar, { backgroundColor: colors.primaryMuted }]}>
+              <Text style={[styles.avatarText, { color: colors.primaryLight }]}>
+                {(lead.name || "L").charAt(0).toUpperCase()}
+              </Text>
             </View>
-            {lead.disposition_name && (
-              <View
-                style={[
-                  styles.dispBadge,
-                  { backgroundColor: `${lead.disposition_color || Colors.primary}20` },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.dispText,
-                    { color: lead.disposition_color || Colors.primaryLight },
-                  ]}
-                >
-                  {lead.disposition_name}
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.leadName, { color: colors.textPrimary }]}>
+                {lead.name || "Unnamed Lead"}
+              </Text>
+              <Text style={[styles.leadMeta, { color: colors.textMuted }]}>
+                {lead.lead_code}
+                {lead.campaign_name ? ` · ${lead.campaign_name}` : ""}
+              </Text>
+            </View>
+            {typeof lead.score === "number" && (
+              <View style={[styles.scoreBadge, { backgroundColor: colors.warningMuted }]}>
+                <Flame size={15} color={colors.warning} />
+                <Text style={[styles.scoreBadgeText, { color: colors.warning }]}>
+                  {lead.score} pts
                 </Text>
               </View>
             )}
           </View>
-        </View>
 
-        {/* Inline Stage Switcher */}
-        <View style={styles.infoCard}>
-          <Text style={styles.infoCardTitle}>LEAD STAGE</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.stageChipsRow}>
-            {STAGES.map((st) => {
-              const active = lead.status === st;
-              return (
+          {lead.email ? (
+            <TouchableOpacity
+              onPress={() => Linking.openURL(`mailto:${lead.email}`)}
+              style={styles.emailRow}
+            >
+              <Mail size={16} color={colors.textMuted} />
+              <Text style={[styles.emailText, { color: colors.textSecondary }]}>{lead.email}</Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {/* Primary Action Bar */}
+          <View style={styles.actionRow}>
+            {lead.phone ? (
+              <>
                 <TouchableOpacity
-                  key={st}
-                  onPress={() => handleStageChange(st)}
-                  style={[styles.stageChip, active && styles.stageChipActive]}
+                  onPress={() => startCall(lead.id, lead.name, lead.phone)}
+                  style={[styles.primaryActionBtn, { backgroundColor: colors.success }]}
                 >
-                  <Text style={[styles.stageChipText, active && styles.stageChipTextActive]}>
-                    {st}
+                  <PhoneCall size={18} color="#ffffff" />
+                  <Text style={styles.primaryActionText}>Call</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setIsWhatsAppOpen(true)}
+                  style={[
+                    styles.secondaryActionBtn,
+                    { backgroundColor: colors.successMuted, borderColor: colors.success + "44" },
+                  ]}
+                >
+                  <MessageSquare size={18} color={colors.success} />
+                  <Text style={[styles.secondaryActionText, { color: colors.success }]}>
+                    WhatsApp
                   </Text>
                 </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-        </View>
+              </>
+            ) : null}
 
-        {/* Academic Highlights right before Call Outcome & Rapid Logger */}
-        <AcademicHighlightsCard rawAttributes={lead.raw_attributes} />
-
-        {/* Call Outcome & Rapid Logger Trigger */}
-        <TouchableOpacity
-          onPress={() => {
-            setCallDuration(0);
-            setIsRapidLoggerOpen(true);
-          }}
-          style={styles.openLoggerBtn}
-        >
-          <Sparkles size={16} color="#fff" />
-          <Text style={styles.openLoggerBtnText}>Call Outcome & Rapid Logger</Text>
-        </TouchableOpacity>
-
-        {/* Contact Information */}
-        <View style={styles.infoCard}>
-          <Text style={styles.infoCardTitle}>CONTACT DETAILS</Text>
-
-          {lead.phone && (
-            <View style={styles.infoRow}>
-              <PhoneCall size={14} color={Colors.textMuted} />
-              <Text style={styles.infoText}>{lead.phone}</Text>
-            </View>
-          )}
-
-          {lead.email && (
-            <View style={styles.infoRow}>
-              <Mail size={14} color={Colors.textMuted} />
-              <Text style={styles.infoText}>{lead.email}</Text>
-            </View>
-          )}
-
-          {lead.raw_attributes?.city && (
-            <View style={styles.infoRow}>
-              <MapPin size={14} color={Colors.textMuted} />
-              <Text style={styles.infoText}>{String(lead.raw_attributes.city)}</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Interaction Timeline */}
-        <View style={styles.infoCard}>
-          <View style={styles.timelineHeader}>
-            <History size={14} color={Colors.primaryLight} />
-            <Text style={[styles.infoCardTitle, { marginBottom: 0 }]}>
-              INTERACTION TIMELINE ({activities.length})
-            </Text>
+            <TouchableOpacity
+              onPress={() => {
+                setCallDuration(0);
+                setIsRapidLoggerOpen(true);
+              }}
+              style={[
+                styles.secondaryActionBtn,
+                { backgroundColor: colors.primaryMuted, borderColor: colors.primary + "44" },
+              ]}
+            >
+              <FileCheck2 size={18} color={colors.primaryLight} />
+              <Text style={[styles.secondaryActionText, { color: colors.primaryLight }]}>
+                Log Outcome
+              </Text>
+            </TouchableOpacity>
           </View>
+        </View>
 
-          {activities.length === 0 ? (
-            <Text style={styles.emptyTimelineText}>No recorded calls or activities yet.</Text>
-          ) : (
-            activities.slice(0, 15).map((act) => (
-              <View key={act.id} style={styles.timelineItem}>
-                <View style={styles.timelineDot} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.timelineTitle}>{act.title}</Text>
-                  {act.description ? (
-                    <Text style={styles.timelineDesc}>{act.description}</Text>
-                  ) : null}
-                  <Text style={styles.timelineMeta}>
-                    {act.performed_by_name ? `${act.performed_by_name} • ` : ""}
-                    {new Date(act.created_at).toLocaleString([], {
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    })}
+        {/* 4 INNER TABS */}
+        <View style={[styles.tabBar, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          {(
+            [
+              { id: "overview", label: "Overview" },
+              { id: "calls", label: `Calls (${calls.length})` },
+              { id: "activity", label: `Activity (${activities.length})` },
+              { id: "details", label: "Details" },
+            ] as const
+          ).map((t) => {
+            const active = activeTab === t.id;
+            return (
+              <TouchableOpacity
+                key={t.id}
+                onPress={() => setActiveTab(t.id)}
+                style={[
+                  styles.tabBtn,
+                  active && { backgroundColor: colors.primary },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    { color: active ? "#ffffff" : colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {t.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        {/* TAB 1: OVERVIEW */}
+        {activeTab === "overview" && (
+          <View style={styles.tabSection}>
+            {/* Dynamic Stage Switcher */}
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Pipeline Stage</Text>
+              <View style={styles.chipsWrap}>
+                {stages.map((st) => {
+                  const active = lead.status === st;
+                  return (
+                    <TouchableOpacity
+                      key={st}
+                      onPress={() => handleStageChange(st)}
+                      style={[
+                        styles.stageChip,
+                        {
+                          backgroundColor: active ? colors.primaryMuted : colors.background,
+                          borderColor: active ? colors.primary : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.stageChipText,
+                          { color: active ? colors.primaryLight : colors.textSecondary },
+                        ]}
+                      >
+                        {st}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {lead.disposition_name ? (
+                <View style={[styles.infoStrip, { backgroundColor: colors.cardMuted }]}>
+                  <Text style={[styles.infoStripLabel, { color: colors.textMuted }]}>
+                    Last Outcome:
+                  </Text>
+                  <Text style={[styles.infoStripValue, { color: colors.textPrimary }]}>
+                    {lead.disposition_name}
                   </Text>
                 </View>
+              ) : null}
+            </View>
+
+            {/* Quick Note */}
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Add Note</Text>
+              <View style={styles.noteRow}>
+                <TextInput
+                  value={noteInput}
+                  onChangeText={setNoteInput}
+                  placeholder="Write a quick call or follow-up note..."
+                  placeholderTextColor={colors.textMuted}
+                  multiline
+                  style={[
+                    styles.noteInput,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  onPress={handleAddNote}
+                  disabled={savingNote || !noteInput.trim()}
+                  style={[
+                    styles.sendBtn,
+                    {
+                      backgroundColor: noteInput.trim() ? colors.primary : colors.cardMuted,
+                    },
+                  ]}
+                >
+                  {savingNote ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Send size={20} color={noteInput.trim() ? "#ffffff" : colors.textMuted} />
+                  )}
+                </TouchableOpacity>
               </View>
-            ))
-          )}
-        </View>
+            </View>
+
+            {/* Tags */}
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Tags</Text>
+              <View style={styles.chipsWrap}>
+                {tags.map((t) => (
+                  <View
+                    key={t}
+                    style={[
+                      styles.tagPill,
+                      { backgroundColor: colors.primaryMuted, borderColor: colors.primary + "44" },
+                    ]}
+                  >
+                    <Text style={[styles.tagText, { color: colors.primaryLight }]}>{t}</Text>
+                    <TouchableOpacity onPress={() => handleRemoveTag(t)} hitSlop={Touch.hitSlop}>
+                      <X size={14} color={colors.primaryLight} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+              <View style={styles.tagAddRow}>
+                <TextInput
+                  value={tagInput}
+                  onChangeText={setTagInput}
+                  placeholder="Add a tag..."
+                  placeholderTextColor={colors.textMuted}
+                  style={[
+                    styles.tagInput,
+                    {
+                      backgroundColor: colors.background,
+                      borderColor: colors.border,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  onPress={handleAddTag}
+                  style={[styles.tagAddBtn, { backgroundColor: colors.cardMuted }]}
+                >
+                  <Plus size={20} color={colors.textPrimary} />
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        )}
+
+        {/* TAB 2: CALLS */}
+        {activeTab === "calls" && (
+          <View style={styles.tabSection}>
+            <View style={styles.callsHeaderRow}>
+              <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>
+                Synced Calls ({calls.length})
+              </Text>
+              {unlinkedCalls.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setShowOtherPhones((v) => !v)}
+                  style={[styles.otherPhoneBtn, { backgroundColor: colors.primaryMuted }]}
+                >
+                  <Link2 size={15} color={colors.primaryLight} />
+                  <Text style={[styles.otherPhoneText, { color: colors.primaryLight }]}>
+                    Other Phone ({unlinkedCalls.length})
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {showOtherPhones && unlinkedCalls.length > 0 && (
+              <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.primary }]}>
+                <Text style={[styles.subHeading, { color: colors.textPrimary }]}>
+                  Unlinked Calls (Last 24h)
+                </Text>
+                {unlinkedCalls.map((uc) => (
+                  <View
+                    key={uc.id}
+                    style={[styles.callRow, { borderBottomColor: colors.border }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.callNumber, { color: colors.textPrimary }]}>
+                        {uc.phone_number}
+                      </Text>
+                      <Text style={[styles.callMeta, { color: colors.textMuted }]}>
+                        {uc.call_type} · {formatDuration(uc.duration_sec)} · {uc.call_at}
+                      </Text>
+                    </View>
+                    <TouchableOpacity
+                      onPress={() => handleLinkCall(uc.id)}
+                      style={[styles.linkBtn, { backgroundColor: colors.primary }]}
+                    >
+                      <Text style={styles.linkBtnText}>Link</Text>
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            {calls.length === 0 ? (
+              <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                  No synced call logs for this lead yet.
+                </Text>
+              </View>
+            ) : (
+              calls.map((c) => {
+                const cType = (c.call_type || "outgoing").toLowerCase();
+                const isMissed = cType.includes("missed") || cType.includes("reject");
+                const isInbound = cType.includes("in");
+                return (
+                  <View
+                    key={c.id}
+                    style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+                  >
+                    <View style={styles.callItemTop}>
+                      <View style={styles.callTypeRow}>
+                        {isMissed ? (
+                          <PhoneMissed size={18} color={colors.danger} />
+                        ) : isInbound ? (
+                          <PhoneIncoming size={18} color={colors.info} />
+                        ) : (
+                          <PhoneOutgoing size={18} color={colors.success} />
+                        )}
+                        <Text style={[styles.callTypeLabel, { color: colors.textPrimary }]}>
+                          {c.call_type || "Outgoing"}
+                        </Text>
+                      </View>
+                      <Text style={[styles.callDuration, { color: colors.textSecondary }]}>
+                        Talk {formatDuration(c.duration_sec)}
+                        {c.ring_sec ? ` · Ring ${c.ring_sec}s` : ""}
+                      </Text>
+                    </View>
+                    <Text style={[styles.callMeta, { color: colors.textMuted }]}>
+                      {c.caller_name ? `${c.caller_name} · ` : ""}
+                      {c.call_at}
+                    </Text>
+                    {c.recording_url ? (
+                      <TouchableOpacity
+                        onPress={() => Linking.openURL(c.recording_url!)}
+                        style={[styles.playRecBtn, { backgroundColor: colors.primaryMuted }]}
+                      >
+                        <Play size={15} color={colors.primaryLight} />
+                        <Text style={[styles.playRecText, { color: colors.primaryLight }]}>
+                          Play Recording
+                        </Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                );
+              })
+            )}
+          </View>
+        )}
+
+        {/* TAB 3: ACTIVITY */}
+        {activeTab === "activity" && (
+          <View style={styles.tabSection}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterPillsRow}
+            >
+              {(
+                [
+                  { id: "all", label: "All" },
+                  { id: "call", label: "Calls" },
+                  { id: "whatsapp", label: "WhatsApp" },
+                  { id: "note", label: "Notes" },
+                  { id: "system", label: "Updates" },
+                ] as const
+              ).map((f) => {
+                const active = activityFilter === f.id;
+                return (
+                  <TouchableOpacity
+                    key={f.id}
+                    onPress={() => setActivityFilter(f.id)}
+                    style={[
+                      styles.filterPill,
+                      {
+                        backgroundColor: active ? colors.primary : colors.card,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterPillText,
+                        { color: active ? "#ffffff" : colors.textSecondary },
+                      ]}
+                    >
+                      {f.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {filteredActivities.length === 0 ? (
+              <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                  No activity recorded for this filter.
+                </Text>
+              </View>
+            ) : (
+              filteredActivities.map((act) => (
+                <View
+                  key={act.id}
+                  style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+                >
+                  <View style={styles.actHeader}>
+                    <History size={16} color={colors.primaryLight} />
+                    <Text style={[styles.actTitle, { color: colors.textPrimary }]}>{act.title}</Text>
+                  </View>
+                  {act.description ? (
+                    <Text style={[styles.actDesc, { color: colors.textSecondary }]}>
+                      {act.description}
+                    </Text>
+                  ) : null}
+                  <Text style={[styles.actMeta, { color: colors.textMuted }]}>
+                    {act.performed_by_name || "System"} · {act.created_at}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {/* TAB 4: DETAILS (DYNAMIC CUSTOM FIELDS) */}
+        {activeTab === "details" && (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Lead Details</Text>
+            {detailEntries.length === 0 ? (
+              <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                No custom fields configured.
+              </Text>
+            ) : (
+              detailEntries.map((item) => {
+                const isEditing = editingField === item.key;
+                return (
+                  <View
+                    key={item.key}
+                    style={[styles.detailRow, { borderBottomColor: colors.border }]}
+                  >
+                    <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
+                      {item.label}
+                    </Text>
+                    {isEditing ? (
+                      <View style={styles.editFieldRow}>
+                        <TextInput
+                          value={editingValue}
+                          onChangeText={setEditingValue}
+                          style={[
+                            styles.editFieldInput,
+                            {
+                              backgroundColor: colors.background,
+                              borderColor: colors.primary,
+                              color: colors.textPrimary,
+                            },
+                          ]}
+                          autoFocus
+                        />
+                        <TouchableOpacity
+                          onPress={() => handleSaveCustomField(item.key)}
+                          style={[styles.iconSaveBtn, { backgroundColor: colors.success }]}
+                        >
+                          <Check size={18} color="#ffffff" />
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          onPress={() => setEditingField(null)}
+                          style={[styles.iconSaveBtn, { backgroundColor: colors.cardMuted }]}
+                        >
+                          <X size={18} color={colors.textSecondary} />
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <View style={styles.detailValueRow}>
+                        <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
+                          {item.value || "—"}
+                        </Text>
+                        <TouchableOpacity
+                          onPress={() => {
+                            setEditingField(item.key);
+                            setEditingValue(item.value);
+                          }}
+                          hitSlop={Touch.hitSlop}
+                        >
+                          <Edit3 size={16} color={colors.textMuted} />
+                        </TouchableOpacity>
+                      </View>
+                    )}
+                  </View>
+                );
+              })
+            )}
+          </View>
+        )}
       </ScrollView>
 
-      {/* Fixed Sticky Footer for Calling */}
-      <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
-        {lead.phone ? (
-          <TouchableOpacity
-            onPress={() => startCall(lead.id, lead.name, lead.phone)}
-            style={styles.callActionBtn}
-          >
-            <PhoneCall size={18} color="#fff" />
-            <Text style={styles.callActionBtnText}>Call Student</Text>
-          </TouchableOpacity>
-        ) : null}
-
-        {lead.phone ? (
-          <TouchableOpacity onPress={handleWhatsApp} style={styles.whatsAppActionBtn}>
-            <MessageSquare size={18} color="#10b981" />
-            <Text style={styles.whatsAppActionBtnText}>WhatsApp</Text>
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
-      {/* Rapid Logger Modal */}
       <RapidLoggerModal
         visible={isRapidLoggerOpen}
         leadId={lead.id}
         studentName={lead.name}
         dispositions={dispositions}
         initialDurationSeconds={callDuration}
-        onClose={() => {
-          setIsRapidLoggerOpen(false);
-          setCallDuration(0);
-        }}
-        onSuccess={(updatedLead) => {
-          if (updatedLead?.id) {
-            setLead((prev) => (prev ? { ...prev, ...updatedLead } : updatedLead));
-          }
-          // Silently refresh timeline in background without blocking
-          MobileApiClient.fetchJson<{ activities: ActivityItem[] }>(
-            `/api/leads/${lead.id}/activities`
-          ).then(({ data }) => {
-            if (Array.isArray(data?.activities)) {
-              setActivities(data.activities);
-            }
-          });
-        }}
+        onClose={() => setIsRapidLoggerOpen(false)}
+        onSuccess={() => fetchLeadDetails(true)}
       />
 
       <WhatsAppChatModal
@@ -309,240 +816,224 @@ export function LeadDetailScreen({ route }: any) {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.backgroundDark,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 112,
-    gap: 14,
-  },
-  center: {
-    flex: 1,
-    backgroundColor: Colors.backgroundDark,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 14,
-    color: Colors.textSecondary,
-  },
-  profileCard: {
-    backgroundColor: Colors.cardDark,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    padding: 20,
-    alignItems: "center",
-    gap: 6,
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: Colors.primaryMuted,
-    borderWidth: 2,
-    borderColor: Colors.primaryLight,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 6,
-  },
-  avatarText: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: Colors.primaryLight,
-  },
-  name: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: Colors.textPrimary,
-    textAlign: "center",
-  },
-  code: {
-    fontSize: 12,
-    fontFamily: "monospace",
-    color: Colors.textMuted,
-  },
-  badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    gap: 10,
-    marginTop: 6,
-  },
-  stageBadge: {
-    backgroundColor: "rgba(59, 130, 246, 0.15)",
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 12,
-  },
-  stageText: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: Colors.primaryLight,
-  },
-  dispBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 12,
-  },
-  dispText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  infoCard: {
-    backgroundColor: Colors.cardDark,
+  container: { flex: 1 },
+  center: { flex: 1, justifyContent: "center", alignItems: "center", gap: 12 },
+  loadingText: { fontSize: Typography.body },
+  errorText: { fontSize: Typography.title, fontWeight: "700" },
+  content: { padding: Spacing.lg, gap: Spacing.md },
+  card: {
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    padding: 16,
-    gap: 10,
+    padding: Spacing.lg,
+    gap: Spacing.md,
   },
-  infoCardTitle: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: Colors.textMuted,
-    letterSpacing: 0.8,
-    marginBottom: 4,
-  },
-  stageChipsRow: {
-    gap: 10,
-  },
-  stageChip: {
-    minHeight: 44,
+  heroHeader: { flexDirection: "row", alignItems: "center", gap: Spacing.md },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    alignItems: "center",
     justifyContent: "center",
+  },
+  avatarText: { fontSize: Typography.h2, fontWeight: "800" },
+  leadName: { fontSize: Typography.h2, fontWeight: "800" },
+  leadMeta: { fontSize: Typography.caption, marginTop: 2 },
+  scoreBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
+  scoreBadgeText: { fontSize: Typography.caption, fontWeight: "800" },
+  emailRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  emailText: { fontSize: Typography.label },
+  actionRow: { flexDirection: "row", gap: 8 },
+  primaryActionBtn: {
+    flex: 1,
+    minHeight: Touch.ctaHeight,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  primaryActionText: { color: "#ffffff", fontSize: Typography.body, fontWeight: "700" },
+  secondaryActionBtn: {
+    flex: 1,
+    minHeight: Touch.ctaHeight,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  secondaryActionText: { fontSize: Typography.label, fontWeight: "700" },
+  tabBar: {
+    flexDirection: "row",
+    borderRadius: 14,
+    borderWidth: 1,
+    padding: 4,
+    gap: 4,
+  },
+  tabBtn: {
+    flex: 1,
+    minHeight: 42,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 6,
+  },
+  tabBtnText: { fontSize: Typography.caption, fontWeight: "700" },
+  tabSection: { gap: Spacing.md },
+  sectionTitle: { fontSize: Typography.title, fontWeight: "700" },
+  subHeading: { fontSize: Typography.body, fontWeight: "700" },
+  chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  stageChip: {
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    borderRadius: 10,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  stageChipActive: {
-    backgroundColor: Colors.primaryMuted,
-    borderColor: Colors.primaryLight,
-  },
-  stageChipText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: Colors.textSecondary,
-  },
-  stageChipTextActive: {
-    color: Colors.primaryLight,
-    fontWeight: "700",
-  },
-  infoRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  infoText: {
-    fontSize: 15,
-    color: Colors.textPrimary,
-  },
-  openLoggerBtn: {
-    flexDirection: "row",
-    alignItems: "center",
+    minHeight: 42,
     justifyContent: "center",
-    minHeight: 48,
-    backgroundColor: Colors.primary,
-    borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    gap: 10,
   },
-  openLoggerBtnText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#fff",
-  },
-  timelineHeader: {
+  stageChipText: { fontSize: Typography.label, fontWeight: "600" },
+  infoStrip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    marginBottom: 4,
+    padding: Spacing.md,
+    borderRadius: 10,
   },
-  emptyTimelineText: {
-    fontSize: 14,
-    color: Colors.textMuted,
-    fontStyle: "italic",
-  },
-  timelineItem: {
-    flexDirection: "row",
-    gap: 12,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(255, 255, 255, 0.05)",
-  },
-  timelineDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: Colors.primaryLight,
-    marginTop: 6,
-  },
-  timelineTitle: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: Colors.textPrimary,
-  },
-  timelineDesc: {
-    fontSize: 14,
-    color: Colors.textSecondary,
-    marginTop: 4,
-    lineHeight: 20,
-  },
-  timelineMeta: {
-    fontSize: 12,
-    color: Colors.textMuted,
-    marginTop: 6,
-  },
-  stickyFooter: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    padding: 16,
-    backgroundColor: Colors.cardDark,
-    borderTopWidth: 1,
-    borderTopColor: Colors.cardBorder,
-    gap: 12,
-  },
-  callActionBtn: {
+  infoStripLabel: { fontSize: Typography.label, fontWeight: "600" },
+  infoStripValue: { fontSize: Typography.label, fontWeight: "700" },
+  noteRow: { flexDirection: "row", gap: 10, alignItems: "flex-end" },
+  noteInput: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 48,
-    backgroundColor: Colors.success,
-    borderRadius: 14,
-    paddingVertical: 12,
-    gap: 8,
-  },
-  callActionBtnText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#fff",
-  },
-  whatsAppActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 48,
-    backgroundColor: Colors.successMuted,
+    minHeight: 54,
+    maxHeight: 120,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: "rgba(16, 185, 129, 0.3)",
-    borderRadius: 14,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    gap: 8,
+    padding: 12,
+    fontSize: Typography.body,
   },
-  whatsAppActionBtnText: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#10b981",
+  sendBtn: {
+    width: 52,
+    height: 52,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tagPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  tagText: { fontSize: Typography.label, fontWeight: "600" },
+  tagAddRow: { flexDirection: "row", gap: 8 },
+  tagInput: {
+    flex: 1,
+    height: Touch.minHeight,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    fontSize: Typography.body,
+  },
+  tagAddBtn: {
+    width: Touch.minHeight,
+    height: Touch.minHeight,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  callsHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  otherPhoneBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  otherPhoneText: { fontSize: Typography.caption, fontWeight: "700" },
+  callRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  callNumber: { fontSize: Typography.body, fontWeight: "700" },
+  callMeta: { fontSize: Typography.caption },
+  linkBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 10,
+    minHeight: 38,
+    justifyContent: "center",
+  },
+  linkBtnText: { color: "#ffffff", fontSize: Typography.caption, fontWeight: "700" },
+  callItemTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  callTypeRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  callTypeLabel: { fontSize: Typography.body, fontWeight: "700" },
+  callDuration: { fontSize: Typography.label, fontWeight: "600" },
+  playRecBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    height: 44,
+    borderRadius: 10,
+  },
+  playRecText: { fontSize: Typography.label, fontWeight: "700" },
+  filterPillsRow: { gap: 8, paddingVertical: 2 },
+  filterPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    minHeight: 40,
+    justifyContent: "center",
+  },
+  filterPillText: { fontSize: Typography.label, fontWeight: "600" },
+  actHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  actTitle: { fontSize: Typography.body, fontWeight: "700", flex: 1 },
+  actDesc: { fontSize: Typography.label, lineHeight: 22 },
+  actMeta: { fontSize: Typography.caption },
+  emptyText: { fontSize: Typography.body, textAlign: "center", paddingVertical: 12 },
+  detailRow: { paddingVertical: 12, borderBottomWidth: 1, gap: 6 },
+  detailLabel: { fontSize: Typography.caption, fontWeight: "700", textTransform: "uppercase" },
+  detailValueRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 12,
+  },
+  detailValue: { fontSize: Typography.body, fontWeight: "600", flex: 1 },
+  editFieldRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  editFieldInput: {
+    flex: 1,
+    height: Touch.minHeight,
+    borderRadius: 10,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: Typography.body,
+  },
+  iconSaveBtn: {
+    width: Touch.minHeight,
+    height: Touch.minHeight,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
 });

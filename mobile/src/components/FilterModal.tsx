@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Modal,
   View,
@@ -6,18 +6,18 @@ import {
   StyleSheet,
   TouchableOpacity,
   ScrollView,
-  TextInput,
 } from "react-native";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
+import { MobileApiClient } from "../api/mobileApiClient";
 import { X, Filter, RotateCcw, Check } from "lucide-react-native";
 
 export interface MobileFilterState {
   status?: string;
   calling_recency?: string;
-  stream?: string;
-  school?: string;
-  city?: string;
+  campaign_id?: string;
+  min_score?: number;
+  sort?: "score_desc" | "newest" | "callback";
 }
 
 interface FilterModalProps {
@@ -28,12 +28,12 @@ interface FilterModalProps {
   onReset: () => void;
 }
 
-const STAGES = [
+const DEFAULT_STAGES = [
   "New",
   "Contacted",
   "Interested",
   "Follow-up",
-  "Admitted",
+  "Converted",
   "Not Interested",
   "Unreachable",
 ];
@@ -45,7 +45,18 @@ const RECENCY_OPTIONS = [
   { label: "Needs Retry", value: "needs_retry" },
 ];
 
-const COMMON_STREAMS = ["Science", "Commerce", "Arts", "Engineering", "Medical", "Management"];
+const SCORE_OPTIONS = [
+  { label: "Any Score", value: undefined },
+  { label: "50+ Warm", value: 50 },
+  { label: "70+ High Intent", value: 70 },
+  { label: "90+ Hot", value: 90 },
+];
+
+const SORT_OPTIONS: { label: string; value: MobileFilterState["sort"] }[] = [
+  { label: "Priority Score", value: "score_desc" },
+  { label: "Newest First", value: "newest" },
+  { label: "Callback Due", value: "callback" },
+];
 
 export function FilterModal({
   visible,
@@ -54,7 +65,37 @@ export function FilterModal({
   onApply,
   onReset,
 }: FilterModalProps) {
+  const { colors } = useTheme();
   const [localFilters, setLocalFilters] = useState<MobileFilterState>(filters);
+  const [stages, setStages] = useState<string[]>(DEFAULT_STAGES);
+  const [campaigns, setCampaigns] = useState<{ id: string; name: string }[]>([]);
+
+  useEffect(() => {
+    setLocalFilters(filters);
+  }, [filters, visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    MobileApiClient.fetchJson<{ categories?: { label: string; target_status?: string }[] }>(
+      "/api/dispositions/categories"
+    ).then(({ data }) => {
+      if (data?.categories && data.categories.length > 0) {
+        const dynamicStages = Array.from(
+          new Set([
+            "New",
+            ...data.categories.map((c) => c.target_status || c.label).filter(Boolean),
+          ])
+        );
+        setStages(dynamicStages);
+      }
+    });
+
+    MobileApiClient.fetchJson<any[]>("/api/campaigns").then(({ data }) => {
+      if (Array.isArray(data)) {
+        setCampaigns(data.map((c) => ({ id: String(c.id), name: c.name })));
+      }
+    });
+  }, [visible]);
 
   const toggleStatus = (st: string) => {
     setLocalFilters((prev) => ({
@@ -70,13 +111,6 @@ export function FilterModal({
     }));
   };
 
-  const toggleStream = (str: string) => {
-    setLocalFilters((prev) => ({
-      ...prev,
-      stream: prev.stream === str ? undefined : str,
-    }));
-  };
-
   const handleApply = () => {
     onApply(localFilters);
     onClose();
@@ -89,114 +123,206 @@ export function FilterModal({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent={true} onRequestClose={onClose}>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.overlay}>
-        <View style={styles.modalContent}>
+        <View
+          style={[
+            styles.sheet,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
           {/* Header */}
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <Filter size={18} color={Colors.primaryLight} />
-              <Text style={styles.headerTitle}>Filter Leads</Text>
+          <View style={[styles.header, { borderBottomColor: colors.border }]}>
+            <View style={styles.headerTitleRow}>
+              <Filter size={20} color={colors.primaryLight} />
+              <Text style={[styles.title, { color: colors.textPrimary }]}>Filter &amp; Sort Leads</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
-              <X size={20} color={Colors.textSecondary} />
+              <X size={24} color={colors.textMuted} />
             </TouchableOpacity>
           </View>
 
           <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>
-            {/* Stage / Status Filter */}
-            <Text style={styles.sectionHeader}>LEAD STAGE</Text>
-            <View style={styles.pillContainer}>
-              {STAGES.map((st) => {
-                const isSelected = localFilters.status === st;
+            {/* 1. Sort Order */}
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>SORT ORDER</Text>
+            <View style={styles.chipsWrap}>
+              {SORT_OPTIONS.map((opt) => {
+                const active = (localFilters.sort || "score_desc") === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => setLocalFilters((p) => ({ ...p, sort: opt.value }))}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primaryMuted : colors.background,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: active ? colors.primaryLight : colors.textSecondary },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* 2. Calling Recency */}
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>CALLING STATUS</Text>
+            <View style={styles.chipsWrap}>
+              {RECENCY_OPTIONS.map((opt) => {
+                const active = localFilters.calling_recency === opt.value;
+                return (
+                  <TouchableOpacity
+                    key={opt.value}
+                    onPress={() => toggleRecency(opt.value)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primaryMuted : colors.background,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: active ? colors.primaryLight : colors.textSecondary },
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* 3. Pipeline Stage */}
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>PIPELINE STAGE</Text>
+            <View style={styles.chipsWrap}>
+              {stages.map((st) => {
+                const active = localFilters.status === st;
                 return (
                   <TouchableOpacity
                     key={st}
                     onPress={() => toggleStatus(st)}
-                    style={[styles.filterPill, isSelected && styles.filterPillActive]}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primaryMuted : colors.background,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.filterPillText, isSelected && styles.filterPillTextActive]}>
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: active ? colors.primaryLight : colors.textSecondary },
+                      ]}
+                    >
                       {st}
                     </Text>
-                    {isSelected && <Check size={12} color="#fff" />}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            {/* Calling Recency */}
-            <Text style={styles.sectionHeader}>CALLING RECENCY</Text>
-            <View style={styles.pillContainer}>
-              {RECENCY_OPTIONS.map((rec) => {
-                const isSelected = localFilters.calling_recency === rec.value;
+            {/* 4. Minimum Score */}
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>MINIMUM LEAD SCORE</Text>
+            <View style={styles.chipsWrap}>
+              {SCORE_OPTIONS.map((opt) => {
+                const active = localFilters.min_score === opt.value;
                 return (
                   <TouchableOpacity
-                    key={rec.value}
-                    onPress={() => toggleRecency(rec.value)}
-                    style={[styles.filterPill, isSelected && styles.filterPillActive]}
+                    key={opt.label}
+                    onPress={() => setLocalFilters((p) => ({ ...p, min_score: opt.value }))}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? colors.primaryMuted : colors.background,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
                   >
-                    <Text style={[styles.filterPillText, isSelected && styles.filterPillTextActive]}>
-                      {rec.label}
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: active ? colors.primaryLight : colors.textSecondary },
+                      ]}
+                    >
+                      {opt.label}
                     </Text>
-                    {isSelected && <Check size={12} color="#fff" />}
                   </TouchableOpacity>
                 );
               })}
             </View>
 
-            {/* Academic Stream */}
-            <Text style={styles.sectionHeader}>ACADEMIC STREAM</Text>
-            <View style={styles.pillContainer}>
-              {COMMON_STREAMS.map((str) => {
-                const isSelected = localFilters.stream === str;
-                return (
-                  <TouchableOpacity
-                    key={str}
-                    onPress={() => toggleStream(str)}
-                    style={[styles.filterPill, isSelected && styles.filterPillActive]}
-                  >
-                    <Text style={[styles.filterPillText, isSelected && styles.filterPillTextActive]}>
-                      {str}
-                    </Text>
-                    {isSelected && <Check size={12} color="#fff" />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+            {/* 5. Campaigns */}
+            {campaigns.length > 0 && (
+              <>
+                <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>CAMPAIGN</Text>
+                <View style={styles.chipsWrap}>
+                  {campaigns.map((camp) => {
+                    const active = localFilters.campaign_id === camp.id;
+                    return (
+                      <TouchableOpacity
+                        key={camp.id}
+                        onPress={() =>
+                          setLocalFilters((p) => ({
+                            ...p,
+                            campaign_id: p.campaign_id === camp.id ? undefined : camp.id,
+                          }))
+                        }
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: active ? colors.primaryMuted : colors.background,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.chipText,
+                            { color: active ? colors.primaryLight : colors.textSecondary },
+                          ]}
+                        >
+                          {camp.name}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </>
+            )}
 
-            {/* School / College Input Filter */}
-            <Text style={styles.sectionHeader}>SCHOOL / COLLEGE NAME</Text>
-            <TextInput
-              style={styles.textInput}
-              placeholder="e.g. DPS, St. Xavier's, KV..."
-              placeholderTextColor={Colors.textMuted}
-              value={localFilters.school || ""}
-              onChangeText={(txt) =>
-                setLocalFilters((prev) => ({ ...prev, school: txt.trim() || undefined }))
-              }
-            />
-
-            {/* City / Region Input Filter */}
-            <Text style={styles.sectionHeader}>CITY / LOCATION</Text>
-            <TextInput
-              style={styles.textInput}
-              placeholder="e.g. Delhi, Patna, Kolkata..."
-              placeholderTextColor={Colors.textMuted}
-              value={localFilters.city || ""}
-              onChangeText={(txt) =>
-                setLocalFilters((prev) => ({ ...prev, city: txt.trim() || undefined }))
-              }
-            />
+            <View style={{ height: 24 }} />
           </ScrollView>
 
-          {/* Footer Actions */}
-          <View style={styles.footer}>
-            <TouchableOpacity onPress={handleReset} style={styles.resetBtn}>
-              <RotateCcw size={15} color={Colors.textSecondary} />
-              <Text style={styles.resetBtnText}>Reset</Text>
+          {/* Footer */}
+          <View style={[styles.footer, { borderTopColor: colors.border }]}>
+            <TouchableOpacity
+              onPress={handleReset}
+              style={[
+                styles.resetBtn,
+                { backgroundColor: colors.cardMuted, borderColor: colors.border },
+              ]}
+            >
+              <RotateCcw size={18} color={colors.textSecondary} />
+              <Text style={[styles.resetBtnText, { color: colors.textSecondary }]}>Reset</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity onPress={handleApply} style={styles.applyBtn}>
+            <TouchableOpacity
+              onPress={handleApply}
+              style={[styles.applyBtn, { backgroundColor: colors.primary }]}
+            >
+              <Check size={20} color="#ffffff" />
               <Text style={styles.applyBtnText}>Apply Filters</Text>
             </TouchableOpacity>
           </View>
@@ -209,135 +335,94 @@ export function FilterModal({
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.75)",
+    backgroundColor: "rgba(0,0,0,0.6)",
     justifyContent: "flex-end",
   },
-  modalContent: {
-    backgroundColor: Colors.backgroundDark,
+  sheet: {
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    paddingTop: Spacing.lg,
-    paddingBottom: Spacing.xl,
-    paddingHorizontal: Spacing.lg,
-    maxHeight: "85%",
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
+    maxHeight: "88%",
+    borderTopWidth: 1,
   },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    paddingBottom: Spacing.md,
+    padding: Spacing.lg,
     borderBottomWidth: 1,
-    borderBottomColor: Colors.cardBorder,
   },
-  headerLeft: {
+  headerTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.sm,
+    gap: 10,
   },
-  headerTitle: {
-    fontSize: Typography.title,
+  title: {
+    fontSize: Typography.h2,
     fontWeight: "700",
-    color: Colors.textPrimary,
   },
   closeBtn: {
-    minWidth: Touch.minHeight,
-    minHeight: Touch.minHeight,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderRadius: 22,
+    padding: 6,
   },
   body: {
-    marginVertical: Spacing.md,
+    padding: Spacing.lg,
   },
-  sectionHeader: {
+  sectionTitle: {
     fontSize: Typography.caption,
     fontWeight: "700",
-    color: Colors.textMuted,
-    letterSpacing: 0.8,
-    marginBottom: Spacing.sm,
-    marginTop: Spacing.md,
+    letterSpacing: 0.6,
+    marginBottom: 10,
+    marginTop: 10,
   },
-  pillContainer: {
+  chipsWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: Spacing.sm,
+    gap: 8,
+    marginBottom: 12,
   },
-  filterPill: {
-    minHeight: Touch.minHeight,
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
     borderRadius: 10,
-    backgroundColor: Colors.cardDark,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    gap: Spacing.sm,
+    minHeight: 42,
+    justifyContent: "center",
   },
-  filterPillActive: {
-    backgroundColor: Colors.primary,
-    borderColor: Colors.primaryLight,
-  },
-  filterPillText: {
+  chipText: {
     fontSize: Typography.label,
-    fontWeight: "500",
-    color: Colors.textSecondary,
-  },
-  filterPillTextActive: {
-    color: "#fff",
-    fontWeight: "700",
-  },
-  textInput: {
-    minHeight: Touch.minHeight,
-    backgroundColor: Colors.cardDark,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    fontSize: Typography.label,
-    color: Colors.textPrimary,
+    fontWeight: "600",
   },
   footer: {
     flexDirection: "row",
-    gap: Spacing.md,
-    paddingTop: Spacing.md,
+    padding: Spacing.lg,
+    gap: 12,
     borderTopWidth: 1,
-    borderTopColor: Colors.cardBorder,
   },
   resetBtn: {
     minHeight: Touch.ctaHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: Spacing.md,
-    paddingHorizontal: Spacing.lg,
+    gap: 8,
+    paddingHorizontal: 18,
     borderRadius: 12,
-    backgroundColor: Colors.cardDark,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    gap: Spacing.sm,
   },
   resetBtnText: {
-    fontSize: Typography.label,
+    fontSize: Typography.body,
     fontWeight: "600",
-    color: Colors.textSecondary,
   },
   applyBtn: {
     flex: 1,
     minHeight: Touch.ctaHeight,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: Spacing.md,
+    gap: 8,
     borderRadius: 12,
-    backgroundColor: Colors.primary,
   },
   applyBtnText: {
+    color: "#ffffff",
     fontSize: Typography.body,
     fontWeight: "700",
-    color: "#fff",
   },
 });

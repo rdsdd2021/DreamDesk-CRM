@@ -55,6 +55,13 @@ const DEFAULT_CONFIG: LeadScoringPolicyConfig = {
   auto_recalculate_on_call: true,
   baseline_fields: ["academic_score", "percentage", "jee_percentile", "marks"],
   default_baseline: 50,
+  points_per_connected_call: 4,
+  max_connected_call_points: 16,
+  points_per_talk_minute: 2,
+  max_talk_duration_points: 14,
+  points_per_inbound_callback: 6,
+  points_per_whatsapp_reply: 5,
+  penalty_per_not_received: 3,
   rules: [],
 };
 
@@ -81,8 +88,25 @@ const FIELD_SUGGESTIONS: Record<ScoringRuleSource, string[]> = {
   schema: [],
   disposition: ["disposition_id", "category", "code", "sub_disposition_id"],
   status: ["status"],
-  call_sync: ["connected_calls", "total_calls", "total_duration_sec"],
+  call_sync: [
+    "connected_calls",
+    "not_received_calls",
+    "short_drop_calls",
+    "inbound_connected",
+    "total_duration_sec",
+    "total_calls",
+    "whatsapp_replies",
+  ],
 };
+
+interface RuleOptionsPayload {
+  schemaFields: Array<{ key: string; label: string }>;
+  schemaValues: Record<string, string[]>;
+  dispositions: Array<{ id: string; name: string; code: string; category: string }>;
+  categories: Array<{ id: string; label: string }>;
+  subDispositions: Array<{ id: string; name: string }>;
+  statuses: string[];
+}
 
 export function ScoringEnginePanel({
   campaigns: propCampaigns,
@@ -97,6 +121,9 @@ export function ScoringEnginePanel({
   const [campaigns, setCampaigns] = useState<Campaign[]>(propCampaigns || []);
   const [schemaFields, setSchemaFields] = useState<SchemaMeta[]>([]);
   const [sampleLeads, setSampleLeads] = useState<Lead[]>([]);
+  const [ruleOptions, setRuleOptions] = useState<RuleOptionsPayload | null>(null);
+  const [manualFieldIds, setManualFieldIds] = useState<Set<string>>(new Set());
+  const [manualValueIds, setManualValueIds] = useState<Set<string>>(new Set());
 
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -172,11 +199,15 @@ export function ScoringEnginePanel({
     setPreviewError(null);
     try {
       const url = campaignId
-        ? `/api/dispositions/scoring-config?campaign_id=${encodeURIComponent(campaignId)}`
-        : "/api/dispositions/scoring-config";
+        ? `/api/dispositions/scoring-config?include_options=1&campaign_id=${encodeURIComponent(campaignId)}`
+        : "/api/dispositions/scoring-config?include_options=1";
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to load scoring config");
+
+      if (data.ruleOptions) {
+        setRuleOptions(data.ruleOptions);
+      }
 
       if (data.config) {
         setConfig({
@@ -629,6 +660,85 @@ export function ScoringEnginePanel({
         </div>
       </div>
 
+      {/* Activity & CallSync Signals */}
+      <div className="p-2.5 rounded-lg border border-border bg-card shadow-none space-y-2">
+        <div>
+          <span className="text-[11px] font-bold text-foreground">
+            Activity &amp; CallSync Signals (Auto-Applied on Call Log / Reply)
+          </span>
+          <p className="text-[10px] text-muted-foreground">
+            Adjusts score automatically from CallSync connected calls (&ge;5s), talk minutes, inbound callbacks, WhatsApp replies, and unreceived calls.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">Connected Call (+pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={30}
+              value={config.points_per_connected_call ?? 4}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, points_per_connected_call: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">Talk Minute (+pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={20}
+              value={config.points_per_talk_minute ?? 2}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, points_per_talk_minute: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">Inbound Call (+pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={30}
+              value={config.points_per_inbound_callback ?? 6}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, points_per_inbound_callback: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">WA Reply (+pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={30}
+              value={config.points_per_whatsapp_reply ?? 5}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, points_per_whatsapp_reply: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">Not Received (-pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={20}
+              value={config.penalty_per_not_received ?? 3}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, penalty_per_not_received: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+        </div>
+      </div>
+
       {/* Baseline Schema Field Picker */}
       <div className="p-2.5 rounded-lg border border-border bg-card shadow-none space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -772,12 +882,48 @@ export function ScoringEnginePanel({
         ) : (
           <div className="space-y-1.5">
             {rules.map((rule) => {
-              const datalistId = `rule-fields-${rule.id}`;
-              const suggestions =
+              const fieldOptions: Array<{ value: string; label: string }> =
                 rule.source === "schema"
-                  ? schemaFields.map((s) => s.key_name)
-                  : FIELD_SUGGESTIONS[rule.source] || [];
+                  ? (ruleOptions?.schemaFields || schemaFields.map((f) => ({ key: f.key_name, label: f.display_label }))).map((f) => ({
+                      value: f.key,
+                      label: `${f.label} (${f.key})`,
+                    }))
+                  : FIELD_SUGGESTIONS[rule.source].map((k) => ({ value: k, label: k }));
+
+              const valueOptions: Array<{ value: string; label: string }> = (() => {
+                if (rule.source === "schema") {
+                  const vals = ruleOptions?.schemaValues?.[rule.field] || [];
+                  return vals.map((v) => ({ value: v, label: v }));
+                }
+                if (rule.source === "status") {
+                  return (ruleOptions?.statuses || ["New", "Contacted", "Interested", "Follow-up", "Admitted", "Not Interested"]).map((s) => ({
+                    value: s,
+                    label: s,
+                  }));
+                }
+                if (rule.source === "disposition") {
+                  if (rule.field === "category") {
+                    return (ruleOptions?.categories || []).map((c) => ({ value: c.id, label: `${c.label} (${c.id})` }));
+                  }
+                  if (rule.field === "code") {
+                    return (ruleOptions?.dispositions || []).map((d) => ({ value: d.code, label: `${d.name} (${d.code})` }));
+                  }
+                  if (rule.field === "sub_disposition_id") {
+                    return (ruleOptions?.subDispositions || []).map((s) => ({ value: s.id, label: s.name }));
+                  }
+                  return (ruleOptions?.dispositions || []).map((d) => ({ value: d.id, label: d.name }));
+                }
+                return [];
+              })();
+
               const hideValue = rule.operator === "exists";
+              const isManualField =
+                manualFieldIds.has(rule.id) ||
+                (Boolean(rule.field) && !fieldOptions.some((o) => o.value === rule.field));
+              const isManualValue =
+                manualValueIds.has(rule.id) ||
+                valueOptions.length === 0 ||
+                (Boolean(rule.value) && !valueOptions.some((o) => o.value === String(rule.value)));
 
               return (
                 <div
@@ -807,9 +953,14 @@ export function ScoringEnginePanel({
                   <div className="md:col-span-2">
                     <select
                       value={rule.source}
-                      onChange={(e) =>
-                        handleUpdateRule(rule.id, { source: e.target.value as ScoringRuleSource })
-                      }
+                      onChange={(e) => {
+                        const nextSrc = e.target.value as ScoringRuleSource;
+                        const nextField =
+                          nextSrc === "schema"
+                            ? (ruleOptions?.schemaFields?.[0]?.key || schemaFields[0]?.key_name || "")
+                            : FIELD_SUGGESTIONS[nextSrc][0] || "";
+                        handleUpdateRule(rule.id, { source: nextSrc, field: nextField, value: "" });
+                      }}
                       className="w-full h-7 rounded-md border border-border bg-background px-1.5 text-[11px]"
                     >
                       {RULE_SOURCE_OPTIONS.map((opt) => (
@@ -820,19 +971,55 @@ export function ScoringEnginePanel({
                     </select>
                   </div>
 
-                  <div className="md:col-span-2">
-                    <Input
-                      list={datalistId}
-                      value={rule.field}
-                      onChange={(e) => handleUpdateRule(rule.id, { field: e.target.value })}
-                      placeholder="Field key"
-                      className="h-7 text-[11px] font-mono"
-                    />
-                    <datalist id={datalistId}>
-                      {suggestions.map((s) => (
-                        <option key={s} value={s} />
-                      ))}
-                    </datalist>
+                  <div className="md:col-span-2 flex items-center gap-1">
+                    {isManualField ? (
+                      <>
+                        <Input
+                          value={rule.field}
+                          onChange={(e) => handleUpdateRule(rule.id, { field: e.target.value })}
+                          placeholder="Custom field key"
+                          className="h-7 text-[11px] font-mono"
+                        />
+                        {fieldOptions.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManualFieldIds((prev) => {
+                                const next = new Set(prev);
+                                next.delete(rule.id);
+                                return next;
+                              });
+                              handleUpdateRule(rule.id, { field: fieldOptions[0].value, value: "" });
+                            }}
+                            title="Switch to field dropdown"
+                            className="h-7 px-1.5 rounded-md border border-border bg-background text-[10px] text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                          >
+                            ▾
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <select
+                        value={rule.field}
+                        onChange={(e) => {
+                          if (e.target.value === "__custom__") {
+                            setManualFieldIds((prev) => new Set(prev).add(rule.id));
+                            handleUpdateRule(rule.id, { field: "", value: "" });
+                          } else {
+                            handleUpdateRule(rule.id, { field: e.target.value, value: "" });
+                          }
+                        }}
+                        className="w-full h-7 rounded-md border border-border bg-background px-1.5 text-[11px] font-mono"
+                      >
+                        <option value="">Select field...</option>
+                        {fieldOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                        <option value="__custom__">✎ Custom field key...</option>
+                      </select>
+                    )}
                   </div>
 
                   <div className="md:col-span-2">
@@ -851,14 +1038,57 @@ export function ScoringEnginePanel({
                     </select>
                   </div>
 
-                  <div className="md:col-span-2">
-                    <Input
-                      disabled={hideValue}
-                      value={hideValue ? "" : String(rule.value ?? "")}
-                      onChange={(e) => handleUpdateRule(rule.id, { value: e.target.value })}
-                      placeholder={hideValue ? "N/A" : "Value"}
-                      className="h-7 text-[11px]"
-                    />
+                  <div className="md:col-span-2 flex items-center gap-1">
+                    {hideValue ? (
+                      <Input disabled value="" placeholder="N/A" className="h-7 text-[11px]" />
+                    ) : isManualValue ? (
+                      <>
+                        <Input
+                          value={String(rule.value ?? "")}
+                          onChange={(e) => handleUpdateRule(rule.id, { value: e.target.value })}
+                          placeholder="Enter value..."
+                          className="h-7 text-[11px]"
+                        />
+                        {valueOptions.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setManualValueIds((prev) => {
+                                const next = new Set(prev);
+                                next.delete(rule.id);
+                                return next;
+                              });
+                              handleUpdateRule(rule.id, { value: valueOptions[0].value });
+                            }}
+                            title="Switch to value dropdown"
+                            className="h-7 px-1.5 rounded-md border border-border bg-background text-[10px] text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                          >
+                            ▾
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <select
+                        value={String(rule.value ?? "")}
+                        onChange={(e) => {
+                          if (e.target.value === "__custom__") {
+                            setManualValueIds((prev) => new Set(prev).add(rule.id));
+                            handleUpdateRule(rule.id, { value: "" });
+                          } else {
+                            handleUpdateRule(rule.id, { value: e.target.value });
+                          }
+                        }}
+                        className="w-full h-7 rounded-md border border-border bg-background px-1.5 text-[11px]"
+                      >
+                        <option value="">Select value...</option>
+                        {valueOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                        <option value="__custom__">✎ Custom value...</option>
+                      </select>
+                    )}
                   </div>
 
                   <div className="md:col-span-1 flex items-center justify-end gap-1">
@@ -970,6 +1200,19 @@ export function ScoringEnginePanel({
               <div className="px-2 py-0.5 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-mono font-semibold">
                 Rules: {previewResult.rules_part >= 0 ? `+${previewResult.rules_part}` : previewResult.rules_part}
               </div>
+              {typeof previewResult.activity_part === "number" && (
+                <>
+                  <span className="text-muted-foreground">+</span>
+                  <div className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 font-mono font-semibold">
+                    Activity: {previewResult.activity_part >= 0 ? `+${previewResult.activity_part}` : previewResult.activity_part}
+                    {previewResult.activity_details && (
+                      <span className="text-[10px] opacity-75 ml-1">
+                        ({previewResult.activity_details.connected_calls} conn · {previewResult.activity_details.talk_minutes}m · {previewResult.activity_details.not_received_calls} missed)
+                      </span>
+                    )}
+                  </div>
+                </>
+              )}
               <span className="text-muted-foreground">-</span>
               <div className="px-2 py-0.5 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 font-mono font-semibold">
                 Penalty: {previewResult.attempt_penalty}

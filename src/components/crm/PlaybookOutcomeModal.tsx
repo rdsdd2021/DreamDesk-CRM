@@ -134,11 +134,11 @@ const TRAYS = [
 const INTENT_LEVELS = [
   {
     id: "enrolled",
-    label: "Admitted",
+    label: "Converted / Won",
     emoji: "🎓",
     score: 100,
     color: "#10b981",
-    targetStage: "Admitted",
+    targetStage: "Converted",
   },
   {
     id: "hot",
@@ -531,7 +531,7 @@ export function PlaybookOutcomeModal({
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-foreground">
-                Category (Where counselors see this)
+                Pipeline Stage (Where this outcome lives)
               </label>
               <span className="text-[11px] text-muted-foreground">Select one</span>
             </div>
@@ -569,7 +569,7 @@ export function PlaybookOutcomeModal({
           <div className="space-y-2 pt-1 border-t border-border/50">
             <div className="flex items-center justify-between">
               <label className="text-xs font-semibold text-foreground">
-                Lead Score Impact (Student Temperature)
+                Lead Score Impact
               </label>
               <Badge
                 variant="outline"

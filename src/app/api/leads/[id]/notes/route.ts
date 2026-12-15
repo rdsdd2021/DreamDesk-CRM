@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { ScoringService } from "@/lib/services/scoringService";
 
 export async function POST(
   request: NextRequest,
@@ -44,6 +45,11 @@ export async function POST(
       performed_by_name: session.user.name,
       performed_by_role: session.user.role,
     });
+    try {
+      ScoringService.recalculateLeads([leadId]);
+    } catch {
+      // non-blocking
+    }
 
     return NextResponse.json({ success: true, lead_id: leadId });
   } catch (err: any) {

@@ -1030,6 +1030,19 @@ export interface ScoreBreakdown {
   disposition_raw: number;
   disposition_part: number;
   rules_part: number;
+  activity_part?: number;
+  activity_details?: {
+    connected_calls: number;
+    connected_pts: number;
+    talk_minutes: number;
+    duration_pts: number;
+    inbound_connected: number;
+    inbound_pts: number;
+    whatsapp_replies: number;
+    whatsapp_pts: number;
+    not_received_calls: number;
+    not_received_penalty: number;
+  };
   matched_rules: Array<{
     id: string;
     label: string;
@@ -1049,6 +1062,13 @@ export interface LeadScoringPolicyConfig {
   auto_recalculate_on_call: boolean;
   baseline_fields?: string[];
   default_baseline?: number;
+  points_per_connected_call?: number;
+  max_connected_call_points?: number;
+  points_per_talk_minute?: number;
+  max_talk_duration_points?: number;
+  points_per_inbound_callback?: number;
+  points_per_whatsapp_reply?: number;
+  penalty_per_not_received?: number;
   rules?: ScoringRule[];
 }
 

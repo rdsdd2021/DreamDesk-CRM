@@ -11,11 +11,12 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  ScrollView,
 } from "react-native";
-import { Colors } from "../theme/colors";
+import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
-import { X, Send, MessageSquare } from "lucide-react-native";
+import { X, Send, MessageSquare, FileText } from "lucide-react-native";
 
 interface WhatsAppChatModalProps {
   visible: boolean;
@@ -30,7 +31,10 @@ export function WhatsAppChatModal({
   leadName,
   onClose,
 }: WhatsAppChatModalProps) {
+  const { colors } = useTheme();
   const [messages, setMessages] = useState<any[]>([]);
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [showTemplates, setShowTemplates] = useState(false);
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -40,13 +44,20 @@ export function WhatsAppChatModal({
     if (!leadId) return;
     setLoading(true);
     try {
-      const { data, error } = await MobileApiClient.fetchJson<{
-        conversation?: { id: number };
-        messages?: any[];
-      }>(`/api/whatsapp/conversations?lead_id=${leadId}`);
-      if (!error && data) {
-        setConversationId(data.conversation?.id || null);
-        setMessages(data.messages || []);
+      const [convRes, tplRes] = await Promise.all([
+        MobileApiClient.fetchJson<{ conversation?: { id: number }; messages?: any[] }>(
+          `/api/whatsapp/conversations?lead_id=${leadId}`
+        ),
+        MobileApiClient.fetchJson<{ templates?: any[] }>("/api/whatsapp/templates"),
+      ]);
+      if (!convRes.error && convRes.data) {
+        setConversationId(convRes.data.conversation?.id || null);
+        setMessages(convRes.data.messages || []);
+      }
+      if (Array.isArray(tplRes.data?.templates)) {
+        setTemplates(tplRes.data.templates);
+      } else if (Array.isArray(tplRes.data)) {
+        setTemplates(tplRes.data as any[]);
       }
     } finally {
       setLoading(false);
@@ -60,11 +71,13 @@ export function WhatsAppChatModal({
       setMessages([]);
       setText("");
       setConversationId(null);
+      setShowTemplates(false);
     }
   }, [visible, leadId, loadConversation]);
 
-  const handleSend = async () => {
-    if (!leadId || !text.trim()) return;
+  const handleSend = async (overrideBody?: string) => {
+    const bodyText = (overrideBody ?? text).trim();
+    if (!leadId || !bodyText) return;
     setSending(true);
     try {
       const { data, error } = await MobileApiClient.fetchJson<{ message?: any; conversation?: any }>(
@@ -75,7 +88,7 @@ export function WhatsAppChatModal({
             lead_id: leadId,
             conversation_id: conversationId || undefined,
             message_type: "text",
-            body: text.trim(),
+            body: bodyText,
           }),
         }
       );
@@ -83,10 +96,13 @@ export function WhatsAppChatModal({
         Alert.alert("WhatsApp Error", error.message);
         return;
       }
-      setText("");
+      if (!overrideBody) setText("");
+      setShowTemplates(false);
       if (data?.conversation?.id) setConversationId(data.conversation.id);
       if (data?.message) {
         setMessages((prev) => [...prev, data.message]);
+      } else {
+        loadConversation();
       }
     } finally {
       setSending(false);
@@ -96,76 +112,150 @@ export function WhatsAppChatModal({
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={styles.overlay}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
       >
-        <View style={styles.sheet}>
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <MessageSquare size={18} color="#10b981" />
-              <Text style={styles.title} numberOfLines={1}>
-                WhatsApp · {leadName || `Lead #${leadId}`}
+        <View style={[styles.sheet, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <View style={[styles.header, { borderBottomColor: colors.border }]}>
+            <View style={styles.headerTitle}>
+              <MessageSquare size={20} color={colors.success} />
+              <Text style={[styles.title, { color: colors.textPrimary }]} numberOfLines={1}>
+                {leadName || "WhatsApp Chat"}
               </Text>
             </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
-              <X size={20} color={Colors.textSecondary} />
-            </TouchableOpacity>
+
+            <View style={styles.headerActions}>
+              {templates.length > 0 && (
+                <TouchableOpacity
+                  onPress={() => setShowTemplates((v) => !v)}
+                  style={[
+                    styles.tplToggle,
+                    {
+                      backgroundColor: showTemplates ? colors.primaryMuted : colors.cardMuted,
+                    },
+                  ]}
+                >
+                  <FileText size={16} color={showTemplates ? colors.primaryLight : colors.textSecondary} />
+                  <Text
+                    style={[
+                      styles.tplToggleText,
+                      { color: showTemplates ? colors.primaryLight : colors.textSecondary },
+                    ]}
+                  >
+                    Templates
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
+                <X size={24} color={colors.textMuted} />
+              </TouchableOpacity>
+            </View>
           </View>
+
+          {showTemplates && templates.length > 0 && (
+            <View style={[styles.tplDrawer, { backgroundColor: colors.cardMuted, borderBottomColor: colors.border }]}>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tplScroll}>
+                {templates.map((tpl, idx) => {
+                  const body = tpl.body || tpl.content || tpl.text || tpl.name;
+                  return (
+                    <TouchableOpacity
+                      key={tpl.id || idx}
+                      onPress={() => setText(String(body))}
+                      style={[styles.tplChip, { backgroundColor: colors.card, borderColor: colors.border }]}
+                    >
+                      <Text style={[styles.tplName, { color: colors.textPrimary }]} numberOfLines={1}>
+                        {tpl.name || `Template ${idx + 1}`}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          )}
 
           {loading ? (
             <View style={styles.center}>
-              <ActivityIndicator size="small" color="#10b981" />
-              <Text style={styles.emptyText}>Loading Kapso chat...</Text>
+              <ActivityIndicator size="large" color={colors.success} />
             </View>
           ) : (
             <FlatList
               data={messages}
-              keyExtractor={(item) => String(item.id)}
-              contentContainerStyle={styles.listContent}
-              ListEmptyComponent={
-                <View style={styles.center}>
-                  <Text style={styles.emptyText}>
-                    No messages yet. Send an integrated WhatsApp message below.
-                  </Text>
-                </View>
-              }
+              keyExtractor={(item, idx) => String(item.id || idx)}
+              contentContainerStyle={styles.messagesList}
               renderItem={({ item }) => {
-                const isOutbound = item.direction === "outbound";
+                const isOutbound = item.direction === "outbound" || item.sender_type === "user";
                 return (
-                  <View style={[styles.bubble, isOutbound ? styles.bubbleOut : styles.bubbleIn]}>
-                    <Text style={styles.bubbleText}>{item.body}</Text>
-                    <Text style={styles.bubbleMeta}>
-                      {new Date(item.created_at).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                      {isOutbound ? ` · ${item.status}` : ""}
+                  <View
+                    style={[
+                      styles.bubble,
+                      isOutbound
+                        ? [styles.bubbleOut, { backgroundColor: colors.primary }]
+                        : [
+                            styles.bubbleIn,
+                            { backgroundColor: colors.cardMuted, borderColor: colors.border },
+                          ],
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.bubbleText,
+                        { color: isOutbound ? "#ffffff" : colors.textPrimary },
+                      ]}
+                    >
+                      {item.body || item.message || ""}
                     </Text>
+                    {item.created_at ? (
+                      <Text
+                        style={[
+                          styles.bubbleTime,
+                          { color: isOutbound ? "rgba(255,255,255,0.75)" : colors.textMuted },
+                        ]}
+                      >
+                        {item.created_at}
+                      </Text>
+                    ) : null}
                   </View>
                 );
               }}
+              ListEmptyComponent={
+                <View style={styles.emptyBox}>
+                  <Text style={[styles.emptyText, { color: colors.textMuted }]}>
+                    No messages yet. Send a message or pick a template to start chatting!
+                  </Text>
+                </View>
+              }
             />
           )}
 
-          <View style={styles.composer}>
+          <View style={[styles.inputRow, { borderTopColor: colors.border }]}>
             <TextInput
-              style={styles.input}
-              placeholder="Message via Kapso WhatsApp..."
-              placeholderTextColor={Colors.textMuted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.background,
+                  borderColor: colors.border,
+                  color: colors.textPrimary,
+                },
+              ]}
+              placeholder="Type a WhatsApp message..."
+              placeholderTextColor={colors.textMuted}
               value={text}
               onChangeText={setText}
               multiline
             />
             <TouchableOpacity
-              onPress={handleSend}
+              onPress={() => handleSend()}
               disabled={sending || !text.trim()}
-              style={[styles.sendBtn, (!text.trim() || sending) && styles.sendBtnDisabled]}
-              hitSlop={Touch.hitSlop}
+              style={[
+                styles.sendBtn,
+                { backgroundColor: text.trim() ? colors.success : colors.cardMuted },
+              ]}
             >
               {sending ? (
-                <ActivityIndicator size="small" color="#fff" />
+                <ActivityIndicator size="small" color="#ffffff" />
               ) : (
-                <Send size={16} color="#fff" />
+                <Send size={20} color={text.trim() ? "#ffffff" : colors.textMuted} />
               )}
             </TouchableOpacity>
           </View>
@@ -176,121 +266,75 @@ export function WhatsAppChatModal({
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.65)",
-    justifyContent: "flex-end",
-  },
+  overlay: { flex: 1, backgroundColor: "rgba(0,0,0,0.65)", justifyContent: "flex-end" },
   sheet: {
-    backgroundColor: Colors.backgroundDark,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    height: "78%",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    height: "84%",
+    borderTopWidth: 1,
   },
   header: {
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: Colors.cardBorder,
-  },
-  headerLeft: {
-    flexDirection: "row",
     alignItems: "center",
-    gap: Spacing.sm,
-    flex: 1,
-  },
-  title: {
-    color: Colors.textPrimary,
-    fontSize: Typography.title,
-    fontWeight: "700",
-    flex: 1,
-  },
-  closeBtn: {
-    minWidth: Touch.minHeight,
-    minHeight: Touch.minHeight,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: Spacing.xl,
-    gap: Spacing.sm,
-  },
-  emptyText: {
-    color: Colors.textMuted,
-    fontSize: Typography.label,
-    textAlign: "center",
-  },
-  listContent: {
     padding: Spacing.lg,
-    gap: Spacing.md,
-    flexGrow: 1,
+    borderBottomWidth: 1,
+    gap: 8,
   },
-  bubble: {
-    maxWidth: "82%",
-    borderRadius: 14,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    gap: Spacing.xs,
-  },
-  bubbleOut: {
-    alignSelf: "flex-end",
-    backgroundColor: "#059669",
-  },
-  bubbleIn: {
-    alignSelf: "flex-start",
-    backgroundColor: Colors.cardDark,
-    borderWidth: 1,
-    borderColor: Colors.cardBorder,
-  },
-  bubbleText: {
-    color: "#fff",
-    fontSize: Typography.label,
-    lineHeight: 20,
-  },
-  bubbleMeta: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: Typography.caption,
-    textAlign: "right",
-  },
-  composer: {
+  headerTitle: { flexDirection: "row", alignItems: "center", gap: 8, flex: 1 },
+  title: { fontSize: Typography.h2, fontWeight: "700", flex: 1 },
+  headerActions: { flexDirection: "row", alignItems: "center", gap: 8 },
+  tplToggle: {
     flexDirection: "row",
-    alignItems: "flex-end",
-    gap: Spacing.sm,
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  tplToggleText: { fontSize: Typography.caption, fontWeight: "700" },
+  closeBtn: { padding: 4 },
+  tplDrawer: { paddingVertical: 10, borderBottomWidth: 1 },
+  tplScroll: { paddingHorizontal: Spacing.lg, gap: 8 },
+  tplChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
+    maxWidth: 180,
+  },
+  tplName: { fontSize: Typography.caption, fontWeight: "700" },
+  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+  messagesList: { padding: Spacing.lg, gap: 10 },
+  bubble: { maxWidth: "82%", padding: 12, borderRadius: 14 },
+  bubbleOut: { alignSelf: "flex-end" },
+  bubbleIn: { alignSelf: "flex-start", borderWidth: 1 },
+  bubbleText: { fontSize: Typography.body, lineHeight: 22 },
+  bubbleTime: { fontSize: 11, marginTop: 4 },
+  emptyBox: { padding: 36, alignItems: "center" },
+  emptyText: { fontSize: Typography.body, textAlign: "center", lineHeight: 22 },
+  inputRow: {
+    flexDirection: "row",
     padding: Spacing.md,
+    gap: 10,
     borderTopWidth: 1,
-    borderTopColor: Colors.cardBorder,
-    backgroundColor: Colors.cardDark,
+    alignItems: "flex-end",
   },
   input: {
     flex: 1,
-    minHeight: Touch.minHeight,
-    backgroundColor: Colors.backgroundDark,
+    minHeight: 48,
+    maxHeight: 110,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: Colors.cardBorder,
-    borderRadius: 12,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    color: Colors.textPrimary,
-    fontSize: Typography.label,
-    maxHeight: 96,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    fontSize: Typography.body,
   },
   sendBtn: {
-    backgroundColor: "#059669",
-    width: Touch.minHeight,
-    height: Touch.minHeight,
-    borderRadius: 12,
+    width: 50,
+    height: 50,
+    borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-  },
-  sendBtnDisabled: {
-    opacity: 0.45,
   },
 });

@@ -22,6 +22,13 @@ export const DEFAULT_SCORING_CONFIG: LeadScoringPolicyConfig = {
   auto_recalculate_on_call: true,
   baseline_fields: [...DEFAULT_BASELINE_FIELDS],
   default_baseline: 50,
+  points_per_connected_call: 4,
+  max_connected_call_points: 16,
+  points_per_talk_minute: 2,
+  max_talk_duration_points: 14,
+  points_per_inbound_callback: 6,
+  points_per_whatsapp_reply: 5,
+  penalty_per_not_received: 3,
   rules: [],
 };
 
@@ -30,8 +37,12 @@ const CAMPAIGN_POLICY_PREFIX = "lead_scoring_policy:";
 
 interface CallSyncStats {
   connected_calls: number;
+  not_received_calls: number;
+  short_drop_calls: number;
+  inbound_connected: number;
   total_duration_sec: number;
   total_calls: number;
+  whatsapp_replies: number;
 }
 
 export interface ScoringCaches {
@@ -80,6 +91,13 @@ function normalizeConfig(
         : fallback.auto_recalculate_on_call,
     baseline_fields: baselineFields.length > 0 ? baselineFields : [...DEFAULT_BASELINE_FIELDS],
     default_baseline: Number(parsed.default_baseline ?? fallback.default_baseline ?? 50),
+    points_per_connected_call: Number(parsed.points_per_connected_call ?? fallback.points_per_connected_call ?? 4),
+    max_connected_call_points: Number(parsed.max_connected_call_points ?? fallback.max_connected_call_points ?? 16),
+    points_per_talk_minute: Number(parsed.points_per_talk_minute ?? fallback.points_per_talk_minute ?? 2),
+    max_talk_duration_points: Number(parsed.max_talk_duration_points ?? fallback.max_talk_duration_points ?? 14),
+    points_per_inbound_callback: Number(parsed.points_per_inbound_callback ?? fallback.points_per_inbound_callback ?? 6),
+    points_per_whatsapp_reply: Number(parsed.points_per_whatsapp_reply ?? fallback.points_per_whatsapp_reply ?? 5),
+    penalty_per_not_received: Number(parsed.penalty_per_not_received ?? fallback.penalty_per_not_received ?? 3),
     rules:
       parsed.rules !== undefined
         ? normalizeRules(parsed.rules)
@@ -400,16 +418,27 @@ export class ScoringService {
     const normalizedDispPoints = Math.max(0, Math.min(100, 50 + dispScore));
     const dispPart = (normalizedDispPoints / 100) * cfg.disposition_weight;
 
-    // 3. Dynamic Rules (schema, disposition, status, call_sync)
+    // 3. Dynamic Rules & Activity Signals (schema, disposition, status, call_sync, whatsapp)
     const enabledRules = (cfg.rules || []).filter((r) => r.enabled);
     let callSyncStats: CallSyncStats | undefined = lead.call_sync;
-    const needsCallSync = enabledRules.some((r) => r.source === "call_sync");
+    const hasActivityWeights = Boolean(
+      (cfg.points_per_connected_call || 0) !== 0 ||
+      (cfg.points_per_talk_minute || 0) !== 0 ||
+      (cfg.points_per_inbound_callback || 0) !== 0 ||
+      (cfg.points_per_whatsapp_reply || 0) !== 0 ||
+      (cfg.penalty_per_not_received || 0) !== 0
+    );
+    const needsCallSync = hasActivityWeights || enabledRules.some((r) => r.source === "call_sync");
     if (needsCallSync && !callSyncStats && lead.id) {
       if (caches?.callSyncCache) {
         callSyncStats = caches.callSyncCache.get(lead.id) || {
           total_calls: 0,
           connected_calls: 0,
+          not_received_calls: 0,
+          short_drop_calls: 0,
+          inbound_connected: 0,
           total_duration_sec: 0,
+          whatsapp_replies: 0,
         };
       } else {
         const db = getDatabase();
@@ -417,19 +446,61 @@ export class ScoringService {
           .prepare(
             `SELECT
                COUNT(*) as total_calls,
-               SUM(CASE WHEN duration_sec > 0 THEN 1 ELSE 0 END) as connected_calls,
+               SUM(CASE WHEN duration_sec >= 5 THEN 1 ELSE 0 END) as connected_calls,
+               SUM(CASE WHEN duration_sec = 0 OR LOWER(COALESCE(call_type,'')) IN ('missed','rejected') THEN 1 ELSE 0 END) as not_received_calls,
+               SUM(CASE WHEN duration_sec BETWEEN 1 AND 4 THEN 1 ELSE 0 END) as short_drop_calls,
+               SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('incoming','inbound','in') AND duration_sec >= 5 THEN 1 ELSE 0 END) as inbound_connected,
                COALESCE(SUM(duration_sec), 0) as total_duration_sec
              FROM callsync_logs
              WHERE lead_id = ?`
           )
-          .get(lead.id) as CallSyncStats | undefined;
+          .get(lead.id) as any;
+        const waRow = db
+          .prepare(
+            `SELECT COUNT(*) as cnt
+             FROM whatsapp_messages wm
+             JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
+             WHERE wc.lead_id = ? AND wm.direction = 'inbound'`
+          )
+          .get(lead.id) as { cnt: number } | undefined;
         callSyncStats = {
           total_calls: Number(csRow?.total_calls || 0),
           connected_calls: Number(csRow?.connected_calls || 0),
+          not_received_calls: Number(csRow?.not_received_calls || 0),
+          short_drop_calls: Number(csRow?.short_drop_calls || 0),
+          inbound_connected: Number(csRow?.inbound_connected || 0),
           total_duration_sec: Number(csRow?.total_duration_sec || 0),
+          whatsapp_replies: Number(waRow?.cnt || 0),
         };
       }
     }
+
+    const csSafe = callSyncStats || {
+      total_calls: 0,
+      connected_calls: 0,
+      not_received_calls: 0,
+      short_drop_calls: 0,
+      inbound_connected: 0,
+      total_duration_sec: 0,
+      whatsapp_replies: 0,
+    };
+    const connectedPts = Math.min(
+      Number(cfg.max_connected_call_points ?? 16),
+      csSafe.connected_calls * Number(cfg.points_per_connected_call ?? 4)
+    );
+    const talkMinutes = Math.floor(csSafe.total_duration_sec / 60);
+    const durationPts = Math.min(
+      Number(cfg.max_talk_duration_points ?? 14),
+      talkMinutes * Number(cfg.points_per_talk_minute ?? 2)
+    );
+    const inboundPts =
+      csSafe.inbound_connected > 0 ? Number(cfg.points_per_inbound_callback ?? 6) : 0;
+    const whatsappPts =
+      csSafe.whatsapp_replies > 0 ? Number(cfg.points_per_whatsapp_reply ?? 5) : 0;
+    const notReceivedPenalty =
+      csSafe.not_received_calls * Number(cfg.penalty_per_not_received ?? 3);
+    const activityPart =
+      connectedPts + durationPts + inboundPts + whatsappPts - notReceivedPenalty;
 
     let rulesPart = 0;
     const matchedRules: Array<{ id: string; label: string; points: number }> = [];
@@ -470,7 +541,7 @@ export class ScoringService {
     // 5. Composite clamped integer
     const finalScore = Math.max(
       0,
-      Math.min(100, Math.round(academicPart + dispPart + rulesPart - attemptPenalty))
+      Math.min(100, Math.round(academicPart + dispPart + rulesPart + activityPart - attemptPenalty))
     );
 
     const policySource =
@@ -487,6 +558,19 @@ export class ScoringService {
         disposition_raw: dispScore,
         disposition_part: Math.round(dispPart * 10) / 10,
         rules_part: Math.round(rulesPart * 10) / 10,
+        activity_part: Math.round(activityPart * 10) / 10,
+        activity_details: {
+          connected_calls: csSafe.connected_calls,
+          connected_pts: connectedPts,
+          talk_minutes: talkMinutes,
+          duration_pts: durationPts,
+          inbound_connected: csSafe.inbound_connected,
+          inbound_pts: inboundPts,
+          whatsapp_replies: csSafe.whatsapp_replies,
+          whatsapp_pts: whatsappPts,
+          not_received_calls: csSafe.not_received_calls,
+          not_received_penalty: notReceivedPenalty,
+        },
         matched_rules: matchedRules,
         attempt_count: attempts,
         attempt_penalty: attemptPenalty,
@@ -581,6 +665,29 @@ export class ScoringService {
   }
 
   /**
+   * Recalculates scores for a specific batch of lead IDs (respecting auto_recalculate_on_call).
+   */
+  static recalculateLeads(leadIds: number[]): number {
+    const cleanIds = Array.from(
+      new Set(leadIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))
+    );
+    if (cleanIds.length === 0) return 0;
+
+    const globalCfg = this.getScoringConfig();
+    if (!globalCfg.auto_recalculate_on_call) return 0;
+
+    let updated = 0;
+    const db = getDatabase();
+    db.transaction(() => {
+      for (const id of cleanIds) {
+        this.recalculateLead(id);
+        updated++;
+      }
+    })();
+    return updated;
+  }
+
+  /**
    * High-speed batch recalculation of all leads (or a specific campaign's leads).
    */
   static recalculateAllLeads(
@@ -605,34 +712,59 @@ export class ScoringService {
     const dispMap = new Map<string, Disposition>(disps.map((d) => [d.id, d]));
     const subDispMap = new Map<string, SubDisposition>(subDisps.map((s) => [s.id, s]));
 
-    // Check if any active config uses call_sync rules; if so, pre-aggregate in one pass
-    const anyCallSyncRule =
-      (globalCfg.rules || []).some((r) => r.enabled && r.source === "call_sync") ||
-      Array.from(campaignConfigMap.values()).some((c) =>
-        (c.rules || []).some((r) => r.enabled && r.source === "call_sync")
-      );
-
     const callSyncMap = new Map<number, CallSyncStats>();
-    if (anyCallSyncRule) {
+    {
       const csRows = db
         .prepare(
           `SELECT
              lead_id,
              COUNT(*) as total_calls,
-             SUM(CASE WHEN duration_sec > 0 THEN 1 ELSE 0 END) as connected_calls,
+             SUM(CASE WHEN duration_sec >= 5 THEN 1 ELSE 0 END) as connected_calls,
+             SUM(CASE WHEN duration_sec = 0 OR LOWER(COALESCE(call_type,'')) IN ('missed','rejected') THEN 1 ELSE 0 END) as not_received_calls,
+             SUM(CASE WHEN duration_sec BETWEEN 1 AND 4 THEN 1 ELSE 0 END) as short_drop_calls,
+             SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('incoming','inbound','in') AND duration_sec >= 5 THEN 1 ELSE 0 END) as inbound_connected,
              COALESCE(SUM(duration_sec), 0) as total_duration_sec
            FROM callsync_logs
            WHERE lead_id IS NOT NULL
            GROUP BY lead_id`
         )
-        .all() as Array<CallSyncStats & { lead_id: number }>;
+        .all() as any[];
+
+      const waRows = db
+        .prepare(
+          `SELECT wc.lead_id, COUNT(*) as cnt
+           FROM whatsapp_messages wm
+           JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
+           WHERE wc.lead_id IS NOT NULL AND wm.direction = 'inbound'
+           GROUP BY wc.lead_id`
+        )
+        .all() as Array<{ lead_id: number; cnt: number }>;
+      const waMap = new Map(waRows.map((w) => [Number(w.lead_id), Number(w.cnt || 0)]));
 
       for (const row of csRows) {
-        callSyncMap.set(row.lead_id, {
+        const lid = Number(row.lead_id);
+        callSyncMap.set(lid, {
           total_calls: Number(row.total_calls || 0),
           connected_calls: Number(row.connected_calls || 0),
+          not_received_calls: Number(row.not_received_calls || 0),
+          short_drop_calls: Number(row.short_drop_calls || 0),
+          inbound_connected: Number(row.inbound_connected || 0),
           total_duration_sec: Number(row.total_duration_sec || 0),
+          whatsapp_replies: waMap.get(lid) || 0,
         });
+      }
+      for (const [lid, cnt] of waMap.entries()) {
+        if (!callSyncMap.has(lid)) {
+          callSyncMap.set(lid, {
+            total_calls: 0,
+            connected_calls: 0,
+            not_received_calls: 0,
+            short_drop_calls: 0,
+            inbound_connected: 0,
+            total_duration_sec: 0,
+            whatsapp_replies: cnt,
+          });
+        }
       }
     }
 
@@ -668,7 +800,7 @@ export class ScoringService {
     const caches: ScoringCaches = {
       dispCache: dispMap,
       subDispCache: subDispMap,
-      callSyncCache: anyCallSyncRule ? callSyncMap : undefined,
+      callSyncCache: callSyncMap,
     };
 
     let totalScoreSum = 0;
