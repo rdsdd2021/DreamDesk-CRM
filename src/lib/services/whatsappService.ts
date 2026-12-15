@@ -5,7 +5,7 @@ import { PushNotificationService } from "@/lib/services/pushNotificationService"
 import { SyncService } from "@/lib/services/syncService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
-import { maskPhoneNumber } from "@/lib/utils/phoneMasker";
+import { isMaskedPhone, maskPhoneNumber } from "@/lib/utils/phoneMasker";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { WhatsappCheckerService } from "@/lib/services/whatsappCheckerService";
 import {
@@ -728,6 +728,45 @@ export class WhatsappService {
     };
   }
 
+  private static resolveTargetPhoneForLead(
+    leadId: number,
+    lead: { phone?: string | null; whatsapp_phone?: string | null },
+    preferredPhone?: string
+  ): string | null {
+    const trimmed = preferredPhone?.trim();
+    if (!trimmed) {
+      return lead.whatsapp_phone || lead.phone || null;
+    }
+
+    if (!isMaskedPhone(trimmed)) {
+      return trimmed;
+    }
+
+    // Client passed a masked display number (e.g. "+91 ••••• ••421").
+    // Resolve it back to the unmasked DB phone from the lead or alternate contacts.
+    const db = getDatabase();
+    const altContacts = db
+      .prepare(`SELECT phone FROM lead_contacts WHERE lead_id = ?`)
+      .all(leadId) as Array<{ phone: string }>;
+
+    const candidates = [
+      lead.whatsapp_phone,
+      lead.phone,
+      ...altContacts.map((c) => c.phone),
+    ].filter((p): p is string => Boolean(p && p.trim() && !isMaskedPhone(p)));
+
+    const exactMaskMatch = candidates.find((c) => maskPhoneNumber(c) === trimmed);
+    if (exactMaskMatch) return exactMaskMatch;
+
+    const tailDigits = trimmed.replace(/[^0-9]/g, "").slice(-3);
+    if (tailDigits.length >= 3) {
+      const tailMatch = candidates.find((c) => c.replace(/[^0-9]/g, "").endsWith(tailDigits));
+      if (tailMatch) return tailMatch;
+    }
+
+    return lead.whatsapp_phone || lead.phone || null;
+  }
+
   static getOrCreateConversationForLead(leadId: number, preferredPhone?: string): WhatsAppConversation {
     const db = getDatabase();
     const lead = db
@@ -735,15 +774,16 @@ export class WhatsappService {
       .get(leadId) as any;
     if (!lead) throw new Error("Lead not found");
 
-    const rawTarget = preferredPhone || lead.whatsapp_phone || lead.phone;
-    const phoneDigits = normalizePhoneDigits(rawTarget);
+    const rawTarget = this.resolveTargetPhoneForLead(leadId, lead, preferredPhone);
+    const phoneDigits = rawTarget ? normalizePhoneDigits(rawTarget) : "";
     if (!phoneDigits || phoneDigits.length < 7) {
       throw new Error("Lead does not have a valid phone number");
     }
 
+    const useDefaultLeadConv = !preferredPhone || isMaskedPhone(preferredPhone);
     let conv = db
-      .prepare(`SELECT * FROM whatsapp_conversations WHERE phone_digits = ? OR (lead_id = ? AND ? IS NULL) LIMIT 1`)
-      .get(phoneDigits, lead.id, preferredPhone || null) as any;
+      .prepare(`SELECT * FROM whatsapp_conversations WHERE phone_digits = ? OR (lead_id = ? AND ? = 1) LIMIT 1`)
+      .get(phoneDigits, lead.id, useDefaultLeadConv ? 1 : 0) as any;
 
     if (!conv) {
       const now = new Date().toISOString();
@@ -760,12 +800,24 @@ export class WhatsappService {
       conv = db
         .prepare(`SELECT * FROM whatsapp_conversations WHERE id = ?`)
         .get(Number(res.lastInsertRowid));
-    } else if (!conv.lead_id) {
-      db.prepare(`UPDATE whatsapp_conversations SET lead_id = ?, contact_name = COALESCE(contact_name, ?) WHERE id = ?`).run(
-        lead.id,
-        lead.name,
-        conv.id
-      );
+    } else {
+      const convDigits = normalizePhoneDigits(conv.phone_digits || conv.phone_number || "");
+      if (isMaskedPhone(conv.phone_number) || convDigits.length < 7) {
+        db.prepare(`UPDATE whatsapp_conversations SET phone_number = ?, phone_digits = ? WHERE id = ?`).run(
+          rawTarget,
+          phoneDigits,
+          conv.id
+        );
+        conv.phone_number = rawTarget;
+        conv.phone_digits = phoneDigits;
+      }
+      if (!conv.lead_id) {
+        db.prepare(`UPDATE whatsapp_conversations SET lead_id = ?, contact_name = COALESCE(contact_name, ?) WHERE id = ?`).run(
+          lead.id,
+          lead.name,
+          conv.id
+        );
+      }
     }
 
     return conv as WhatsAppConversation;
@@ -988,6 +1040,9 @@ export class WhatsappService {
     } else if (params.leadId) {
       conv = this.getOrCreateConversationForLead(params.leadId, params.toPhone);
     } else if (params.toPhone) {
+      if (isMaskedPhone(params.toPhone)) {
+        throw new Error("Cannot send to a masked phone number without a lead or conversation ID");
+      }
       const digits = normalizePhoneDigits(params.toPhone);
       if (digits.length < 7) throw new Error("Invalid recipient phone number");
       conv = db.prepare(`SELECT * FROM whatsapp_conversations WHERE phone_digits = ?`).get(digits);
