@@ -50,6 +50,7 @@ import {
   X,
   AlertCircle,
   Eye,
+  EyeOff,
   PhoneIncoming,
   PhoneOutgoing,
   PhoneMissed,
@@ -58,7 +59,20 @@ import {
   ChevronRight,
   ShieldCheck,
   Timer,
+  ArrowUp,
+  ArrowDown,
+  Plus,
+  Trash2,
+  LayoutGrid,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import {
   BarChart,
   Bar,
@@ -153,6 +167,420 @@ function StatusDotBadge({ status, color }: { status: string; color: string }) {
   );
 }
 
+type BreakdownChartType = "hbar" | "vbar" | "stacked" | "donut";
+
+interface BreakdownSplitSeries {
+  key: string;
+  label: string;
+  color: string;
+}
+
+interface BreakdownDatum {
+  name: string;
+  fullName: string;
+  count: number;
+  color: string;
+  stackedCounts?: Record<string, number>;
+}
+
+interface BreakdownReportMeta {
+  streamBreakdown?: BreakdownDatum[];
+  breakdownFieldKey?: string;
+  breakdownFieldLabel?: string;
+  breakdownSplitKey?: string;
+  breakdownSplitSeries?: BreakdownSplitSeries[];
+}
+
+interface ExtraBreakdownChart {
+  id: string;
+  field: string;
+  split: string;
+  chartType: BreakdownChartType;
+}
+
+interface AnalyticsLayoutPrefs {
+  hiddenCards: string[];
+  cardOrder: Record<string, string[]>;
+  cardSpans: Record<string, "half" | "full">;
+  breakdownField: string;
+  breakdownSplit: string;
+  chartType: BreakdownChartType;
+  extraCharts: ExtraBreakdownChart[];
+}
+
+const DEFAULT_CARD_ORDER: Record<"overview" | "calling" | "team", string[]> = {
+  overview: [
+    "kpi_strip",
+    "sales_funnel",
+    "funnel_movement",
+    "top_transitions",
+    "status_distribution",
+    "attribute_breakdown",
+  ],
+  calling: [
+    "calling_kpi_strip",
+    "audit_matrix",
+    "call_sync_trend",
+    "calling_velocity",
+    "disposition_breakdown",
+  ],
+  team: [
+    "counselor_comparison",
+    "counselor_leaderboard",
+    "campaign_attribution",
+    "campaign_roi",
+  ],
+};
+
+const DEFAULT_CARD_SPANS: Record<string, "half" | "full"> = {
+  funnel_movement: "half",
+  top_transitions: "half",
+  status_distribution: "half",
+  attribute_breakdown: "half",
+};
+
+const RESIZABLE_CARD_IDS = new Set([
+  "funnel_movement",
+  "top_transitions",
+  "status_distribution",
+  "attribute_breakdown",
+]);
+
+const CARD_LABELS: Record<string, string> = {
+  kpi_strip: "Executive KPI Strip",
+  sales_funnel: "Visual Sales Funnel",
+  funnel_movement: "Funnel Movement (by Caller)",
+  top_transitions: "Top Stage Transitions",
+  status_distribution: "Lead Status Distribution",
+  attribute_breakdown: "Primary Attribute Breakdown",
+  calling_kpi_strip: "Calling & Audit KPI Strip",
+  audit_matrix: "Dialling vs. Call Log Audit Matrix",
+  call_sync_trend: "Call Sync Trend",
+  calling_velocity: "Daily Calling & Outreach Velocity Trend",
+  disposition_breakdown: "Leads Dialled by Disposition",
+  counselor_comparison: "Counselor Performance Comparison",
+  counselor_leaderboard: "Counselor Velocity & Conversion Leaderboard",
+  campaign_attribution: "Campaign Attribution",
+  campaign_roi: "Campaign ROI & Conversion Breakdown",
+};
+
+function getDefaultLayoutPrefs(): AnalyticsLayoutPrefs {
+  return {
+    hiddenCards: [],
+    cardOrder: {
+      overview: [...DEFAULT_CARD_ORDER.overview],
+      calling: [...DEFAULT_CARD_ORDER.calling],
+      team: [...DEFAULT_CARD_ORDER.team],
+    },
+    cardSpans: { ...DEFAULT_CARD_SPANS },
+    breakdownField: "",
+    breakdownSplit: "none",
+    chartType: "hbar",
+    extraCharts: [],
+  };
+}
+
+function normalizeCardOrder(
+  savedOrder: Record<string, string[]> | undefined,
+  extraCharts: ExtraBreakdownChart[]
+): Record<string, string[]> {
+  const extraIds = extraCharts.map((c) => `extra_${c.id}`);
+  const result: Record<string, string[]> = {};
+  (["overview", "calling", "team"] as const).forEach((tab) => {
+    const defaults =
+      tab === "overview" ? [...DEFAULT_CARD_ORDER.overview, ...extraIds] : [...DEFAULT_CARD_ORDER[tab]];
+    const saved = Array.isArray(savedOrder?.[tab]) ? savedOrder![tab] : [];
+    const validSet = new Set(defaults);
+    const filtered = saved.filter((id) => validSet.has(id));
+    const missing = defaults.filter((id) => !filtered.includes(id));
+    result[tab] = [...filtered, ...missing];
+  });
+  return result;
+}
+
+function truncateLabel(value: string, max = 20): string {
+  if (!value) return "";
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value;
+}
+
+interface BreakdownOption {
+  value: string;
+  label: string;
+}
+
+interface BreakdownChartCardProps {
+  title: string;
+  description?: string;
+  data: BreakdownDatum[];
+  field: string;
+  split: string;
+  chartType: BreakdownChartType;
+  splitSeries?: BreakdownSplitSeries[];
+  groupOptions: BreakdownOption[];
+  splitOptions: BreakdownOption[];
+  loading?: boolean;
+  className?: string;
+  onFieldChange: (field: string) => void;
+  onSplitChange: (split: string) => void;
+  onChartTypeChange: (chartType: BreakdownChartType) => void;
+  onRemove?: () => void;
+}
+
+function BreakdownChartCard({
+  title,
+  description,
+  data,
+  field,
+  split,
+  chartType,
+  splitSeries = [],
+  groupOptions,
+  splitOptions,
+  loading = false,
+  className = "",
+  onFieldChange,
+  onSplitChange,
+  onChartTypeChange,
+  onRemove,
+}: BreakdownChartCardProps) {
+  const canStack = split !== "none" && splitSeries.length > 0;
+  const effectiveChartType: BreakdownChartType =
+    chartType === "stacked" && !canStack ? "hbar" : chartType;
+
+  const stackedRows = useMemo(() => {
+    if (effectiveChartType !== "stacked") return [];
+    return data.map((d) => {
+      const row: Record<string, any> = {
+        name: d.name,
+        fullName: d.fullName,
+        count: d.count,
+      };
+      splitSeries.forEach((s, idx) => {
+        row[`s_${idx}`] = d.stackedCounts?.[s.key] ?? 0;
+      });
+      return row;
+    });
+  }, [data, effectiveChartType, splitSeries]);
+
+  return (
+    <Card size="sm" className={`bg-card border border-border shadow-none ${className}`}>
+      <CardHeader className="pb-2">
+        <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-2">
+          <div className="min-w-0">
+            <CardTitle className="text-sm font-semibold text-foreground flex items-center gap-2">
+              <span className="truncate">{title}</span>
+              {loading && (
+                <span className="w-3 h-3 border-2 border-muted-foreground/30 border-t-foreground rounded-full animate-spin shrink-0" />
+              )}
+            </CardTitle>
+            {description && <CardDescription className="text-xs truncate">{description}</CardDescription>}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <select
+              value={field}
+              onChange={(e) => onFieldChange(e.target.value)}
+              aria-label="Group breakdown by"
+              className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer max-w-[130px]"
+            >
+              {groupOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={split}
+              onChange={(e) => onSplitChange(e.target.value)}
+              aria-label="Split breakdown by"
+              className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer max-w-[135px]"
+            >
+              {splitOptions
+                .filter((opt) => opt.value === "none" || opt.value !== field)
+                .map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.value === "none" ? "Split: None" : `× ${opt.label}`}
+                  </option>
+                ))}
+            </select>
+
+            <select
+              value={chartType}
+              onChange={(e) => onChartTypeChange(e.target.value as BreakdownChartType)}
+              aria-label="Chart type"
+              className="h-7 rounded-md border border-border bg-background px-2 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer"
+            >
+              <option value="hbar">Horizontal Bar</option>
+              <option value="vbar">Vertical Bar</option>
+              <option value="stacked">Stacked Bar</option>
+              <option value="donut">Donut</option>
+            </select>
+
+            {onRemove && (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                onClick={onRemove}
+                title="Remove custom chart"
+                className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+      </CardHeader>
+
+      <CardContent>
+        <div className="h-64">
+          {data.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+              No breakdown data for the selected filters.
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height="100%">
+              {effectiveChartType === "hbar" ? (
+                <BarChart data={data} layout="vertical" margin={{ top: 6, right: 16, left: 4, bottom: 6 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis type="number" tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
+                  <YAxis
+                    type="category"
+                    dataKey="name"
+                    width={155}
+                    tick={RECHARTS_TICK}
+                    stroke="var(--border)"
+                    tickFormatter={(v) => truncateLabel(String(v), 22)}
+                  />
+                  <Tooltip
+                    cursor={RECHARTS_BAR_CURSOR}
+                    formatter={(val: any, _: any, item: any) => [
+                      `${Number(val).toLocaleString()} ${Number(val) === 1 ? "lead" : "leads"}`,
+                      item?.payload?.fullName || item?.payload?.name,
+                    ]}
+                    contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
+                    itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                  />
+                  <Bar dataKey="count" radius={[0, 4, 4, 0]} animationDuration={450}>
+                    {data.map((entry, index) => (
+                      <Cell key={`hbar-${index}`} fill={entry.color || STREAM_COLORS[index % STREAM_COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              ) : effectiveChartType === "vbar" ? (
+                <BarChart data={data} margin={{ top: 10, right: 10, left: -14, bottom: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis
+                    dataKey="name"
+                    height={56}
+                    tick={RECHARTS_TICK}
+                    stroke="var(--border)"
+                    angle={-25}
+                    textAnchor="end"
+                    interval={0}
+                    tickFormatter={(v) => truncateLabel(String(v), 16)}
+                  />
+                  <YAxis tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
+                  <Tooltip
+                    cursor={RECHARTS_BAR_CURSOR}
+                    formatter={(val: any, _: any, item: any) => [
+                      `${Number(val).toLocaleString()} ${Number(val) === 1 ? "lead" : "leads"}`,
+                      item?.payload?.fullName || item?.payload?.name,
+                    ]}
+                    contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
+                    itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                  />
+                  <Bar dataKey="count" radius={[4, 4, 0, 0]} animationDuration={450}>
+                    {data.map((entry, index) => (
+                      <Cell key={`vbar-${index}`} fill={entry.color || STREAM_COLORS[index % STREAM_COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              ) : effectiveChartType === "stacked" ? (
+                <BarChart data={stackedRows} margin={{ top: 10, right: 10, left: -14, bottom: 6 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis
+                    dataKey="name"
+                    height={56}
+                    tick={RECHARTS_TICK}
+                    stroke="var(--border)"
+                    angle={-25}
+                    textAnchor="end"
+                    interval={0}
+                    tickFormatter={(v) => truncateLabel(String(v), 16)}
+                  />
+                  <YAxis tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
+                  <Tooltip
+                    cursor={RECHARTS_BAR_CURSOR}
+                    labelFormatter={(_, payload) => payload?.[0]?.payload?.fullName || ""}
+                    contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
+                    itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                  />
+                  <Legend
+                    verticalAlign="bottom"
+                    iconType="circle"
+                    formatter={legendFormatter}
+                    wrapperStyle={{ fontSize: "11px" }}
+                  />
+                  {splitSeries.map((series, idx) => (
+                    <Bar
+                      key={series.key}
+                      dataKey={`s_${idx}`}
+                      name={series.label}
+                      stackId="a"
+                      fill={series.color || STREAM_COLORS[idx % STREAM_COLORS.length]}
+                      animationDuration={450}
+                    />
+                  ))}
+                </BarChart>
+              ) : (
+                <PieChart>
+                  <Pie
+                    data={data}
+                    cx="50%"
+                    cy="46%"
+                    innerRadius={52}
+                    outerRadius={82}
+                    paddingAngle={2}
+                    stroke="var(--card)"
+                    strokeWidth={2}
+                    dataKey="count"
+                    nameKey="name"
+                    animationDuration={450}
+                  >
+                    {data.map((entry, index) => (
+                      <Cell key={`donut-${index}`} fill={entry.color || STREAM_COLORS[index % STREAM_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(val: any, _: any, item: any) => [
+                      `${Number(val).toLocaleString()} ${Number(val) === 1 ? "lead" : "leads"}`,
+                      item?.payload?.fullName || item?.payload?.name,
+                    ]}
+                    contentStyle={RECHARTS_TOOLTIP_STYLE}
+                    labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
+                    itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
+                  />
+                  <Legend
+                    verticalAlign="bottom"
+                    iconType="circle"
+                    formatter={legendFormatter}
+                    wrapperStyle={{ fontSize: "11px" }}
+                  />
+                </PieChart>
+              )}
+            </ResponsiveContainer>
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function AnalyticsDashboard({
   totalCount: initialTotal,
   unassignedCount: initialUnassigned,
@@ -199,6 +627,67 @@ export function AnalyticsDashboard({
   }, [isRestrictedCaller, activeSectionTab]);
   const [counselorChartMode, setCounselorChartMode] = useState<"calls" | "duration">("calls");
   const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
+
+  // Per-user Dashboard Layout & Breakdown Preferences (persisted in localStorage)
+  const layoutStorageKey = `dreamdesk_analytics_layout_${currentUser?.id || "default"}`;
+  const [layoutPrefs, setLayoutPrefs] = useState<AnalyticsLayoutPrefs>(() => getDefaultLayoutPrefs());
+  const [layoutHydrated, setLayoutHydrated] = useState<boolean>(false);
+  const [isCustomizeModalOpen, setIsCustomizeModalOpen] = useState<boolean>(false);
+  const [extraChartData, setExtraChartData] = useState<
+    Record<
+      string,
+      {
+        data: BreakdownDatum[];
+        fieldLabel?: string;
+        splitLabel?: string;
+        splitSeries?: BreakdownSplitSeries[];
+        loading?: boolean;
+      }
+    >
+  >({});
+
+  useEffect(() => {
+    setLayoutHydrated(false);
+    try {
+      const raw = localStorage.getItem(layoutStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          const extraCharts: ExtraBreakdownChart[] = Array.isArray(parsed.extraCharts)
+            ? parsed.extraCharts.slice(0, 3)
+            : [];
+          setLayoutPrefs({
+            hiddenCards: Array.isArray(parsed.hiddenCards) ? parsed.hiddenCards : [],
+            cardOrder: normalizeCardOrder(parsed.cardOrder, extraCharts),
+            cardSpans: { ...DEFAULT_CARD_SPANS, ...(parsed.cardSpans || {}) },
+            breakdownField: typeof parsed.breakdownField === "string" ? parsed.breakdownField : "",
+            breakdownSplit: typeof parsed.breakdownSplit === "string" ? parsed.breakdownSplit : "none",
+            chartType: ["hbar", "vbar", "stacked", "donut"].includes(parsed.chartType)
+              ? parsed.chartType
+              : "hbar",
+            extraCharts,
+          });
+        } else {
+          setLayoutPrefs(getDefaultLayoutPrefs());
+        }
+      } else {
+        setLayoutPrefs(getDefaultLayoutPrefs());
+      }
+    } catch {
+      setLayoutPrefs(getDefaultLayoutPrefs());
+    } finally {
+      setLayoutHydrated(true);
+    }
+  }, [layoutStorageKey]);
+
+  useEffect(() => {
+    if (!layoutHydrated) return;
+    try {
+      localStorage.setItem(layoutStorageKey, JSON.stringify(layoutPrefs));
+    } catch {
+      // ignore
+    }
+  }, [layoutPrefs, layoutHydrated, layoutStorageKey]);
 
   // Drill-Down Drawer State
   const [drilldownState, setDrilldownState] = useState<{
@@ -339,6 +828,12 @@ export function AnalyticsDashboard({
       if (minScore > 0) {
         params.set("min_score", String(minScore));
       }
+      if (layoutPrefs.breakdownField) {
+        params.set("breakdown_field", layoutPrefs.breakdownField);
+      }
+      if (layoutPrefs.breakdownSplit && layoutPrefs.breakdownSplit !== "none") {
+        params.set("breakdown_split", layoutPrefs.breakdownSplit);
+      }
 
       const np = numbersParamsRef.current;
       if (np.debouncedNumbersSearch) {
@@ -375,6 +870,8 @@ export function AnalyticsDashboard({
       selectedCustomFieldKey,
       selectedCustomFieldVal,
       minScore,
+      layoutPrefs.breakdownField,
+      layoutPrefs.breakdownSplit,
     ]
   );
 
@@ -719,7 +1216,7 @@ export function AnalyticsDashboard({
     [reportData, initialStatusBreakdown]
   );
 
-  const streamData = useMemo(
+  const streamData: BreakdownDatum[] = useMemo(
     () =>
       reportData
         ? reportData.streamBreakdown
@@ -731,6 +1228,206 @@ export function AnalyticsDashboard({
           })),
     [reportData, facets]
   );
+
+  const reportMeta = reportData as (AnalyticsReportData & BreakdownReportMeta) | null;
+
+  const breakdownGroupOptions = useMemo<BreakdownOption[]>(() => {
+    const opts: BreakdownOption[] = [];
+    const seen = new Set<string>();
+    const addOpt = (value: string, label: string) => {
+      if (!value || seen.has(value)) return;
+      seen.add(value);
+      opts.push({ value, label });
+    };
+
+    schemaMeta
+      .filter((m) => m.is_visible && m.data_type === "string" && !["score", "priority_score"].includes(m.key_name))
+      .forEach((m) => addOpt(m.key_name, m.display_label || m.key_name));
+
+    localFacets
+      .filter((f) => !["status", "assigned_to", "campaign_id", "disposition_id", "calling_recency", "call_volume"].includes(f.key_name))
+      .forEach((f) => addOpt(f.key_name, f.display_label || f.key_name));
+
+    addOpt("stream", "Primary Attribute");
+    addOpt("status", "Lead Stage");
+    addOpt("campaign", "Campaign");
+    addOpt("counselor", "Counselor");
+    addOpt("disposition", "Disposition");
+    return opts;
+  }, [schemaMeta, localFacets]);
+
+  const breakdownSplitOptions = useMemo<BreakdownOption[]>(() => {
+    const opts: BreakdownOption[] = [
+      { value: "none", label: "None" },
+      { value: "status", label: "Lead Stage" },
+      { value: "connectivity", label: "Call Connectivity" },
+      { value: "disp_category", label: "Disposition Category" },
+    ];
+    const seen = new Set(opts.map((o) => o.value));
+    schemaMeta
+      .filter((m) => m.is_visible && m.data_type === "string" && !["score", "priority_score"].includes(m.key_name))
+      .forEach((m) => {
+        if (!seen.has(m.key_name)) {
+          seen.add(m.key_name);
+          opts.push({ value: m.key_name, label: m.display_label || m.key_name });
+        }
+      });
+    return opts;
+  }, [schemaMeta]);
+
+  useEffect(() => {
+    if (layoutPrefs.extraCharts.length === 0) {
+      setExtraChartData({});
+      return;
+    }
+
+    const controller = new AbortController();
+    const baseParams = buildReportParams(false);
+    baseParams.delete("breakdown_field");
+    baseParams.delete("breakdown_split");
+
+    setExtraChartData((prev) => {
+      const next = { ...prev };
+      layoutPrefs.extraCharts.forEach((c) => {
+        next[c.id] = { ...(next[c.id] || { data: [] }), loading: true };
+      });
+      return next;
+    });
+
+    Promise.all(
+      layoutPrefs.extraCharts.map(async (chart) => {
+        try {
+          const p = new URLSearchParams(baseParams.toString());
+          p.set("breakdown_only", "1");
+          if (chart.field) p.set("breakdown_field", chart.field);
+          if (chart.split && chart.split !== "none") p.set("breakdown_split", chart.split);
+          const res = await fetch(`/api/analytics/report?${p.toString()}`, {
+            signal: controller.signal,
+          });
+          if (!res.ok) throw new Error("Failed");
+          const d: BreakdownReportMeta = await res.json();
+          return {
+            id: chart.id,
+            result: {
+              data: d.streamBreakdown || [],
+              fieldLabel: d.breakdownFieldLabel,
+              splitSeries: d.breakdownSplitSeries || [],
+              loading: false,
+            },
+          };
+        } catch (err: any) {
+          if (err?.name === "AbortError") return null;
+          return {
+            id: chart.id,
+            result: { data: [], loading: false },
+          };
+        }
+      })
+    ).then((items) => {
+      if (controller.signal.aborted) return;
+      setExtraChartData((prev) => {
+        const next: typeof prev = { ...prev };
+        items.forEach((item) => {
+          if (item) next[item.id] = item.result;
+        });
+        return next;
+      });
+    });
+
+    return () => controller.abort();
+  }, [layoutPrefs.extraCharts, buildReportParams]);
+
+  const toggleCardVisibility = (cardId: string) => {
+    setLayoutPrefs((prev) => {
+      const exists = prev.hiddenCards.includes(cardId);
+      return {
+        ...prev,
+        hiddenCards: exists
+          ? prev.hiddenCards.filter((id) => id !== cardId)
+          : [...prev.hiddenCards, cardId],
+      };
+    });
+  };
+
+  const moveCardInTab = (tab: "overview" | "calling" | "team", cardId: string, dir: -1 | 1) => {
+    setLayoutPrefs((prev) => {
+      const order = [...(prev.cardOrder[tab] || DEFAULT_CARD_ORDER[tab])];
+      const idx = order.indexOf(cardId);
+      const targetIdx = idx + dir;
+      if (idx === -1 || targetIdx < 0 || targetIdx >= order.length) return prev;
+      [order[idx], order[targetIdx]] = [order[targetIdx], order[idx]];
+      return {
+        ...prev,
+        cardOrder: { ...prev.cardOrder, [tab]: order },
+      };
+    });
+  };
+
+  const toggleCardSpan = (cardId: string) => {
+    setLayoutPrefs((prev) => ({
+      ...prev,
+      cardSpans: {
+        ...prev.cardSpans,
+        [cardId]: prev.cardSpans[cardId] === "full" ? "half" : "full",
+      },
+    }));
+  };
+
+  const addExtraChart = () => {
+    setLayoutPrefs((prev) => {
+      if (prev.extraCharts.length >= 3) return prev;
+      const defaultField =
+        breakdownGroupOptions.find((o) => o.value !== (prev.breakdownField || reportMeta?.breakdownFieldKey))?.value ||
+        "status";
+      const newChart: ExtraBreakdownChart = {
+        id: `${Date.now().toString(36)}`,
+        field: defaultField,
+        split: "none",
+        chartType: "hbar",
+      };
+      const nextExtra = [...prev.extraCharts, newChart];
+      const extraCardId = `extra_${newChart.id}`;
+      return {
+        ...prev,
+        extraCharts: nextExtra,
+        cardOrder: {
+          ...prev.cardOrder,
+          overview: [...(prev.cardOrder.overview || DEFAULT_CARD_ORDER.overview), extraCardId],
+        },
+        cardSpans: { ...prev.cardSpans, [extraCardId]: "half" },
+      };
+    });
+  };
+
+  const removeExtraChart = (chartId: string) => {
+    const extraCardId = `extra_${chartId}`;
+    setLayoutPrefs((prev) => {
+      const nextExtra = prev.extraCharts.filter((c) => c.id !== chartId);
+      const nextSpans = { ...prev.cardSpans };
+      delete nextSpans[extraCardId];
+      return {
+        ...prev,
+        extraCharts: nextExtra,
+        hiddenCards: prev.hiddenCards.filter((id) => id !== extraCardId),
+        cardOrder: {
+          ...prev.cardOrder,
+          overview: (prev.cardOrder.overview || DEFAULT_CARD_ORDER.overview).filter((id) => id !== extraCardId),
+        },
+        cardSpans: nextSpans,
+      };
+    });
+  };
+
+  const updateExtraChart = (chartId: string, patch: Partial<ExtraBreakdownChart>) => {
+    setLayoutPrefs((prev) => ({
+      ...prev,
+      extraCharts: prev.extraCharts.map((c) => (c.id === chartId ? { ...c, ...patch } : c)),
+    }));
+  };
+
+  const resetLayoutPrefs = () => {
+    setLayoutPrefs(getDefaultLayoutPrefs());
+  };
 
   const campaignData = useMemo(
     () =>
@@ -928,6 +1625,16 @@ export function AnalyticsDashboard({
             >
               <Download className="w-3 h-3" />
               <span>Export CSV</span>
+            </Button>
+
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsCustomizeModalOpen(true)}
+              className="h-7 rounded-md text-xs font-medium gap-1 border-border hover:bg-accent cursor-pointer"
+            >
+              <LayoutGrid className="w-3 h-3" />
+              <span>Customize</span>
             </Button>
           </div>
         </div>
@@ -1345,9 +2052,13 @@ export function AnalyticsDashboard({
 
       {/* TAB 1: OVERVIEW & FUNNEL */}
       {activeSectionTab === "overview" && (
-        <div key="overview" className="space-y-4 animate-tab-in">
-          {/* a) Neutral KPI Strip */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <div key="overview" className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 animate-tab-in">
+          {(layoutPrefs.cardOrder.overview || DEFAULT_CARD_ORDER.overview).map((cardId) => {
+            if (layoutPrefs.hiddenCards.includes(cardId)) return null;
+
+            if (cardId === "kpi_strip") {
+              return (
+                <div key="kpi_strip" className="lg:col-span-12 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
               <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                 <span>Total Leads</span>
@@ -1449,10 +2160,13 @@ export function AnalyticsDashboard({
               <p className="text-[11px] text-muted-foreground truncate">Lead profile quality</p>
             </div>
           </div>
+              );
+            }
 
-          {/* b) Visual Sales Funnel (Unified, Dynamic) */}
-          {(funnel.length > 0 || customFunnelCategories.length > 0) && (
-            <Card size="sm" className="bg-card border border-border shadow-none">
+            if (cardId === "sales_funnel") {
+              if (!(funnel.length > 0 || customFunnelCategories.length > 0)) return null;
+              return (
+            <Card key="sales_funnel" size="sm" className="lg:col-span-12 bg-card border border-border shadow-none">
               <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -1527,13 +2241,24 @@ export function AnalyticsDashboard({
                 )}
               </CardContent>
             </Card>
-          )}
+              );
+            }
 
-          {/* b2) Funnel Movement (by Caller) & Top Stage Transitions */}
-          {reportData?.funnelMovement &&
-            (reportData.funnelMovement.byCaller.length > 0 || reportData.funnelMovement.topTransitions.length > 0) && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-                <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden lg:col-span-7">
+            if (cardId === "funnel_movement") {
+              if (
+                !reportData?.funnelMovement ||
+                (reportData.funnelMovement.byCaller.length === 0 &&
+                  reportData.funnelMovement.topTransitions.length === 0)
+              ) {
+                return null;
+              }
+              return (
+                <Card
+                  key="funnel_movement"
+                  className={`py-0 gap-0 shadow-none border border-border overflow-hidden ${
+                    layoutPrefs.cardSpans.funnel_movement === "full" ? "lg:col-span-12" : "lg:col-span-6"
+                  }`}
+                >
                   <CardHeader className="p-3 bg-muted/20 border-b border-border">
                     <div className="flex items-center justify-between gap-2">
                       <div>
@@ -1658,8 +2383,24 @@ export function AnalyticsDashboard({
                     </div>
                   </CardContent>
                 </Card>
+              );
+            }
 
-                <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden lg:col-span-5">
+            if (cardId === "top_transitions") {
+              if (
+                !reportData?.funnelMovement ||
+                (reportData.funnelMovement.byCaller.length === 0 &&
+                  reportData.funnelMovement.topTransitions.length === 0)
+              ) {
+                return null;
+              }
+              return (
+                <Card
+                  key="top_transitions"
+                  className={`py-0 gap-0 shadow-none border border-border overflow-hidden ${
+                    layoutPrefs.cardSpans.top_transitions === "full" ? "lg:col-span-12" : "lg:col-span-6"
+                  }`}
+                >
                   <CardHeader className="p-3 bg-muted/20 border-b border-border">
                     <CardTitle className="text-sm font-semibold text-foreground">Top Stage Transitions</CardTitle>
                     <CardDescription className="text-xs">
@@ -1709,13 +2450,18 @@ export function AnalyticsDashboard({
                     </div>
                   </CardContent>
                 </Card>
-              </div>
-            )}
+              );
+            }
 
-          {/* c) Lead Status & Primary Attribute Visuals */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5">
-            {/* Lead Status Distribution (Donut) */}
-            <Card size="sm" className="bg-card border border-border shadow-none lg:col-span-5">
+            if (cardId === "status_distribution") {
+              return (
+            <Card
+              key="status_distribution"
+              size="sm"
+              className={`bg-card border border-border shadow-none ${
+                layoutPrefs.cardSpans.status_distribution === "full" ? "lg:col-span-12" : "lg:col-span-6"
+              }`}
+            >
               <CardHeader>
                 <CardTitle className="text-sm font-semibold text-foreground">Lead Status Distribution</CardTitle>
                 <CardDescription className="text-xs">Pipeline stage composition across filtered leads</CardDescription>
@@ -1764,50 +2510,143 @@ export function AnalyticsDashboard({
                 </div>
               </CardContent>
             </Card>
+              );
+            }
 
-            {/* Primary Attribute Breakdown */}
-            <Card size="sm" className="bg-card border border-border shadow-none lg:col-span-7">
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold text-foreground">Primary Attribute Breakdown</CardTitle>
-                <CardDescription className="text-xs">Lead distribution across primary attribute values</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={streamData} margin={{ top: 10, right: 10, left: -18, bottom: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                      <XAxis dataKey="name" tick={RECHARTS_TICK} stroke="var(--border)" angle={-18} textAnchor="end" interval={0} />
-                      <YAxis tick={RECHARTS_TICK} stroke="var(--border)" allowDecimals={false} />
-                      <Tooltip
-                        cursor={RECHARTS_BAR_CURSOR}
-                        formatter={(val: any, _: any, item: any) => [
-                          `${Number(val).toLocaleString()} ${Number(val) === 1 ? "lead" : "leads"}`,
-                          item.payload.fullName,
-                        ]}
-                        contentStyle={RECHARTS_TOOLTIP_STYLE}
-                        labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
-                        itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
-                      />
-                      <Bar dataKey="count" radius={[4, 4, 0, 0]} animationDuration={450}>
-                        {streamData.map((entry, index) => (
-                          <Cell key={`pres-stream-${index}`} fill={entry.color} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+            if (cardId === "attribute_breakdown") {
+              const activeField =
+                layoutPrefs.breakdownField || reportMeta?.breakdownFieldKey || breakdownGroupOptions[0]?.value || "stream";
+              const fieldLabel =
+                reportMeta?.breakdownFieldLabel ||
+                breakdownGroupOptions.find((o) => o.value === activeField)?.label ||
+                "Primary Attribute";
+              const splitLabel =
+                layoutPrefs.breakdownSplit && layoutPrefs.breakdownSplit !== "none"
+                  ? breakdownSplitOptions.find((o) => o.value === layoutPrefs.breakdownSplit)?.label ||
+                    layoutPrefs.breakdownSplit
+                  : null;
+              const dynamicTitle = splitLabel ? `${fieldLabel} × ${splitLabel}` : `${fieldLabel} Breakdown`;
+
+              return (
+                <BreakdownChartCard
+                  key="attribute_breakdown"
+                  title={dynamicTitle}
+                  description={`Lead distribution grouped by ${fieldLabel}${splitLabel ? ` and split by ${splitLabel}` : ""}`}
+                  data={streamData}
+                  field={activeField}
+                  split={layoutPrefs.breakdownSplit || "none"}
+                  chartType={layoutPrefs.chartType}
+                  splitSeries={reportMeta?.breakdownSplitSeries || []}
+                  groupOptions={breakdownGroupOptions}
+                  splitOptions={breakdownSplitOptions}
+                  loading={loading}
+                  className={layoutPrefs.cardSpans.attribute_breakdown === "full" ? "lg:col-span-12" : "lg:col-span-6"}
+                  onFieldChange={(nextField) =>
+                    setLayoutPrefs((prev) => ({
+                      ...prev,
+                      breakdownField: nextField,
+                      breakdownSplit: prev.breakdownSplit === nextField ? "none" : prev.breakdownSplit,
+                    }))
+                  }
+                  onSplitChange={(nextSplit) =>
+                    setLayoutPrefs((prev) => ({
+                      ...prev,
+                      breakdownSplit: nextSplit,
+                      chartType:
+                        nextSplit !== "none" && prev.chartType !== "stacked"
+                          ? "stacked"
+                          : nextSplit === "none" && prev.chartType === "stacked"
+                            ? "hbar"
+                            : prev.chartType,
+                    }))
+                  }
+                  onChartTypeChange={(nextType) =>
+                    setLayoutPrefs((prev) => ({
+                      ...prev,
+                      chartType: nextType,
+                      breakdownSplit:
+                        nextType === "stacked" && prev.breakdownSplit === "none"
+                          ? "status"
+                          : prev.breakdownSplit,
+                    }))
+                  }
+                />
+              );
+            }
+
+            if (cardId.startsWith("extra_")) {
+              const extraId = cardId.slice("extra_".length);
+              const chart = layoutPrefs.extraCharts.find((c) => c.id === extraId);
+              if (!chart) return null;
+              const fetched = extraChartData[chart.id];
+              const fieldLabel =
+                fetched?.fieldLabel ||
+                breakdownGroupOptions.find((o) => o.value === chart.field)?.label ||
+                chart.field;
+              const splitLabel =
+                chart.split && chart.split !== "none"
+                  ? breakdownSplitOptions.find((o) => o.value === chart.split)?.label || chart.split
+                  : null;
+              const dynamicTitle = splitLabel ? `${fieldLabel} × ${splitLabel}` : `${fieldLabel} Breakdown`;
+
+              return (
+                <BreakdownChartCard
+                  key={cardId}
+                  title={dynamicTitle}
+                  description={`Custom breakdown by ${fieldLabel}${splitLabel ? ` × ${splitLabel}` : ""}`}
+                  data={fetched?.data || []}
+                  field={chart.field}
+                  split={chart.split || "none"}
+                  chartType={chart.chartType}
+                  splitSeries={fetched?.splitSeries || []}
+                  groupOptions={breakdownGroupOptions}
+                  splitOptions={breakdownSplitOptions}
+                  loading={Boolean(fetched?.loading)}
+                  className={layoutPrefs.cardSpans[cardId] === "full" ? "lg:col-span-12" : "lg:col-span-6"}
+                  onFieldChange={(nextField) =>
+                    updateExtraChart(chart.id, {
+                      field: nextField,
+                      split: chart.split === nextField ? "none" : chart.split,
+                    })
+                  }
+                  onSplitChange={(nextSplit) =>
+                    updateExtraChart(chart.id, {
+                      split: nextSplit,
+                      chartType:
+                        nextSplit !== "none" && chart.chartType !== "stacked"
+                          ? "stacked"
+                          : nextSplit === "none" && chart.chartType === "stacked"
+                            ? "hbar"
+                            : chart.chartType,
+                    })
+                  }
+                  onChartTypeChange={(nextType) =>
+                    updateExtraChart(chart.id, {
+                      chartType: nextType,
+                      split:
+                        nextType === "stacked" && chart.split === "none" ? "status" : chart.split,
+                    })
+                  }
+                  onRemove={() => removeExtraChart(chart.id)}
+                />
+              );
+            }
+
+            return null;
+          })}
         </div>
       )}
 
       {/* TAB 2: CALLING & AUDIT */}
       {activeSectionTab === "calling" && (
-      <div key="calling" className="space-y-3.5 animate-tab-in">
-      {/* Calling & Audit KPI Strip */}
-      {reportData?.callSync && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+        <div key="calling" className="space-y-3.5 animate-tab-in">
+          {(layoutPrefs.cardOrder.calling || DEFAULT_CARD_ORDER.calling).map((cardId) => {
+            if (layoutPrefs.hiddenCards.includes(cardId)) return null;
+
+            if (cardId === "calling_kpi_strip") {
+              if (!reportData?.callSync) return null;
+              return (
+                <div key="calling_kpi_strip" className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           <button
             type="button"
             onClick={() => openDrilldown("leads_dialled", { title: "Leads Dialled" })}
@@ -1927,12 +2766,13 @@ export function AnalyticsDashboard({
             </p>
           </button>
         </div>
-      )}
-      {/* CALL SYNC & CALLING INTELLIGENCE SECTION */}
-      {reportData?.callSync && (
-        <div className="space-y-3">
-          {/* Dialling vs. Call Log Audit Matrix (by Caller) */}
-          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+              );
+            }
+
+            if (cardId === "audit_matrix") {
+              if (!reportData?.callSync) return null;
+              return (
+          <Card key="audit_matrix" className="py-0 gap-0 shadow-none border border-border overflow-hidden">
             <CardHeader className="p-3 bg-muted/20 border-b border-border">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div>
@@ -2448,10 +3288,13 @@ export function AnalyticsDashboard({
               </div>
             </CardContent>
           </Card>
+              );
+            }
 
-          {/* Call Sync Trend Chart */}
-          {reportData.callSyncTrend && reportData.callSyncTrend.length > 0 && (
-            <Card size="sm" className="shadow-none border border-border">
+            if (cardId === "call_sync_trend") {
+              if (!reportData?.callSyncTrend || reportData.callSyncTrend.length === 0) return null;
+              return (
+            <Card key="call_sync_trend" size="sm" className="shadow-none border border-border">
               <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                   <div>
@@ -2573,14 +3416,13 @@ export function AnalyticsDashboard({
                 </div>
               </CardContent>
             </Card>
-          )}
+              );
+            }
 
-        </div>
-      )}
-
-      {/* DAILY CALLING & OUTREACH VELOCITY TREND (Call Sync tab) */}
-      {callingTrendData.length > 0 && (
-        <Card size="sm" className="shadow-none border border-border">
+            if (cardId === "calling_velocity") {
+              if (callingTrendData.length === 0) return null;
+              return (
+        <Card key="calling_velocity" size="sm" className="shadow-none border border-border">
           <CardHeader>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div>
@@ -2713,11 +3555,13 @@ export function AnalyticsDashboard({
             </div>
           </CardContent>
         </Card>
-      )}
+              );
+            }
 
-          {/* Leads Dialled by Disposition (with Callers) */}
-          {reportData?.dispositionBreakdown && reportData.dispositionBreakdown.length > 0 && (
-            <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            if (cardId === "disposition_breakdown") {
+              if (!reportData?.dispositionBreakdown || reportData.dispositionBreakdown.length === 0) return null;
+              return (
+            <Card key="disposition_breakdown" className="py-0 gap-0 shadow-none border border-border overflow-hidden">
               <CardHeader className="p-3 bg-muted/20 border-b border-border">
                 <CardTitle className="text-sm font-semibold text-foreground">
                   Leads Dialled by Disposition (with Callers)
@@ -2846,16 +3690,24 @@ export function AnalyticsDashboard({
                 </div>
               </CardContent>
             </Card>
-          )}
+              );
+            }
 
+            return null;
+          })}
         </div>
       )}
 
       {/* TAB 3: TEAM & CAMPAIGNS */}
       {!isRestrictedCaller && activeSectionTab === "team" && (
         <div key="team" className="space-y-4 animate-tab-in">
-          {counselorPerfData.length > 0 && (
-            <Card size="sm" className="bg-card border border-border shadow-none">
+          {(layoutPrefs.cardOrder.team || DEFAULT_CARD_ORDER.team).map((cardId) => {
+            if (layoutPrefs.hiddenCards.includes(cardId)) return null;
+
+            if (cardId === "counselor_comparison") {
+              if (counselorPerfData.length === 0) return null;
+              return (
+            <Card key="counselor_comparison" size="sm" className="bg-card border border-border shadow-none">
               <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -2952,10 +3804,12 @@ export function AnalyticsDashboard({
                 </div>
               </CardContent>
             </Card>
-          )}
+              );
+            }
 
-          {/* Counselor Leaderboard & Velocity */}
-          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            if (cardId === "counselor_leaderboard") {
+              return (
+          <Card key="counselor_leaderboard" className="py-0 gap-0 shadow-none border border-border overflow-hidden">
             <CardHeader className="p-3 bg-muted/20 border-b border-border">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <Users className="w-4 h-4 text-muted-foreground" />
@@ -3080,9 +3934,12 @@ export function AnalyticsDashboard({
             </div>
             </CardContent>
           </Card>
+              );
+            }
 
-          {/* Campaign Attribution Chart */}
-          <Card size="sm" className="bg-card border border-border shadow-none">
+            if (cardId === "campaign_attribution") {
+              return (
+          <Card key="campaign_attribution" size="sm" className="bg-card border border-border shadow-none">
             <CardHeader>
               <CardTitle className="text-sm font-semibold text-foreground">Campaign Attribution</CardTitle>
               <CardDescription className="text-xs">Leads generated across marketing campaigns</CardDescription>
@@ -3120,9 +3977,12 @@ export function AnalyticsDashboard({
               </div>
             </CardContent>
           </Card>
+              );
+            }
 
-          {/* CAMPAIGN ROI REPORT */}
-          <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">
+            if (cardId === "campaign_roi") {
+              return (
+          <Card key="campaign_roi" className="py-0 gap-0 shadow-none border border-border overflow-hidden">
             <CardHeader className="p-3 bg-muted/20 border-b border-border">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
                 <Target className="w-4 h-4 text-muted-foreground" />
@@ -3201,6 +4061,11 @@ export function AnalyticsDashboard({
               </div>
             </CardContent>
           </Card>
+              );
+            }
+
+            return null;
+          })}
         </div>
       )}
 
@@ -3545,6 +4410,171 @@ export function AnalyticsDashboard({
         filterParams={buildReportParams(false)}
         onOpenLead={onOpenLead}
       />
+
+      {/* Customize Dashboard Cards Modal */}
+      <Dialog open={isCustomizeModalOpen} onOpenChange={setIsCustomizeModalOpen}>
+        <DialogContent className="sm:max-w-2xl max-h-[85vh]">
+          <DialogHeader>
+            <DialogTitle className="text-sm font-semibold flex items-center gap-2">
+              <LayoutGrid className="w-4 h-4 text-muted-foreground" />
+              <span>Customize Dashboard Cards &amp; Charts</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Show, hide, reorder, or resize dashboard cards per section, or add up to 3 extra custom breakdown charts.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="p-4 space-y-4 overflow-y-auto max-h-[58vh]">
+            {(["overview", "calling", ...(!isRestrictedCaller ? (["team"] as const) : [])] as const).map((tabKey) => {
+              const tabTitle =
+                tabKey === "overview"
+                  ? "Overview & Funnel"
+                  : tabKey === "calling"
+                    ? "Calling & Audit"
+                    : "Team & Campaigns";
+              const cardIds = layoutPrefs.cardOrder[tabKey] || DEFAULT_CARD_ORDER[tabKey];
+
+              return (
+                <div key={tabKey} className="space-y-2">
+                  <div className="flex items-center justify-between border-b border-border pb-1">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      {tabTitle}
+                    </h3>
+                    {tabKey === "overview" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={addExtraChart}
+                        disabled={layoutPrefs.extraCharts.length >= 3}
+                        className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add Custom Chart ({layoutPrefs.extraCharts.length}/3)</span>
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {cardIds.map((cardId, idx) => {
+                      const isHidden = layoutPrefs.hiddenCards.includes(cardId);
+                      const isExtra = cardId.startsWith("extra_");
+                      const extraId = isExtra ? cardId.slice("extra_".length) : null;
+                      const extraChart = extraId
+                        ? layoutPrefs.extraCharts.find((c) => c.id === extraId)
+                        : null;
+                      const isResizable = RESIZABLE_CARD_IDS.has(cardId) || isExtra;
+                      const span = layoutPrefs.cardSpans[cardId] || "half";
+
+                      const label = isExtra && extraChart
+                        ? `Custom Chart: ${
+                            breakdownGroupOptions.find((o) => o.value === extraChart.field)?.label || extraChart.field
+                          }`
+                        : CARD_LABELS[cardId] || cardId;
+
+                      return (
+                        <div
+                          key={cardId}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-md border text-xs ${
+                            isHidden
+                              ? "border-border/60 bg-muted/20 text-muted-foreground"
+                              : "border-border bg-card text-foreground"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleCardVisibility(cardId)}
+                            className="flex items-center gap-2 min-w-0 flex-1 text-left cursor-pointer"
+                          >
+                            {isHidden ? (
+                              <EyeOff className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                            ) : (
+                              <Eye className="w-3.5 h-3.5 text-primary shrink-0" />
+                            )}
+                            <span className={`truncate font-medium ${isHidden ? "line-through" : ""}`}>
+                              {label}
+                            </span>
+                          </button>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {isResizable && (
+                              <button
+                                type="button"
+                                onClick={() => toggleCardSpan(cardId)}
+                                className="h-6 px-2 rounded border border-border bg-muted/40 hover:bg-muted text-[11px] font-mono cursor-pointer"
+                                title="Toggle Half / Full Width"
+                              >
+                                {span === "full" ? "Full" : "Half"}
+                              </button>
+                            )}
+
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              disabled={idx === 0}
+                              onClick={() => moveCardInTab(tabKey, cardId, -1)}
+                              className="h-6 w-6 cursor-pointer"
+                              title="Move Up"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              disabled={idx === cardIds.length - 1}
+                              onClick={() => moveCardInTab(tabKey, cardId, 1)}
+                              className="h-6 w-6 cursor-pointer"
+                              title="Move Down"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </Button>
+
+                            {isExtra && extraId && (
+                              <Button
+                                type="button"
+                                size="icon"
+                                variant="ghost"
+                                onClick={() => removeExtraChart(extraId)}
+                                className="h-6 w-6 text-muted-foreground hover:text-destructive cursor-pointer"
+                                title="Delete Custom Chart"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <DialogFooter className="flex items-center justify-between sm:justify-between">
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={resetLayoutPrefs}
+              className="h-7 text-xs gap-1 text-muted-foreground hover:text-destructive cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>Reset Layout</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setIsCustomizeModalOpen(false)}
+              className="h-7 text-xs cursor-pointer"
+            >
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

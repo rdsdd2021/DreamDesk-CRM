@@ -5207,15 +5207,280 @@ export class LeadsService {
    * Generates a comprehensive filtered analytics report with dynamic date/time ranges,
    * counselor workloads, conversion funnels, campaign ROI, dispositions, and tabular drilldowns.
    */
+  private static computeAttributeBreakdown(
+    db: ReturnType<typeof getDatabase>,
+    whereClause: string,
+    queryParams: Record<string, any>,
+    breakdownFieldParam?: string,
+    breakdownSplitParam?: string
+  ): {
+    streamBreakdown: AnalyticsReportData["streamBreakdown"];
+    breakdownFieldKey: string;
+    breakdownFieldLabel: string;
+    breakdownSplitKey?: string;
+    breakdownSplitSeries?: { key: string; label: string; color: string }[];
+  } {
+    const streamColors = ["#2563eb", "#7c3aed", "#db2777", "#ea580c", "#059669", "#0891b2", "#d97706", "#4f46e5"];
+    const splitColors = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#64748b"];
+    const connectivityColors: Record<string, string> = {
+      Connected: "#10b981",
+      "Dialled Only": "#f59e0b",
+      "Never Called": "#94a3b8",
+    };
+
+    const resolvePrimary = (): {
+      key: string;
+      label: string;
+      expr: string;
+      join: string;
+      notNullExpr: string | null;
+    } => {
+      const requested = breakdownFieldParam?.trim();
+      if (requested === "status") {
+        return {
+          key: "status",
+          label: "Lead Stage",
+          expr: "leads.status",
+          join: "",
+          notNullExpr: "leads.status IS NOT NULL AND TRIM(leads.status) != ''",
+        };
+      }
+      if (requested === "campaign") {
+        return {
+          key: "campaign",
+          label: "Campaign",
+          expr: "COALESCE(campaigns.name, 'Unassigned')",
+          join: "LEFT JOIN campaigns ON leads.campaign_id = campaigns.id",
+          notNullExpr: null,
+        };
+      }
+      if (requested === "counselor") {
+        return {
+          key: "counselor",
+          label: "Counselor",
+          expr: "COALESCE(users.name, 'Unassigned')",
+          join: "LEFT JOIN users ON leads.assigned_to = users.id",
+          notNullExpr: null,
+        };
+      }
+      if (requested === "disposition") {
+        return {
+          key: "disposition",
+          label: "Disposition",
+          expr: "COALESCE(dispositions.name, 'Unlogged')",
+          join: "LEFT JOIN dispositions ON leads.disposition_id = dispositions.id",
+          notNullExpr: null,
+        };
+      }
+
+      if (requested && /^[a-zA-Z0-9_]+$/.test(requested)) {
+        const metaRow = db
+          .prepare("SELECT key_name, display_label FROM lead_schema_meta WHERE key_name = ?")
+          .get(requested) as { key_name: string; display_label: string } | undefined;
+        if (metaRow) {
+          return {
+            key: metaRow.key_name,
+            label: metaRow.display_label || metaRow.key_name,
+            expr: `json_extract(leads.raw_attributes, '$.${metaRow.key_name}')`,
+            join: "",
+            notNullExpr: `json_extract(leads.raw_attributes, '$.${metaRow.key_name}') IS NOT NULL AND TRIM(CAST(json_extract(leads.raw_attributes, '$.${metaRow.key_name}') AS TEXT)) != ''`,
+          };
+        }
+      }
+
+      const defaultRow = db
+        .prepare(`
+          SELECT key_name, display_label
+          FROM lead_schema_meta
+          WHERE is_visible = 1
+            AND is_filterable = 1
+            AND data_type = 'string'
+            AND key_name NOT IN ('score', 'priority_score')
+          ORDER BY display_order ASC
+          LIMIT 1
+        `)
+        .get() as { key_name: string; display_label: string } | undefined;
+
+      const rawKey = defaultRow?.key_name || "stream";
+      const safeKey = /^[a-zA-Z0-9_]+$/.test(rawKey) ? rawKey : "stream";
+      const label = defaultRow?.display_label || (safeKey === "stream" ? "Stream" : safeKey);
+      return {
+        key: safeKey,
+        label,
+        expr: `json_extract(leads.raw_attributes, '$.${safeKey}')`,
+        join: "",
+        notNullExpr: `json_extract(leads.raw_attributes, '$.${safeKey}') IS NOT NULL AND TRIM(CAST(json_extract(leads.raw_attributes, '$.${safeKey}') AS TEXT)) != ''`,
+      };
+    };
+
+    const resolveSplit = (): {
+      key: string;
+      expr: string;
+      join: string;
+    } | null => {
+      const requested = breakdownSplitParam?.trim();
+      if (!requested || requested === "none") return null;
+      if (requested === "status") {
+        return {
+          key: "status",
+          expr: "COALESCE(NULLIF(TRIM(leads.status), ''), 'Unknown')",
+          join: "",
+        };
+      }
+      if (requested === "connectivity") {
+        return {
+          key: "connectivity",
+          expr: "CASE WHEN EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND COALESCE(cl.duration_sec, 0) >= 5) THEN 'Connected' WHEN EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id) THEN 'Dialled Only' ELSE 'Never Called' END",
+          join: "",
+        };
+      }
+      if (requested === "disp_category") {
+        return {
+          key: "disp_category",
+          expr: "COALESCE(dc_split.label, 'Unlogged')",
+          join: "LEFT JOIN dispositions d_split ON leads.disposition_id = d_split.id LEFT JOIN disposition_categories dc_split ON d_split.category = dc_split.id",
+        };
+      }
+      if (/^[a-zA-Z0-9_]+$/.test(requested)) {
+        const metaRow = db
+          .prepare("SELECT key_name FROM lead_schema_meta WHERE key_name = ?")
+          .get(requested) as { key_name: string } | undefined;
+        if (metaRow) {
+          return {
+            key: metaRow.key_name,
+            expr: `COALESCE(NULLIF(TRIM(CAST(json_extract(leads.raw_attributes, '$.${metaRow.key_name}') AS TEXT)), ''), 'Unspecified')`,
+            join: "",
+          };
+        }
+      }
+      return null;
+    };
+
+    const primary = resolvePrimary();
+    const primaryWhere = primary.notNullExpr
+      ? `${whereClause ? `${whereClause} AND` : "WHERE"} (${primary.notNullExpr})`
+      : whereClause;
+
+    const streamRows = db
+      .prepare(`
+        SELECT CAST(${primary.expr} AS TEXT) as val, COUNT(*) as count
+        FROM leads
+        ${primary.join}
+        ${primaryWhere}
+        GROUP BY val
+        ORDER BY count DESC
+        LIMIT 8
+      `)
+      .all(queryParams) as { val: string; count: number }[];
+
+    const streamBreakdown: AnalyticsReportData["streamBreakdown"] = streamRows.map((r, idx) => {
+      const displayVal = r.val !== null && r.val !== undefined ? String(r.val) : "General";
+      return {
+        name: displayVal,
+        fullName: displayVal,
+        count: r.count,
+        color: streamColors[idx % streamColors.length],
+      };
+    });
+
+    const split = resolveSplit();
+    if (!split || streamRows.length === 0) {
+      return {
+        streamBreakdown,
+        breakdownFieldKey: primary.key,
+        breakdownFieldLabel: primary.label,
+      };
+    }
+
+    const bucketParams: Record<string, any> = { ...queryParams };
+    const bucketPlaceholders = streamRows.map((r, idx) => {
+      const pName = `bd_bucket_${idx}`;
+      bucketParams[pName] = String(r.val);
+      return `@${pName}`;
+    });
+
+    const splitWhere = `${primaryWhere ? `${primaryWhere} AND` : "WHERE"} CAST(${primary.expr} AS TEXT) IN (${bucketPlaceholders.join(", ")})`;
+    const splitRows = db
+      .prepare(`
+        SELECT
+          CAST(${primary.expr} AS TEXT) as primary_val,
+          CAST(${split.expr} AS TEXT) as split_val,
+          COUNT(*) as count
+        FROM leads
+        ${primary.join}
+        ${split.join}
+        ${splitWhere}
+        GROUP BY primary_val, split_val
+        ORDER BY count DESC
+      `)
+      .all(bucketParams) as { primary_val: string; split_val: string; count: number }[];
+
+    const splitTotals = new Map<string, number>();
+    for (const row of splitRows) {
+      const sKey = row.split_val ?? "Unspecified";
+      splitTotals.set(sKey, (splitTotals.get(sKey) || 0) + row.count);
+    }
+
+    const orderedSplitKeys = Array.from(splitTotals.entries())
+      .sort((a, b) => {
+        if (split.key === "connectivity") {
+          const order = ["Connected", "Dialled Only", "Never Called"];
+          return order.indexOf(a[0]) - order.indexOf(b[0]);
+        }
+        return b[1] - a[1];
+      })
+      .map(([k]) => k);
+
+    const topSplitKeys = orderedSplitKeys.slice(0, 8);
+    const hasOverflow = orderedSplitKeys.length > 8;
+    const topSplitSet = new Set(topSplitKeys);
+
+    const bucketStackedMap = new Map<string, Record<string, number>>();
+    for (const row of splitRows) {
+      const pKey = String(row.primary_val);
+      const rawSKey = row.split_val ?? "Unspecified";
+      const targetKey = topSplitSet.has(rawSKey) ? rawSKey : "Other";
+      const rec = bucketStackedMap.get(pKey) || {};
+      rec[targetKey] = (rec[targetKey] || 0) + row.count;
+      bucketStackedMap.set(pKey, rec);
+    }
+
+    for (const item of streamBreakdown) {
+      item.stackedCounts = bucketStackedMap.get(item.fullName) || {};
+    }
+
+    const seriesKeys = hasOverflow ? [...topSplitKeys, "Other"] : topSplitKeys;
+    const breakdownSplitSeries = seriesKeys.map((k, idx) => ({
+      key: k,
+      label: k,
+      color:
+        split.key === "connectivity"
+          ? connectivityColors[k] || splitColors[idx % splitColors.length]
+          : k === "Other"
+            ? "#94a3b8"
+            : splitColors[idx % splitColors.length],
+    }));
+
+    return {
+      streamBreakdown,
+      breakdownFieldKey: primary.key,
+      breakdownFieldLabel: primary.label,
+      breakdownSplitKey: split.key,
+      breakdownSplitSeries,
+    };
+  }
+
   static getFilteredAnalyticsReport(
     params: AnalyticsReportParams,
     userScope?: UserScope,
-    options?: { numbersOnly?: boolean }
+    options?: { numbersOnly?: boolean; breakdownOnly?: boolean }
   ): AnalyticsReportData {
     const numbersOnly = Boolean(options?.numbersOnly);
+    const breakdownOnly = Boolean(options?.breakdownOnly);
     const cacheKey = JSON.stringify({
       scope: userScope ? (userScope.canViewAllLeads ? "all" : `user_${userScope.userId}`) : "anon",
       numbersOnly,
+      breakdownOnly,
       params,
     });
     const now = Date.now();
@@ -5292,6 +5557,20 @@ export class LeadsService {
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    if (breakdownOnly) {
+      const breakdownOnlyData = this.computeAttributeBreakdown(
+        db,
+        whereClause,
+        queryParams,
+        params.breakdown_field,
+        params.breakdown_split
+      );
+      const breakdownOnlyResult = breakdownOnlyData as unknown as AnalyticsReportData;
+      if (this._analyticsReportCacheMap.size > 100) this._analyticsReportCacheMap.clear();
+      this._analyticsReportCacheMap.set(cacheKey, { data: breakdownOnlyResult, timestamp: now });
+      return breakdownOnlyResult;
+    }
 
     // 3. Overall Summary Metrics (no double-counting Admitted inside interestedCount)
     const summaryRow = db.prepare(`
@@ -5737,40 +6016,20 @@ export class LeadsService {
       color: statusColors[r.status] || "#64748b",
     }));
 
-    // 6. Dynamic Category Breakdown (first visible filterable string field from lead_schema_meta, fallback to 'stream')
-    const breakdownFieldRow = db.prepare(`
-      SELECT key_name
-      FROM lead_schema_meta
-      WHERE is_visible = 1
-        AND is_filterable = 1
-        AND data_type = 'string'
-        AND key_name NOT IN ('score', 'priority_score')
-      ORDER BY display_order ASC
-      LIMIT 1
-    `).get() as { key_name: string } | undefined;
-
-    const rawBreakdownKey = breakdownFieldRow?.key_name || "stream";
-    const safeBreakdownKey = /^[a-zA-Z0-9_]+$/.test(rawBreakdownKey) ? rawBreakdownKey : "stream";
-
-    const streamRows = db.prepare(`
-      SELECT json_extract(leads.raw_attributes, '$.${safeBreakdownKey}') as val, COUNT(*) as count
-      FROM leads
-      ${whereClause ? `${whereClause} AND` : "WHERE"} json_extract(leads.raw_attributes, '$.${safeBreakdownKey}') IS NOT NULL
-      GROUP BY val
-      ORDER BY count DESC
-      LIMIT 8
-    `).all(queryParams) as { val: string; count: number }[];
-
-    const streamColors = ["#2563eb", "#7c3aed", "#db2777", "#ea580c", "#059669", "#0891b2", "#d97706", "#4f46e5"];
-    const streamBreakdown = streamRows.map((r, idx) => {
-      const displayVal = r.val !== null && r.val !== undefined ? String(r.val) : "General";
-      return {
-        name: displayVal,
-        fullName: displayVal,
-        count: r.count,
-        color: streamColors[idx % streamColors.length],
-      };
-    });
+    // 6. Dynamic Category / Attribute Breakdown (supports breakdown_field + breakdown_split)
+    const {
+      streamBreakdown,
+      breakdownFieldKey,
+      breakdownFieldLabel,
+      breakdownSplitKey,
+      breakdownSplitSeries,
+    } = this.computeAttributeBreakdown(
+      db,
+      whereClause,
+      queryParams,
+      params.breakdown_field,
+      params.breakdown_split
+    );
 
     // 7. Campaign Attribution & ROI Breakdown
     const campaignRows = db.prepare(`
@@ -6564,6 +6823,10 @@ export class LeadsService {
       unloggedLeads: filteredUnloggedLeads,
       statusBreakdown,
       streamBreakdown,
+      breakdownFieldKey,
+      breakdownFieldLabel,
+      breakdownSplitKey,
+      breakdownSplitSeries,
       campaignBreakdown,
       dispositionBreakdown,
       counselorBreakdown,

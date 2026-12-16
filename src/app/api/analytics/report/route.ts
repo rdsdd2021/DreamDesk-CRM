@@ -58,6 +58,9 @@ export async function GET(request: NextRequest) {
     const numbers_connected = (searchParams.get("numbers_connected") || undefined) as AnalyticsReportParams["numbers_connected"];
     const exportMode = searchParams.get("export") || undefined;
     const numbersOnly = searchParams.get("numbers_only") === "1" || searchParams.get("numbers_only") === "true";
+    const breakdown_field = searchParams.get("breakdown_field") || undefined;
+    const breakdown_split = searchParams.get("breakdown_split") || undefined;
+    const breakdownOnly = searchParams.get("breakdown_only") === "1" || searchParams.get("breakdown_only") === "true";
 
     const params: AnalyticsReportParams = {
       date_preset,
@@ -76,9 +79,28 @@ export async function GET(request: NextRequest) {
       numbers_sort,
       numbers_direction,
       numbers_connected,
+      breakdown_field,
+      breakdown_split,
     };
 
-    const report = LeadsService.getFilteredAnalyticsReport(params, userScope, { numbersOnly });
+    const report = LeadsService.getFilteredAnalyticsReport(params, userScope, { numbersOnly, breakdownOnly });
+
+    if (breakdownOnly && exportMode !== "numbers_csv") {
+      return NextResponse.json(
+        {
+          streamBreakdown: report.streamBreakdown,
+          breakdownFieldKey: report.breakdownFieldKey,
+          breakdownFieldLabel: report.breakdownFieldLabel,
+          breakdownSplitKey: report.breakdownSplitKey,
+          breakdownSplitSeries: report.breakdownSplitSeries,
+        },
+        {
+          headers: {
+            "Cache-Control": "no-store, max-age=0",
+          },
+        }
+      );
+    }
 
     if (numbersOnly && exportMode !== "numbers_csv") {
       return NextResponse.json(

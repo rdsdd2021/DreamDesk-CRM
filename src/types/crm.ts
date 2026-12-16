@@ -903,6 +903,8 @@ export interface AnalyticsReportParams {
   numbers_sort?: string;
   numbers_direction?: "all" | "outbound" | "inbound" | "missed";
   numbers_connected?: "all" | "connected" | "unconnected";
+  breakdown_field?: string;
+  breakdown_split?: string;
 }
 
 export interface AnalyticsReportData {
@@ -933,7 +935,17 @@ export interface AnalyticsReportData {
   funnelCategories?: DispositionCategory[];
   unloggedLeads?: number;
   statusBreakdown: { name: string; value: number; color: string }[];
-  streamBreakdown: { name: string; fullName: string; count: number; color: string }[];
+  streamBreakdown: {
+    name: string;
+    fullName: string;
+    count: number;
+    color: string;
+    stackedCounts?: Record<string, number>;
+  }[];
+  breakdownFieldKey?: string;
+  breakdownFieldLabel?: string;
+  breakdownSplitKey?: string;
+  breakdownSplitSeries?: { key: string; label: string; color: string }[];
   campaignBreakdown: {
     id: string;
     name: string;
