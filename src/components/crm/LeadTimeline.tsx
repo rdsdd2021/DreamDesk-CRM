@@ -784,11 +784,46 @@ export function LeadTimeline({
                           </div>
                         </div>
 
-                        {/* Tier 2: Actors, Stage Transition, Callback & Recording */}
+                        {/* Tier 2: Actors, Voice Broadcast Details, Stage Transition, Callback & Recording */}
                         <div className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap pl-3">
                           <span className="font-medium text-foreground/80">
                             {callAct.performed_by_name || "Caller"}
                           </span>
+                          {cMeta.source === "voice_broadcast" && (
+                            <>
+                              {cMeta.dtmf !== undefined && cMeta.dtmf !== null && String(cMeta.dtmf).trim() !== "" && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] h-4 px-1.5 py-0 rounded-md border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 font-semibold tabular-nums"
+                                >
+                                  DTMF: Key {String(cMeta.dtmf)}
+                                </Badge>
+                              )}
+                              {cMeta.ivr_name && (
+                                <Badge
+                                  variant="outline"
+                                  className="text-[10px] h-4 px-1.5 py-0 rounded-md border-border bg-muted/40 text-foreground font-normal"
+                                >
+                                  IVR: {String(cMeta.ivr_name)}
+                                </Badge>
+                              )}
+                              {cMeta.campaign_name && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  · Campaign: <span className="text-foreground/80 font-medium">{String(cMeta.campaign_name)}</span>
+                                </span>
+                              )}
+                              {cMeta.did_used && (
+                                <span className="text-[11px] font-mono text-muted-foreground">
+                                  · DID: {String(cMeta.did_used)}
+                                </span>
+                              )}
+                              {cMeta.hangup_cause && (
+                                <span className="text-[11px] text-muted-foreground">
+                                  · {String(cMeta.hangup_cause)}
+                                </span>
+                              )}
+                            </>
+                          )}
                           {cMeta.contact_number && (
                             <span className="tabular-nums text-[11px]">· {cMeta.contact_number}</span>
                           )}

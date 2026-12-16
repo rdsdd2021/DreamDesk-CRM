@@ -61,10 +61,20 @@ import {
   Timer,
   ArrowUp,
   ArrowDown,
+  ArrowUpDown,
   Plus,
   Trash2,
   LayoutGrid,
+  Columns,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Dialog,
   DialogContent,
@@ -166,6 +176,107 @@ function StatusDotBadge({ status, color }: { status: string; color: string }) {
     </span>
   );
 }
+
+const AUDIT_MATRIX_COLUMNS: {
+  key: string;
+  label: string;
+  tipLabel: string;
+  formula?: string;
+  description: string;
+}[] = [
+  {
+    key: "calls",
+    label: "Calls",
+    tipLabel: "Calls",
+    formula: "Dialled + Inbound + Missed",
+    description: "Total synced call log records attributed to this caller.",
+  },
+  {
+    key: "dialled",
+    label: "Dialled",
+    tipLabel: "Dialled",
+    description: "Outbound call attempts initiated from the caller's device.",
+  },
+  {
+    key: "connected",
+    label: "Connected ≥5s",
+    tipLabel: "Connected (>=5s)",
+    formula: "duration_sec >= 5",
+    description: "Calls with at least 5 seconds of talk time (excludes short drops and 0s rings).",
+  },
+  {
+    key: "uniqueNumbers",
+    label: "Unique Clients",
+    tipLabel: "Unique Clients",
+    description: "Distinct phone numbers called or received by this caller.",
+  },
+  {
+    key: "uniqueConnected",
+    label: "Unique Conn.",
+    tipLabel: "Unique Connected",
+    formula: "Distinct numbers with >= 5s call",
+    description: "Distinct phone numbers that reached at least one connected (>=5s) call.",
+  },
+  {
+    key: "duration",
+    label: "Total Duration",
+    tipLabel: "Total Duration",
+    description: "Cumulative talk time across all synced calls by this caller.",
+  },
+  {
+    key: "avgRing",
+    label: "Avg Ring",
+    tipLabel: "Average Ring",
+    formula: "Mean ring_sec across synced calls",
+    description: "Average ring duration in seconds before answer, hangup, or timeout.",
+  },
+  {
+    key: "missed",
+    label: "Missed In",
+    tipLabel: "Missed Inbound",
+    description: "Incoming calls to this caller that were missed or rejected.",
+  },
+  {
+    key: "leadsDialled",
+    label: "Leads Dialled",
+    tipLabel: "Leads Dialled",
+    description: "Distinct CRM leads that this caller attempted to dial.",
+  },
+  {
+    key: "verified",
+    label: "Verified OK",
+    tipLabel: "Verified OK",
+    formula: "CRM disposition matched CallSync within 5m",
+    description: "CRM call dispositions backed by a matching synced device call log.",
+  },
+  {
+    key: "dispWithoutLog",
+    label: "Disp w/o Log",
+    tipLabel: "Disposition without Log",
+    description: "CRM dispositions logged without a matching synced call within the 5-minute window.",
+  },
+  {
+    key: "logWithoutDisp",
+    label: "Log w/o Disp",
+    tipLabel: "Log without Disposition",
+    description: "Synced calls on CRM lead numbers that have no disposition recorded yet.",
+  },
+  {
+    key: "mismatch",
+    label: "Mismatch",
+    tipLabel: "Outcome Mismatch",
+    description: "CRM disposition outcome (e.g. Connected) conflicts with the synced call duration (e.g. 0s).",
+  },
+  {
+    key: "unmatched",
+    label: "Unmatched",
+    tipLabel: "Unmatched Numbers",
+    description: "Synced call logs whose phone number does not match any lead in the CRM.",
+  },
+];
+
+const ALL_AUDIT_MATRIX_COL_KEYS = AUDIT_MATRIX_COLUMNS.map((c) => c.key);
+const AUDIT_MATRIX_COLS_STORAGE_KEY = "dreamdesk_audit_matrix_cols";
 
 type BreakdownChartType = "hbar" | "vbar" | "stacked" | "donut";
 
@@ -726,6 +837,50 @@ export function AnalyticsDashboard({
   const [numbersSort, setNumbersSort] = useState<string>("last_call");
   const [numbersPage, setNumbersPage] = useState<number>(1);
   const NUMBERS_PAGE_SIZE = 25;
+  const [auditSortKey, setAuditSortKey] = useState<string | null>(null);
+  const [auditSortDir, setAuditSortDir] = useState<"asc" | "desc">("desc");
+  const [visibleAuditCols, setVisibleAuditCols] = useState<string[]>(ALL_AUDIT_MATRIX_COL_KEYS);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(AUDIT_MATRIX_COLS_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setVisibleAuditCols(parsed.filter((k) => ALL_AUDIT_MATRIX_COL_KEYS.includes(k)));
+        }
+      }
+    } catch {}
+  }, []);
+
+  const toggleAuditCol = useCallback((key: string) => {
+    setVisibleAuditCols((prev) => {
+      const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key];
+      try {
+        localStorage.setItem(AUDIT_MATRIX_COLS_STORAGE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  const resetAuditCols = useCallback(() => {
+    setVisibleAuditCols(ALL_AUDIT_MATRIX_COL_KEYS);
+    try {
+      localStorage.removeItem(AUDIT_MATRIX_COLS_STORAGE_KEY);
+    } catch {}
+  }, []);
+
+  const toggleAuditSort = useCallback(
+    (key: string) => {
+      if (auditSortKey === key) {
+        setAuditSortDir((d) => (d === "desc" ? "asc" : "desc"));
+      } else {
+        setAuditSortKey(key);
+        setAuditSortDir(key === "name" ? "asc" : "desc");
+      }
+    },
+    [auditSortKey]
+  );
 
   // Data fetching state
   const [reportData, setReportData] = useState<AnalyticsReportData | null>(null);
@@ -2783,9 +2938,49 @@ export function AnalyticsDashboard({
                     Click any metric cell to inspect matching CRM leads or synced call logs in the drill-down drawer
                   </CardDescription>
                 </div>
-                <Badge variant="outline" className="font-mono tabular-nums text-[11px] w-fit">
-                  {reportData.callSync.uniqueConnectRate}% unique connect · {reportData.callSync.verifiedDispositions} verified
-                </Badge>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant="outline" className="font-mono tabular-nums text-[11px] w-fit">
+                    {reportData.callSync.uniqueConnectRate}% unique connect · {reportData.callSync.verifiedDispositions} verified
+                  </Badge>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger className="inline-flex items-center justify-center rounded-md text-xs font-medium h-7 px-2.5 gap-1.5 border border-input bg-background shadow-2xs hover:bg-accent hover:text-accent-foreground cursor-pointer">
+                      <Columns className="w-3.5 h-3.5" />
+                      <span>Columns</span>
+                      {visibleAuditCols.length < ALL_AUDIT_MATRIX_COL_KEYS.length && (
+                        <span className="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums leading-none">
+                          {visibleAuditCols.length}/{ALL_AUDIT_MATRIX_COL_KEYS.length}
+                        </span>
+                      )}
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-56">
+                      <DropdownMenuLabel className="text-xs flex items-center justify-between">
+                        <span>Customize Table Columns</span>
+                        {visibleAuditCols.length < ALL_AUDIT_MATRIX_COL_KEYS.length && (
+                          <button
+                            type="button"
+                            onClick={resetAuditCols}
+                            className="text-[11px] font-normal text-primary hover:underline cursor-pointer"
+                          >
+                            Show All
+                          </button>
+                        )}
+                      </DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <div className="max-h-64 overflow-y-auto">
+                        {AUDIT_MATRIX_COLUMNS.map((col) => (
+                          <DropdownMenuCheckboxItem
+                            key={col.key}
+                            checked={visibleAuditCols.includes(col.key)}
+                            onCheckedChange={() => toggleAuditCol(col.key)}
+                            className="text-xs"
+                          >
+                            {col.label}
+                          </DropdownMenuCheckboxItem>
+                        ))}
+                      </div>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </div>
               </div>
             </CardHeader>
             <CardContent className="p-0">
@@ -2793,142 +2988,103 @@ export function AnalyticsDashboard({
                 <table className={TABLE_GRID_CLASSES}>
                   <thead className="bg-muted/40 text-muted-foreground text-xs font-medium">
                     <tr>
-                      <th className="py-2 px-3 font-medium">Caller</th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Calls
-                          <InfoTip
-                            label="Calls"
-                            formula="Dialled + Inbound + Missed"
-                            description="Total synced call log records attributed to this caller."
-                          />
-                        </span>
+                      <th className="py-2 px-3 text-left font-medium whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => toggleAuditSort("name")}
+                          className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                          title="Sort by Caller"
+                        >
+                          <span>Caller</span>
+                          {auditSortKey === "name" ? (
+                            auditSortDir === "asc" ? <ArrowUp className="w-3 h-3 text-foreground" /> : <ArrowDown className="w-3 h-3 text-foreground" />
+                          ) : (
+                            <ArrowUpDown className="w-3 h-3 opacity-40" />
+                          )}
+                        </button>
                       </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Dialled
-                          <InfoTip
-                            label="Dialled"
-                            description="Outbound call attempts initiated from the caller's device."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Connected &ge;5s
-                          <InfoTip
-                            label="Connected (>=5s)"
-                            formula="duration_sec >= 5"
-                            description="Calls with at least 5 seconds of talk time (excludes short drops and 0s rings)."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Unique Clients
-                          <InfoTip
-                            label="Unique Clients"
-                            description="Distinct phone numbers called or received by this caller."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Unique Conn.
-                          <InfoTip
-                            label="Unique Connected"
-                            formula="Distinct numbers with >= 5s call"
-                            description="Distinct phone numbers that reached at least one connected (>=5s) call."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Total Duration
-                          <InfoTip
-                            label="Total Duration"
-                            description="Cumulative talk time across all synced calls by this caller."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Avg Ring
-                          <InfoTip
-                            label="Average Ring"
-                            formula="Mean ring_sec across synced calls"
-                            description="Average ring duration in seconds before answer, hangup, or timeout."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Missed In
-                          <InfoTip
-                            label="Missed Inbound"
-                            description="Incoming calls to this caller that were missed or rejected."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Leads Dialled
-                          <InfoTip
-                            label="Leads Dialled"
-                            description="Distinct CRM leads that this caller attempted to dial."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Verified OK
-                          <InfoTip
-                            label="Verified OK"
-                            formula="CRM disposition matched CallSync within 5m"
-                            description="CRM call dispositions backed by a matching synced device call log."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Disp w/o Log
-                          <InfoTip
-                            label="Disposition without Log"
-                            description="CRM dispositions logged without a matching synced call within the 5-minute window."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Log w/o Disp
-                          <InfoTip
-                            label="Log without Disposition"
-                            description="Synced calls on CRM lead numbers that have no disposition recorded yet."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-2 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Mismatch
-                          <InfoTip
-                            label="Outcome Mismatch"
-                            description="CRM disposition outcome (e.g. Connected) conflicts with the synced call duration (e.g. 0s)."
-                          />
-                        </span>
-                      </th>
-                      <th className="py-2 px-3 text-right font-medium">
-                        <span className="inline-flex items-center gap-1 justify-end">
-                          Unmatched
-                          <InfoTip
-                            label="Unmatched Numbers"
-                            description="Synced call logs whose phone number does not match any lead in the CRM."
-                          />
-                        </span>
-                      </th>
+                      {AUDIT_MATRIX_COLUMNS.filter((col) => visibleAuditCols.includes(col.key)).map((col, idx, arr) => {
+                        const isSorted = auditSortKey === col.key;
+                        const isLast = idx === arr.length - 1;
+                        return (
+                          <th
+                            key={col.key}
+                            className={`py-2 ${isLast ? "px-3" : "px-2"} text-right font-medium whitespace-nowrap`}
+                          >
+                            <span className="inline-flex items-center gap-1 justify-end">
+                              <button
+                                type="button"
+                                onClick={() => toggleAuditSort(col.key)}
+                                className="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                                title={`Sort by ${col.tipLabel}`}
+                              >
+                                <span>{col.label}</span>
+                                {isSorted ? (
+                                  auditSortDir === "asc" ? (
+                                    <ArrowUp className="w-3 h-3 text-foreground shrink-0" />
+                                  ) : (
+                                    <ArrowDown className="w-3 h-3 text-foreground shrink-0" />
+                                  )
+                                ) : (
+                                  <ArrowUpDown className="w-3 h-3 opacity-40 shrink-0" />
+                                )}
+                              </button>
+                              <InfoTip
+                                label={col.tipLabel}
+                                formula={col.formula}
+                                description={col.description}
+                              />
+                            </span>
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody>
-                    {(reportData.counselorBreakdown || []).map((c) => {
+                    {[...(reportData.counselorBreakdown || [])]
+                      .sort((a, b) => {
+                        if (!auditSortKey) return 0;
+                        const mult = auditSortDir === "asc" ? 1 : -1;
+                        if (auditSortKey === "name") {
+                          return mult * String(a.name || "").localeCompare(String(b.name || ""));
+                        }
+                        const getVal = (row: typeof a): number => {
+                          switch (auditSortKey) {
+                            case "calls":
+                              return row.totalCalls ?? row.calls_in_period ?? 0;
+                            case "dialled":
+                              return row.totalDialled ?? 0;
+                            case "connected":
+                              return row.connectedCalls ?? row.connected_calls ?? 0;
+                            case "uniqueNumbers":
+                              return row.uniqueNumbers ?? 0;
+                            case "uniqueConnected":
+                              return row.uniqueConnected ?? 0;
+                            case "duration":
+                              return row.totalDurationSec ?? 0;
+                            case "avgRing":
+                              return row.avgRingSec ?? 0;
+                            case "missed":
+                              return row.totalMissed ?? 0;
+                            case "leadsDialled":
+                              return row.leadsDialled ?? 0;
+                            case "verified":
+                              return row.verifiedCount ?? 0;
+                            case "dispWithoutLog":
+                              return row.dispWithoutLogCount ?? 0;
+                            case "logWithoutDisp":
+                              return row.logWithoutDispCount ?? 0;
+                            case "mismatch":
+                              return row.mismatchCount ?? 0;
+                            case "unmatched":
+                              return row.unmatchedCallsCount ?? 0;
+                            default:
+                              return 0;
+                          }
+                        };
+                        return mult * (getVal(a) - getVal(b));
+                      })
+                      .map((c) => {
                       const cTotal = c.totalCalls ?? c.calls_in_period ?? 0;
                       const cConn = c.connectedCalls ?? c.connected_calls ?? 0;
                       const dispNoLog = c.dispWithoutLogCount ?? 0;
@@ -2947,6 +3103,7 @@ export function AnalyticsDashboard({
                               <span className="text-foreground whitespace-nowrap">{c.name}</span>
                             </div>
                           </td>
+                          {visibleAuditCols.includes("calls") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -2961,6 +3118,8 @@ export function AnalyticsDashboard({
                               {cTotal.toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("dialled") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -2975,6 +3134,8 @@ export function AnalyticsDashboard({
                               {(c.totalDialled ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("connected") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -2989,6 +3150,8 @@ export function AnalyticsDashboard({
                               {cConn.toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("uniqueNumbers") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3003,6 +3166,8 @@ export function AnalyticsDashboard({
                               {(c.uniqueNumbers ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("uniqueConnected") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3017,6 +3182,8 @@ export function AnalyticsDashboard({
                               {(c.uniqueConnected ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("duration") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
                             <button
                               type="button"
@@ -3031,6 +3198,8 @@ export function AnalyticsDashboard({
                               {formatDuration(c.totalDurationSec)}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("avgRing") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap">
                             <button
                               type="button"
@@ -3045,6 +3214,8 @@ export function AnalyticsDashboard({
                               {c.avgRingSec ? formatDuration(c.avgRingSec) : "—"}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("missed") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3059,6 +3230,8 @@ export function AnalyticsDashboard({
                               {(c.totalMissed ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("leadsDialled") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3073,6 +3246,8 @@ export function AnalyticsDashboard({
                               {(c.leadsDialled ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("verified") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3087,6 +3262,8 @@ export function AnalyticsDashboard({
                               {(c.verifiedCount ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("dispWithoutLog") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3103,6 +3280,8 @@ export function AnalyticsDashboard({
                               {dispNoLog.toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("logWithoutDisp") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3119,6 +3298,8 @@ export function AnalyticsDashboard({
                               {logNoDisp.toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("mismatch") && (
                           <td className="py-1.5 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3135,6 +3316,8 @@ export function AnalyticsDashboard({
                               {mismatch.toLocaleString()}
                             </button>
                           </td>
+                          )}
+                          {visibleAuditCols.includes("unmatched") && (
                           <td className="py-1.5 px-3 text-right font-mono tabular-nums">
                             <button
                               type="button"
@@ -3149,6 +3332,7 @@ export function AnalyticsDashboard({
                               {(c.unmatchedCallsCount ?? 0).toLocaleString()}
                             </button>
                           </td>
+                          )}
                         </tr>
                       );
                     })}
@@ -3156,6 +3340,7 @@ export function AnalyticsDashboard({
                   <tfoot className="bg-muted/50 border-t border-border font-semibold text-foreground">
                     <tr>
                       <td className="py-2 px-3 text-xs font-medium">TOTAL</td>
+                      {visibleAuditCols.includes("calls") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums">
                         <button
                           type="button"
@@ -3165,6 +3350,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.totalCalls.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("dialled") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
                         <button
                           type="button"
@@ -3174,6 +3361,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.totalDialled.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("connected") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                         <button
                           type="button"
@@ -3183,6 +3372,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.connectedCalls.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("uniqueNumbers") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums">
                         <button
                           type="button"
@@ -3192,6 +3383,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.totalUniqueCalls.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("uniqueConnected") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                         <button
                           type="button"
@@ -3201,6 +3394,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.totalUniqueConnected.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("duration") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap">
                         <button
                           type="button"
@@ -3210,6 +3405,8 @@ export function AnalyticsDashboard({
                           {formatDuration(reportData.callSync.totalDurationSec)}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("avgRing") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap text-muted-foreground">
                         <button
                           type="button"
@@ -3219,6 +3416,8 @@ export function AnalyticsDashboard({
                           {formatDuration(reportData.callSync.avgRingSec)}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("missed") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
                         <button
                           type="button"
@@ -3228,6 +3427,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.totalMissed.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("leadsDialled") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums">
                         <button
                           type="button"
@@ -3237,6 +3438,8 @@ export function AnalyticsDashboard({
                           {counselorCallTotals.leadsDialled.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("verified") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                         <button
                           type="button"
@@ -3246,6 +3449,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.verifiedDispositions.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("dispWithoutLog") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
                         <button
                           type="button"
@@ -3255,6 +3460,8 @@ export function AnalyticsDashboard({
                           {counselorCallTotals.dispWithoutLogCount.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("logWithoutDisp") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-amber-600 dark:text-amber-400">
                         <button
                           type="button"
@@ -3264,6 +3471,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.unloggedConnectedCount.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("mismatch") && (
                       <td className="py-2 px-2 text-right font-mono tabular-nums text-rose-600 dark:text-rose-400">
                         <button
                           type="button"
@@ -3273,6 +3482,8 @@ export function AnalyticsDashboard({
                           {reportData.callSync.mismatchCount.toLocaleString()}
                         </button>
                       </td>
+                      )}
+                      {visibleAuditCols.includes("unmatched") && (
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-muted-foreground">
                         <button
                           type="button"
@@ -3282,6 +3493,7 @@ export function AnalyticsDashboard({
                           {reportData.callSync.unmatchedCallsCount.toLocaleString()}
                         </button>
                       </td>
+                      )}
                     </tr>
                   </tfoot>
                 </table>

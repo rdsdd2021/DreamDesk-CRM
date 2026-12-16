@@ -14,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { VoiceBroadcastPanel } from "@/components/voice-broadcast/VoiceBroadcastPanel";
 import {
   CheckCircle2,
   ChevronDown,
@@ -21,6 +23,7 @@ import {
   Clock,
   Loader2,
   Megaphone,
+  PhoneCall,
   Plus,
   RefreshCw,
   Send,
@@ -59,6 +62,7 @@ const VARIANT_CLASSES: Record<BroadcastActionVariant, string> = {
 };
 
 export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<"team" | "voice">("team");
   const [broadcasts, setBroadcasts] = useState<BroadcastRecord[]>([]);
   const [eligibleUsers, setEligibleUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -223,8 +227,23 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
 
   return (
     <div className="p-3 sm:p-4 max-w-7xl mx-auto space-y-3">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab((v as "team" | "voice") || "team")}>
+        <div className="flex items-center justify-between border-b border-border pb-2">
+          <TabsList variant="line" className="h-8">
+            <TabsTrigger value="team" className="text-xs px-3 gap-1.5 cursor-pointer">
+              <Megaphone className="w-3.5 h-3.5" />
+              <span>Team Alerts</span>
+            </TabsTrigger>
+            <TabsTrigger value="voice" className="text-xs px-3 gap-1.5 cursor-pointer">
+              <PhoneCall className="w-3.5 h-3.5" />
+              <span>Voice / IVR Broadcasts</span>
+            </TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="team" className="space-y-3 pt-1">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <Megaphone className="w-4 h-4 text-muted-foreground shrink-0" />
           <h2 className="text-base font-bold text-foreground truncate">Broadcast & Action Alerts</h2>
@@ -627,6 +646,12 @@ export function BroadcastsWorkspace({ currentUser, onShowToast }: BroadcastsWork
           )}
         </div>
       </div>
+        </TabsContent>
+
+        <TabsContent value="voice" className="pt-1">
+          <VoiceBroadcastPanel currentUser={currentUser} onShowToast={onShowToast} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

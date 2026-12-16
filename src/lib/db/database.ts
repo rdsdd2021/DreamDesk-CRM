@@ -3,6 +3,7 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
+import { initVoiceBroadcastSchema } from "@/lib/modules/voice-broadcast/schema";
 
 let dbInstance: Database.Database | null = null;
 
@@ -1130,6 +1131,7 @@ function initializeSchema(db: Database.Database) {
 
   seedInitialData(db);
   initPolicies(db);
+  initVoiceBroadcastSchema(db);
 }
 
 function backfillLeadActivities(db: Database.Database) {

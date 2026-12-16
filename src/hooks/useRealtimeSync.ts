@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, useCallback } from "react";
 
 export interface SyncEventPayload {
   id: string;
-  type: "lead_updated" | "leads_bulk_updated" | "task_updated" | "whatsapp_updated" | "notification" | "campaign" | "system";
+  type: "lead_updated" | "leads_bulk_updated" | "task_updated" | "whatsapp_updated" | "notification" | "campaign" | "voice_broadcast" | "system";
   action: string;
   entityId?: string | number;
   userId?: string;
@@ -17,12 +17,13 @@ interface UseRealtimeSyncOptions {
   onTaskChange?: (event: SyncEventPayload) => void;
   onWhatsAppChange?: (event: SyncEventPayload) => void;
   onNotification?: (event: SyncEventPayload) => void;
+  onVoiceBroadcast?: (event: SyncEventPayload) => void;
   onSync?: (event: SyncEventPayload) => void;
   enabled?: boolean;
 }
 
 export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
-  const { onLeadChange, onTaskChange, onWhatsAppChange, onNotification, onSync, enabled = true } = options;
+  const { onLeadChange, onTaskChange, onWhatsAppChange, onNotification, onVoiceBroadcast, onSync, enabled = true } = options;
 
   const [status, setStatus] = useState<"connected" | "connecting" | "offline">("connecting");
   const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
@@ -57,6 +58,10 @@ export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
 
     if (event.type === "notification" && optionsRef.current.onNotification) {
       optionsRef.current.onNotification(event);
+    }
+
+    if (event.type === "voice_broadcast" && optionsRef.current.onVoiceBroadcast) {
+      optionsRef.current.onVoiceBroadcast(event);
     }
 
     if (optionsRef.current.onSync) {
@@ -140,6 +145,13 @@ export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
         });
 
         es.addEventListener("notification", (e: MessageEvent) => {
+          try {
+            const data: SyncEventPayload = JSON.parse(e.data);
+            handleIncomingEvent(data);
+          } catch {}
+        });
+
+        es.addEventListener("voice_broadcast", (e: MessageEvent) => {
           try {
             const data: SyncEventPayload = JSON.parse(e.data);
             handleIncomingEvent(data);

@@ -98,6 +98,7 @@ import {
   PowerOff,
   Ban,
   MapPin,
+  Volume2,
   GraduationCap,
   Hash,
   Gauge,
@@ -192,7 +193,7 @@ export function EnhancedLeadDrawer({
   leadIndex,
   totalLeadsCount,
 }: EnhancedLeadDrawerProps) {
-  const [activeTab, setActiveTab] = useState<"overview" | "activity" | "calls" | "whatsapp" | "notes" | "details">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "activity" | "calls" | "voice_broadcast" | "whatsapp" | "notes" | "details">("overview");
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [waOverridePhone, setWaOverridePhone] = useState<string | null>(null);
@@ -842,7 +843,7 @@ export function EnhancedLeadDrawer({
   };
 
   useEffect(() => {
-    if ((activeTab === "activity" || activeTab === "notes") && lead?.id) {
+    if ((activeTab === "activity" || activeTab === "notes" || activeTab === "voice_broadcast") && lead?.id) {
       fetchActivities(lead.id);
     } else if (activeTab === "calls" && lead?.id) {
       fetchRecentCalls(lead.id);
@@ -1411,6 +1412,15 @@ export function EnhancedLeadDrawer({
   };
 
   const noteActivities = activities.filter((a) => a.activity_type === "note");
+  const voiceBroadcastActivities = activities.filter((a) => {
+    if (a.activity_type !== "call" || !a.metadata) return false;
+    try {
+      const m = typeof a.metadata === "string" ? JSON.parse(a.metadata) : a.metadata;
+      return m?.source === "voice_broadcast";
+    } catch {
+      return false;
+    }
+  });
   const priorityScoreValue =
     lead.raw_attributes?.score !== undefined && lead.raw_attributes?.score !== null && String(lead.raw_attributes.score).trim() !== ""
       ? String(lead.raw_attributes.score)
@@ -2093,6 +2103,12 @@ export function EnhancedLeadDrawer({
                 { id: "overview" as const, label: "Overview", icon: LayoutGrid },
                 { id: "activity" as const, label: "Activity", icon: Activity, count: activities.length },
                 { id: "calls" as const, label: "Calls", icon: PhoneCall, count: recentCalls.length },
+                {
+                  id: "voice_broadcast" as const,
+                  label: "Voice Broadcast",
+                  icon: Volume2,
+                  count: voiceBroadcastActivities.length,
+                },
                 { id: "whatsapp" as const, label: "WhatsApp", icon: MessageCircle },
                 {
                   id: "notes" as const,
@@ -2853,6 +2869,123 @@ export function EnhancedLeadDrawer({
                         {c.recording_url && isPlaying && (
                           <div className="pl-6">
                             <audio controls autoPlay preload="none" src={c.recording_url} className="w-full h-8" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+            )}
+
+            {/* TAB 3b: VOICE BROADCAST (Dedicated Smartflo IVR Logs) */}
+            {activeTab === "voice_broadcast" && (
+            <div key={activeTab} role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>Voice / IVR Broadcasts ({voiceBroadcastActivities.length})</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={loadingActivities}
+                  onClick={() => fetchActivities(lead.id)}
+                  className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+                >
+                  <RotateCw className={`w-3 h-3 ${loadingActivities ? "animate-spin" : ""}`} />
+                  <span>Refresh</span>
+                </Button>
+              </div>
+
+              <div className="rounded-lg border border-border bg-card divide-y divide-border overflow-hidden">
+                {loadingActivities && voiceBroadcastActivities.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-muted-foreground flex items-center justify-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Loading voice broadcast logs...</span>
+                  </div>
+                ) : voiceBroadcastActivities.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-muted-foreground">
+                    No voice broadcast calls recorded for this lead yet.
+                  </div>
+                ) : (
+                  voiceBroadcastActivities.map((act) => {
+                    let meta: Record<string, any> = {};
+                    try {
+                      meta = typeof act.metadata === "string" ? JSON.parse(act.metadata) : act.metadata || {};
+                    } catch {
+                      meta = {};
+                    }
+                    const dur = Number(meta.duration_sec || 0);
+                    const isAnswered = dur > 0 || act.new_value === "completed";
+                    const hasDtmf =
+                      meta.dtmf !== undefined &&
+                      meta.dtmf !== null &&
+                      String(meta.dtmf).trim() !== "" &&
+                      String(meta.dtmf).toLowerCase() !== "none";
+
+                    return (
+                      <div key={act.id} className="p-3 space-y-2 hover:bg-muted/20 transition-colors">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <StatusDotBadge tone={isAnswered ? "positive" : "danger"}>
+                              {isAnswered ? "Answered" : act.new_value || "Missed"}
+                            </StatusDotBadge>
+                            <Badge variant="outline" className="text-[11px] h-5 px-1.5 font-normal tabular-nums">
+                              Duration: {dur}s
+                            </Badge>
+                            {hasDtmf && (
+                              <Badge
+                                variant="outline"
+                                className="text-[11px] h-5 px-1.5 font-semibold border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 tabular-nums"
+                              >
+                                DTMF: Key {String(meta.dtmf)}
+                              </Badge>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            {new Date(
+                              /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/.test(act.created_at)
+                                ? act.created_at.replace(" ", "T") + "Z"
+                                : act.created_at
+                            ).toLocaleString("en-IN", {
+                              day: "2-digit",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                          {meta.ivr_name && (
+                            <Badge variant="outline" className="text-[11px] h-5 px-1.5 font-normal bg-muted/30 text-foreground">
+                              IVR: {String(meta.ivr_name)}
+                            </Badge>
+                          )}
+                          {meta.campaign_name && (
+                            <span>
+                              Campaign: <span className="font-medium text-foreground">{String(meta.campaign_name)}</span>
+                            </span>
+                          )}
+                          {meta.did_used && (
+                            <span className="font-mono text-[11px]">· DID: {String(meta.did_used)}</span>
+                          )}
+                          {meta.hangup_cause && (
+                            <span className="text-[11px]">· Cause: {String(meta.hangup_cause)}</span>
+                          )}
+                        </div>
+
+                        {meta.recording_url && (
+                          <div className="pt-1">
+                            <audio
+                              controls
+                              preload="none"
+                              src={String(meta.recording_url)}
+                              className="w-full h-8"
+                            />
                           </div>
                         )}
                       </div>
