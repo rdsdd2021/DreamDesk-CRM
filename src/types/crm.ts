@@ -1097,9 +1097,23 @@ export interface ScoreBreakdown {
     points: number;
   }>;
   attempt_count: number;
+  max_attempts?: number;
   attempt_penalty: number;
   campaign_id?: string | null;
   policy_source?: 'campaign' | 'global';
+}
+
+export type HealthPillarId =
+  | 'profile_fit'
+  | 'outcomes'
+  | 'engagement'
+  | 'reachability'
+  | 'custom_rules';
+
+export interface HealthPillarConfig {
+  id: HealthPillarId;
+  label: string;
+  enabled: boolean;
 }
 
 export interface LeadScoringPolicyConfig {
@@ -1118,6 +1132,8 @@ export interface LeadScoringPolicyConfig {
   points_per_whatsapp_reply?: number;
   penalty_per_not_received?: number;
   rules?: ScoringRule[];
+  health_pillars?: HealthPillarConfig[];
+  auto_hide_zero_weight?: boolean;
 }
 
 export interface CrmPolicyConfig {
@@ -1180,7 +1196,31 @@ export interface WhatsAppSettings {
   is_connected: boolean;
   last_webhook_at?: string | null;
   last_webhook_event?: string | null;
+  session_logging_enabled?: boolean;
+  session_timeout_minutes?: number;
+  ai_auto_summarize_on_end?: boolean;
+  ai_auto_apply_disposition?: boolean;
+  ai_recalculate_score?: boolean;
   updated_at?: string;
+}
+
+export interface WhatsAppSession {
+  id: number;
+  conversation_id: number;
+  lead_id: number;
+  status: 'active' | 'ended';
+  started_at: string;
+  last_message_at: string;
+  ended_at?: string | null;
+  message_count_out: number;
+  message_count_in: number;
+  activity_id?: number | null;
+  ai_summary?: string | null;
+  suggested_disposition_id?: string | null;
+  applied_disposition_id?: string | null;
+  score_delta?: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface WhatsAppConversation {

@@ -3424,9 +3424,10 @@ export class LeadsService {
       throw new Error(`Lead #${leadId} not found.`);
     }
 
-    // Read retry & cooldown policy from crm_policies
+    // Read retry & cooldown policy + call_verification_guardrail from crm_policies
     let maxAttempts = 3;
     let cooldownHours = 3;
+    let protectConnectedLeads = true;
     try {
       const retryPolicyRow = db.prepare("SELECT config FROM crm_policies WHERE id = 'dialer_retry_policy' AND is_enabled = 1").get() as { config: string } | undefined;
       if (retryPolicyRow?.config) {
@@ -3434,19 +3435,45 @@ export class LeadsService {
         if (parsed.max_attempts) maxAttempts = Number(parsed.max_attempts);
         if (parsed.cooldown_hours) cooldownHours = Number(parsed.cooldown_hours);
       }
+      const guardrailRow = db.prepare("SELECT is_enabled, config FROM crm_policies WHERE id = 'call_verification_guardrail'").get() as { is_enabled: number; config: string } | undefined;
+      if (guardrailRow) {
+        if (!guardrailRow.is_enabled) {
+          protectConnectedLeads = false;
+        } else if (guardrailRow.config) {
+          const gCfg = JSON.parse(guardrailRow.config);
+          if (typeof gCfg.protect_connected_leads === "boolean") {
+            protectConnectedLeads = gCfg.protect_connected_leads;
+          }
+        }
+      }
     } catch {}
 
     let disp: Disposition | undefined = undefined;
+    let resolvedDispositionId: string | null = null;
     let dispBehavior: string | undefined = undefined;
     let stageTargetStatus: string | null = null;
     if (dispositionId) {
       disp = db.prepare("SELECT * FROM dispositions WHERE id = ?").get(dispositionId) as Disposition | undefined;
-      if (disp?.category) {
-        const catRow = db
-          .prepare("SELECT behavior, target_status FROM disposition_categories WHERE id = ?")
-          .get(disp.category) as { behavior: string; target_status?: string | null } | undefined;
-        dispBehavior = catRow?.behavior || disp.category;
-        stageTargetStatus = catRow?.target_status || null;
+      if (!disp) {
+        // Fallback: check if dispositionId is a fallback ID (e.g. disp_rnr -> RNR) or code
+        const fallbackCodeMap: Record<string, string> = {
+          disp_rnr: "RNR",
+          disp_busy: "BUSY",
+          disp_switched_off: "SWITCH_OFF",
+          disp_invalid_num: "INVALID_NUM",
+        };
+        const lookupCode = fallbackCodeMap[dispositionId] || dispositionId;
+        disp = db.prepare("SELECT * FROM dispositions WHERE code = ?").get(lookupCode) as Disposition | undefined;
+      }
+      if (disp) {
+        resolvedDispositionId = disp.id;
+        if (disp.category) {
+          const catRow = db
+            .prepare("SELECT behavior, target_status FROM disposition_categories WHERE id = ?")
+            .get(disp.category) as { behavior: string; target_status?: string | null } | undefined;
+          dispBehavior = catRow?.behavior || disp.category;
+          stageTargetStatus = catRow?.target_status || null;
+        }
       }
     }
 
@@ -3465,17 +3492,29 @@ export class LeadsService {
     let cooldownUntil: string | null = null;
     const finalCallOutcome = callOutcome || (isUnreachable ? "unreachable" : "answered");
 
+    let hasPriorConnectedCall = false;
+    if (isUnreachable && protectConnectedLeads) {
+      if (currentLead.call_outcome === "answered") {
+        hasPriorConnectedCall = true;
+      } else {
+        const connRow = db
+          .prepare("SELECT id FROM callsync_logs WHERE lead_id = ? AND duration_sec >= 5 LIMIT 1")
+          .get(leadId);
+        if (connRow) hasPriorConnectedCall = true;
+      }
+    }
+
     if (isUnreachable) {
       nextAttemptCount += 1;
       const cooldownDate = new Date(Date.now() + cooldownHours * 60 * 60 * 1000).toISOString();
       cooldownUntil = cooldownDate;
 
       if (!status) {
-        if (nextAttemptCount >= maxAttempts) {
+        if (nextAttemptCount >= maxAttempts && !hasPriorConnectedCall) {
           targetStatus = "Unreachable";
           cooldownUntil = null; // Max attempts exhausted
         } else {
-          // Keep lead in active retry state — DO NOT mark as Contacted!
+          // Keep lead in active retry state — DO NOT mark as Contacted or demote previously connected leads!
           targetStatus = currentLead.status === "New" ? "New" : (currentLead.status || "New");
         }
       }
@@ -3529,8 +3568,8 @@ export class LeadsService {
           WHERE id = @leadId
         `).run({
           leadId,
-          dispositionId,
-          subDispositionId: subDispositionId || null,
+          dispositionId: resolvedDispositionId,
+          subDispositionId: subDisp ? subDispositionId : null,
           callbackAt: callbackAt || null,
           notes: updatedNotes,
           status: targetStatus,
@@ -3552,9 +3591,12 @@ export class LeadsService {
         // 1. Audit Trail: Call Disposition outcome or Unreachable Attempt
         if (isUnreachable) {
           const title = `Attempt #${nextAttemptCount}: ${disp?.name || "Unreachable"}`;
-          const desc = nextAttemptCount >= maxAttempts
-            ? `Student unreachable. Max attempts exhausted (${nextAttemptCount}/${maxAttempts}). Lead marked as Unreachable.`
-            : `Student unreachable. Attempt #${nextAttemptCount} logged. Cooldown active for ${cooldownHours}h (Next eligible retry at ${new Date(cooldownUntil!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`;
+          const desc =
+            nextAttemptCount >= maxAttempts && hasPriorConnectedCall
+              ? `Attempt #${nextAttemptCount}/${maxAttempts} logged. Lead kept in "${targetStatus}" (protected by prior connected call history).`
+              : nextAttemptCount >= maxAttempts
+              ? `Student unreachable. Max attempts exhausted (${nextAttemptCount}/${maxAttempts}). Lead marked as Unreachable.`
+              : `Student unreachable. Attempt #${nextAttemptCount} logged. Cooldown active for ${cooldownHours}h (Next eligible retry at ${new Date(cooldownUntil!).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}).`;
 
           this.logLeadActivity({
             lead_id: leadId,
@@ -3566,6 +3608,8 @@ export class LeadsService {
               attempt_count: nextAttemptCount,
               max_attempts: maxAttempts,
               cooldown_until: cooldownUntil,
+              previous_status: currentLead.status,
+              protected_connected_lead: hasPriorConnectedCall || undefined,
               is_unreachable: true,
               call_notes: notes || undefined,
             },
@@ -7526,8 +7570,12 @@ export class LeadsService {
       recentMessages = [];
     }
 
+    const scoringConfig = ScoringService.getScoringConfig(lead.campaign_id);
+    const scoreResult = ScoringService.calculateScoreWithBreakdown(lead, scoringConfig);
+    const scoredLead = { ...lead, lead_score: scoreResult.score };
+
     return {
-      lead,
+      lead: scoredLead,
       activities,
       calls,
       tasks,
@@ -7535,6 +7583,8 @@ export class LeadsService {
         conversations,
         recent_messages: recentMessages,
       },
+      scoring_config: scoringConfig,
+      score_breakdown: scoreResult.breakdown,
     };
   }
 

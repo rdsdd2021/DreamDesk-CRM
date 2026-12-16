@@ -631,6 +631,27 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_wa_msg_conv ON whatsapp_messages(conversation_id, created_at ASC);
     CREATE INDEX IF NOT EXISTS idx_wa_msg_kapso_id ON whatsapp_messages(kapso_message_id);
 
+    CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      conversation_id INTEGER NOT NULL,
+      lead_id INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      started_at TEXT NOT NULL,
+      last_message_at TEXT NOT NULL,
+      ended_at TEXT,
+      message_count_out INTEGER NOT NULL DEFAULT 0,
+      message_count_in INTEGER NOT NULL DEFAULT 0,
+      activity_id INTEGER,
+      ai_summary TEXT,
+      suggested_disposition_id TEXT,
+      applied_disposition_id TEXT,
+      score_delta REAL DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_wa_sessions_conv_status ON whatsapp_sessions(conversation_id, status);
+    CREATE INDEX IF NOT EXISTS idx_wa_sessions_lead_status ON whatsapp_sessions(lead_id, status);
+
     CREATE TABLE IF NOT EXISTS ai_settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       provider TEXT NOT NULL DEFAULT 'gemini',
@@ -722,6 +743,22 @@ function initializeSchema(db: Database.Database) {
       db.exec(`ALTER TABLE callsync_logs ADD COLUMN ${col} ${def};`);
     }
   }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS call_log_watches (
+      id TEXT PRIMARY KEY,
+      lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      watched_phones TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'waiting', -- 'waiting' | 'matched_unreachable' | 'matched_connected' | 'expired' | 'cancelled'
+      matched_call_id INTEGER,
+      expires_at DATETIME NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      resolved_at DATETIME
+    );
+    CREATE INDEX IF NOT EXISTS idx_call_watches_status ON call_log_watches(status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_call_watches_lead ON call_log_watches(lead_id, status);
+  `);
 
   // 12. Operational & Team Work Tasks (One-time, Recurring, Timed, Linked)
   db.exec(`
@@ -1046,6 +1083,21 @@ function initializeSchema(db: Database.Database) {
     }
     if (!waSettingsCols.some((c) => c.name === "last_webhook_event")) {
       db.exec("ALTER TABLE whatsapp_settings ADD COLUMN last_webhook_event TEXT;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "session_logging_enabled")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN session_logging_enabled INTEGER DEFAULT 1;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "session_timeout_minutes")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN session_timeout_minutes INTEGER DEFAULT 180;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "ai_auto_summarize_on_end")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN ai_auto_summarize_on_end INTEGER DEFAULT 1;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "ai_auto_apply_disposition")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN ai_auto_apply_disposition INTEGER DEFAULT 0;");
+    }
+    if (!waSettingsCols.some((c) => c.name === "ai_recalculate_score")) {
+      db.exec("ALTER TABLE whatsapp_settings ADD COLUMN ai_recalculate_score INTEGER DEFAULT 1;");
     }
 
     // One-time fix for Unix-second timestamps stored as strings (e.g. "1795846696") -> ISO-8601
@@ -1679,6 +1731,29 @@ function initPolicies(db: Database.Database) {
           cooldown_hours: 3,
           exhausted_status: 'Unreachable',
           auto_advance_dialer: true,
+        })
+      );
+    }
+
+    const existingGuardrail = db.prepare("SELECT id FROM crm_policies WHERE id = 'call_verification_guardrail'").get();
+    if (!existingGuardrail) {
+      db.prepare(`
+        INSERT INTO crm_policies (id, name, description, policy_type, is_enabled, config)
+        VALUES (
+          'call_verification_guardrail',
+          'Caller Guardrail & Unreachable Verification Policy',
+          'Prevents callers from spamming Quick Unreachable during cooldown, recycling old Other Phone logs, or demoting previously connected leads without a synced call.',
+          'call_verification_guardrail',
+          1,
+          ?
+        )
+      `).run(
+        JSON.stringify({
+          enforce_cooldown_lock: true,
+          protect_connected_leads: true,
+          auto_rollback_unverified: true,
+          other_phone_window_minutes: 30,
+          require_call_log_strict: false,
         })
       );
     }

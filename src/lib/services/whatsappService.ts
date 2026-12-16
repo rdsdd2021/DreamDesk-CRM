@@ -8,6 +8,9 @@ import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapte
 import { isMaskedPhone, maskPhoneNumber } from "@/lib/utils/phoneMasker";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { WhatsappCheckerService } from "@/lib/services/whatsappCheckerService";
+import { AiCopilotService } from "@/lib/services/aiCopilotService";
+import { LeadsService } from "@/lib/services/leadsService";
+import { ScoringService } from "@/lib/services/scoringService";
 import {
   User,
   WhatsAppConversation,
@@ -53,6 +56,9 @@ function normalizeWaTimestamp(raw?: string | number | null, fallbackIso?: string
 
 const META_GRAPH_BASE = "https://graph.facebook.com/v24.0";
 
+let isClosingExpiredSessions = false;
+let lastAutoCloseSweepAt = 0;
+
 export class WhatsappService {
   static getRawConfig(): {
     provider: "meta_direct" | "evolution";
@@ -67,6 +73,11 @@ export class WhatsappService {
     is_connected: boolean;
     last_webhook_at?: string | null;
     last_webhook_event?: string | null;
+    session_logging_enabled: boolean;
+    session_timeout_minutes: number;
+    ai_auto_summarize_on_end: boolean;
+    ai_auto_apply_disposition: boolean;
+    ai_recalculate_score: boolean;
     updated_at?: string;
   } {
     const db = getDatabase();
@@ -102,8 +113,32 @@ export class WhatsappService {
       is_connected: isConnected,
       last_webhook_at: row?.last_webhook_at || null,
       last_webhook_event: row?.last_webhook_event || null,
+      session_logging_enabled:
+        row?.session_logging_enabled !== undefined && row?.session_logging_enabled !== null
+          ? Boolean(row.session_logging_enabled)
+          : true,
+      session_timeout_minutes:
+        row?.session_timeout_minutes !== undefined && row?.session_timeout_minutes !== null
+          ? Math.max(1, Number(row.session_timeout_minutes) || 180)
+          : 180,
+      ai_auto_summarize_on_end:
+        row?.ai_auto_summarize_on_end !== undefined && row?.ai_auto_summarize_on_end !== null
+          ? Boolean(row.ai_auto_summarize_on_end)
+          : true,
+      ai_auto_apply_disposition:
+        row?.ai_auto_apply_disposition !== undefined && row?.ai_auto_apply_disposition !== null
+          ? Boolean(row.ai_auto_apply_disposition)
+          : false,
+      ai_recalculate_score:
+        row?.ai_recalculate_score !== undefined && row?.ai_recalculate_score !== null
+          ? Boolean(row.ai_recalculate_score)
+          : true,
       updated_at: row?.updated_at,
     };
+  }
+
+  static getRawSettings() {
+    return this.getRawConfig();
   }
 
   static getPublicConfig(): WhatsAppSettings {
@@ -123,8 +158,17 @@ export class WhatsappService {
       is_connected: raw.is_connected,
       last_webhook_at: raw.last_webhook_at || null,
       last_webhook_event: raw.last_webhook_event || null,
+      session_logging_enabled: raw.session_logging_enabled,
+      session_timeout_minutes: raw.session_timeout_minutes,
+      ai_auto_summarize_on_end: raw.ai_auto_summarize_on_end,
+      ai_auto_apply_disposition: raw.ai_auto_apply_disposition,
+      ai_recalculate_score: raw.ai_recalculate_score,
       updated_at: raw.updated_at,
     };
+  }
+
+  static getPublicSettings(): WhatsAppSettings {
+    return this.getPublicConfig();
   }
 
   static saveConfig(input: Partial<WhatsAppSettings>): WhatsAppSettings {
@@ -167,6 +211,27 @@ export class WhatsappService {
         ? String(input.evolution_instance).trim()
         : existing.evolution_instance;
 
+    const sessionLoggingEnabled =
+      input.session_logging_enabled !== undefined
+        ? Boolean(input.session_logging_enabled)
+        : existing.session_logging_enabled;
+    const sessionTimeoutMinutes =
+      input.session_timeout_minutes !== undefined
+        ? Math.max(5, Math.min(10080, Math.round(Number(input.session_timeout_minutes) || 180)))
+        : existing.session_timeout_minutes;
+    const aiAutoSummarizeOnEnd =
+      input.ai_auto_summarize_on_end !== undefined
+        ? Boolean(input.ai_auto_summarize_on_end)
+        : existing.ai_auto_summarize_on_end;
+    const aiAutoApplyDisposition =
+      input.ai_auto_apply_disposition !== undefined
+        ? Boolean(input.ai_auto_apply_disposition)
+        : existing.ai_auto_apply_disposition;
+    const aiRecalculateScore =
+      input.ai_recalculate_score !== undefined
+        ? Boolean(input.ai_recalculate_score)
+        : existing.ai_recalculate_score;
+
     const now = new Date().toISOString();
     const isConnected =
       provider === "meta_direct"
@@ -182,8 +247,10 @@ export class WhatsappService {
       INSERT INTO whatsapp_settings (
         id, provider, phone_number_id, business_account_id, meta_access_token,
         webhook_secret, display_phone_number, evolution_api_url, evolution_api_key,
-        evolution_instance, is_connected, updated_at
-      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        evolution_instance, is_connected,
+        session_logging_enabled, session_timeout_minutes, ai_auto_summarize_on_end,
+        ai_auto_apply_disposition, ai_recalculate_score, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         provider = excluded.provider,
         phone_number_id = excluded.phone_number_id,
@@ -195,11 +262,37 @@ export class WhatsappService {
         evolution_api_key = excluded.evolution_api_key,
         evolution_instance = excluded.evolution_instance,
         is_connected = excluded.is_connected,
+        session_logging_enabled = excluded.session_logging_enabled,
+        session_timeout_minutes = excluded.session_timeout_minutes,
+        ai_auto_summarize_on_end = excluded.ai_auto_summarize_on_end,
+        ai_auto_apply_disposition = excluded.ai_auto_apply_disposition,
+        ai_recalculate_score = excluded.ai_recalculate_score,
         updated_at = excluded.updated_at
     `
-    ).run(provider, phoneId, wabaId, metaToken, secret, displayPhone, evoUrl, evoKey, evoInstance, isConnected, now);
+    ).run(
+      provider,
+      phoneId,
+      wabaId,
+      metaToken,
+      secret,
+      displayPhone,
+      evoUrl,
+      evoKey,
+      evoInstance,
+      isConnected,
+      sessionLoggingEnabled ? 1 : 0,
+      sessionTimeoutMinutes,
+      aiAutoSummarizeOnEnd ? 1 : 0,
+      aiAutoApplyDisposition ? 1 : 0,
+      aiRecalculateScore ? 1 : 0,
+      now
+    );
 
     return this.getPublicConfig();
+  }
+
+  static saveSettings(input: Partial<WhatsAppSettings>): WhatsAppSettings {
+    return this.saveConfig(input);
   }
 
   static async testConnection(): Promise<{ ok: boolean; message: string; details?: any }> {
@@ -827,6 +920,11 @@ export class WhatsappService {
     userScope: { userId: string; role: string; canViewAllLeads: boolean },
     options?: { filter?: "all" | "unread" | "open" | "resolved"; search?: string; limit?: number }
   ): WhatsAppConversation[] {
+    this.ensureSessionAutoCloser();
+    if (Date.now() - lastAutoCloseSweepAt > 30_000) {
+      lastAutoCloseSweepAt = Date.now();
+      void this.closeExpiredWhatsAppSessions().catch(() => {});
+    }
     const db = getDatabase();
     const conditions: string[] = [
       `EXISTS (SELECT 1 FROM whatsapp_messages wm WHERE wm.conversation_id = wc.id)`,
@@ -1245,19 +1343,30 @@ export class WhatsappService {
     ).run(storedBody.slice(0, 120), now, now, conv.id);
 
     if (conv.lead_id) {
-      db.prepare(
+      if (status === "sent") {
+        this.upsertWhatsAppSessionActivity({
+          conversationId: conv.id,
+          leadId: conv.lead_id,
+          direction: "outbound",
+          body: storedBody,
+          user: params.user,
+          nowIso: now,
+        });
+      } else {
+        db.prepare(
+          `
+          INSERT INTO lead_activities (
+            lead_id, activity_type, title, description, new_value, performed_by_id, performed_by_name
+          ) VALUES (?, 'whatsapp', 'WhatsApp Failed', ?, ?, ?, ?)
         `
-        INSERT INTO lead_activities (
-          lead_id, activity_type, title, description, new_value, performed_by_id, performed_by_name
-        ) VALUES (?, 'whatsapp', 'WhatsApp Sent', ?, ?, ?, ?)
-      `
-      ).run(
-        conv.lead_id,
-        storedBody.slice(0, 300),
-        status === "sent" ? "Sent" : `Failed: ${errorMsg}`,
-        params.user.id,
-        params.user.name
-      );
+        ).run(
+          conv.lead_id,
+          storedBody.slice(0, 300),
+          `Failed: ${errorMsg}`,
+          params.user.id,
+          params.user.name
+        );
+      }
     }
 
     const created = db
@@ -1390,6 +1499,18 @@ export class WhatsappService {
                 body, media_url, status, created_at
               ) VALUES (?, ?, ?, 'inbound', ?, ?, ?, 'delivered', ?)`
             ).run(conv.id, msgId, matchedLead?.id || conv.lead_id || null, msgType, bodyText, mediaUrl, now);
+
+            const metaLeadId = matchedLead?.id || conv.lead_id || null;
+            if (metaLeadId) {
+              this.upsertWhatsAppSessionActivity({
+                conversationId: conv.id,
+                leadId: metaLeadId,
+                direction: "inbound",
+                body: String(bodyText || ""),
+                user: null,
+                nowIso: now,
+              });
+            }
 
             WebhookService.dispatch("whatsapp.received", {
               lead_id: matchedLead?.id || conv.lead_id || null,
@@ -1584,6 +1705,18 @@ export class WhatsappService {
         now
       );
 
+      const evoLeadId = matchedLead?.id || conv.lead_id || null;
+      if (evoLeadId) {
+        this.upsertWhatsAppSessionActivity({
+          conversationId: conv.id,
+          leadId: evoLeadId,
+          direction,
+          body: String(bodyText || (msgType === "text" ? "[WhatsApp Message]" : `[${msgType}]`)),
+          user: null,
+          nowIso: now,
+        });
+      }
+
       if (direction === "inbound") {
         WebhookService.dispatch("whatsapp.received", {
           lead_id: matchedLead?.id || conv.lead_id || null,
@@ -1621,5 +1754,424 @@ export class WhatsappService {
     }
 
     return { processed };
+  }
+
+  static upsertWhatsAppSessionActivity(params: {
+    conversationId: number;
+    leadId: number;
+    direction: "outbound" | "inbound";
+    body: string;
+    user?: User | null;
+    nowIso?: string;
+  }): number | null {
+    const db = getDatabase();
+    const cfg = this.getRawConfig();
+    const ts = params.nowIso || new Date().toISOString();
+    const preview = String(params.body || "").trim().slice(0, 140);
+
+    if (!cfg.session_logging_enabled) {
+      db.prepare(
+        `
+        INSERT INTO lead_activities (
+          lead_id, activity_type, title, description, new_value, performed_by_id, performed_by_name, performed_by_role
+        ) VALUES (?, 'whatsapp', ?, ?, ?, ?, ?, ?)
+      `
+      ).run(
+        params.leadId,
+        params.direction === "outbound" ? "WhatsApp Sent" : "WhatsApp Received",
+        String(params.body || "").slice(0, 300),
+        params.direction === "outbound" ? "Sent" : "Received",
+        params.user?.id || null,
+        params.user?.name || (params.direction === "inbound" ? "WhatsApp Inbound" : "System"),
+        params.user?.role || null
+      );
+      return null;
+    }
+
+    const timeoutMs = Math.max(1, cfg.session_timeout_minutes || 180) * 60 * 1000;
+    const cutoffIso = new Date(new Date(ts).getTime() - timeoutMs).toISOString();
+
+    const active = db
+      .prepare(
+        `
+        SELECT * FROM whatsapp_sessions
+        WHERE conversation_id = ? AND lead_id = ? AND status = 'active' AND last_message_at >= ?
+        ORDER BY id DESC LIMIT 1
+      `
+      )
+      .get(params.conversationId, params.leadId, cutoffIso) as any;
+
+    if (active) {
+      const nextOut = Number(active.message_count_out || 0) + (params.direction === "outbound" ? 1 : 0);
+      const nextIn = Number(active.message_count_in || 0) + (params.direction === "inbound" ? 1 : 0);
+      const nextLastAt = ts > String(active.last_message_at || "") ? ts : String(active.last_message_at || ts);
+
+      db.prepare(
+        `
+        UPDATE whatsapp_sessions
+        SET message_count_out = ?, message_count_in = ?, last_message_at = ?, updated_at = ?
+        WHERE id = ?
+      `
+      ).run(nextOut, nextIn, nextLastAt, ts, active.id);
+
+      const meta = {
+        session_id: active.id,
+        conversation_id: params.conversationId,
+        status: "active",
+        started_at: active.started_at,
+        last_message_at: nextLastAt,
+        message_count_out: nextOut,
+        message_count_in: nextIn,
+      };
+      const description = `${nextOut} sent, ${nextIn} received · Latest: ${preview}`;
+
+      if (active.activity_id) {
+        db.prepare(
+          `
+          UPDATE lead_activities
+          SET title = 'WhatsApp Conversation · Resumed', description = ?, metadata = ?
+          WHERE id = ?
+        `
+        ).run(description, JSON.stringify(meta), active.activity_id);
+      } else {
+        const actRes = db
+          .prepare(
+            `
+            INSERT INTO lead_activities (
+              lead_id, activity_type, title, description, metadata, performed_by_id, performed_by_name, performed_by_role
+            ) VALUES (?, 'whatsapp', 'WhatsApp Conversation · Resumed', ?, ?, ?, ?, ?)
+          `
+          )
+          .run(
+            params.leadId,
+            description,
+            JSON.stringify(meta),
+            params.user?.id || null,
+            params.user?.name || (params.direction === "inbound" ? "WhatsApp Inbound" : "System"),
+            params.user?.role || null
+          );
+        db.prepare(`UPDATE whatsapp_sessions SET activity_id = ? WHERE id = ?`).run(
+          Number(actRes.lastInsertRowid),
+          active.id
+        );
+      }
+
+      return Number(active.id);
+    }
+
+    const outCount = params.direction === "outbound" ? 1 : 0;
+    const inCount = params.direction === "inbound" ? 1 : 0;
+    const sessRes = db
+      .prepare(
+        `
+        INSERT INTO whatsapp_sessions (
+          conversation_id, lead_id, status, started_at, last_message_at,
+          message_count_out, message_count_in, created_at, updated_at
+        ) VALUES (?, ?, 'active', ?, ?, ?, ?, ?, ?)
+      `
+      )
+      .run(params.conversationId, params.leadId, ts, ts, outCount, inCount, ts, ts);
+
+    const sessionId = Number(sessRes.lastInsertRowid);
+    const meta = {
+      session_id: sessionId,
+      conversation_id: params.conversationId,
+      status: "active",
+      started_at: ts,
+      last_message_at: ts,
+      message_count_out: outCount,
+      message_count_in: inCount,
+    };
+    const description = `${outCount} sent, ${inCount} received · Latest: ${preview}`;
+
+    const actRes = db
+      .prepare(
+        `
+        INSERT INTO lead_activities (
+          lead_id, activity_type, title, description, metadata, performed_by_id, performed_by_name, performed_by_role
+        ) VALUES (?, 'whatsapp', 'WhatsApp Conversation Started', ?, ?, ?, ?, ?)
+      `
+      )
+      .run(
+        params.leadId,
+        description,
+        JSON.stringify(meta),
+        params.user?.id || null,
+        params.user?.name || (params.direction === "inbound" ? "WhatsApp Inbound" : "System"),
+        params.user?.role || null
+      );
+
+    db.prepare(`UPDATE whatsapp_sessions SET activity_id = ? WHERE id = ?`).run(
+      Number(actRes.lastInsertRowid),
+      sessionId
+    );
+
+    return sessionId;
+  }
+
+  static async endAndSummarizeSession(
+    sessionIdOrConvId: number,
+    user?: User | null,
+    options?: { isConversationId?: boolean }
+  ): Promise<{
+    ok: boolean;
+    message?: string;
+    session?: any;
+    aiSummary?: string;
+    suggestedDispositionId?: string | null;
+    appliedDispositionId?: string | null;
+    scoreDelta?: number;
+  }> {
+    const db = getDatabase();
+    let session: any = null;
+
+    if (options?.isConversationId) {
+      session = db
+        .prepare(
+          `SELECT * FROM whatsapp_sessions WHERE conversation_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`
+        )
+        .get(sessionIdOrConvId);
+    } else {
+      session = db.prepare(`SELECT * FROM whatsapp_sessions WHERE id = ?`).get(sessionIdOrConvId);
+      if (!session) {
+        session = db
+          .prepare(
+            `SELECT * FROM whatsapp_sessions WHERE conversation_id = ? AND status = 'active' ORDER BY id DESC LIMIT 1`
+          )
+          .get(sessionIdOrConvId);
+      }
+    }
+
+    if (!session) {
+      return { ok: false, message: "No active WhatsApp session found." };
+    }
+    if (session.status !== "active") {
+      return { ok: true, session, aiSummary: session.ai_summary || "" };
+    }
+
+    const cfg = this.getRawConfig();
+    let messages = db
+      .prepare(
+        `
+        SELECT direction, body, created_at
+        FROM whatsapp_messages
+        WHERE conversation_id = ? AND created_at >= ? AND created_at <= ?
+        ORDER BY created_at ASC, id ASC
+      `
+      )
+      .all(session.conversation_id, session.started_at, session.last_message_at) as Array<{
+      direction: string;
+      body: string;
+      created_at: string;
+    }>;
+
+    if (messages.length === 0) {
+      messages = (
+        db
+          .prepare(
+            `
+            SELECT direction, body, created_at
+            FROM whatsapp_messages
+            WHERE conversation_id = ?
+            ORDER BY created_at DESC, id DESC
+            LIMIT 30
+          `
+          )
+          .all(session.conversation_id) as Array<{ direction: string; body: string; created_at: string }>
+      ).reverse();
+    }
+
+    const lead = db
+      .prepare(`SELECT id, name, raw_attributes FROM leads WHERE id = ?`)
+      .get(session.lead_id) as { id: number; name?: string; raw_attributes?: string } | undefined;
+
+    const dispositions = db
+      .prepare(`SELECT id, name, code, category FROM dispositions WHERE is_active = 1 ORDER BY display_order ASC`)
+      .all() as Array<{ id: string; name: string; code: string; category: string }>;
+
+    let aiSummary = `WhatsApp conversation (${session.message_count_out} sent, ${session.message_count_in} received).`;
+    let suggestedDispositionId: string | null = null;
+
+    if (cfg.ai_auto_summarize_on_end) {
+      const res = await AiCopilotService.summarizeWhatsAppSession({
+        messages,
+        leadName: lead?.name || null,
+        dispositions,
+      });
+      aiSummary = res.summary;
+      suggestedDispositionId = res.suggestedDispositionId;
+    }
+
+    const endedAt = new Date().toISOString();
+
+    db.prepare(
+      `
+      UPDATE whatsapp_sessions
+      SET status = 'summarized', ended_at = ?, ai_summary = ?, suggested_disposition_id = ?, updated_at = ?
+      WHERE id = ?
+    `
+    ).run(endedAt, aiSummary, suggestedDispositionId, endedAt, session.id);
+
+    const buildSessionMeta = (extra?: Record<string, any>) => ({
+      session_id: session.id,
+      conversation_id: session.conversation_id,
+      status: "summarized",
+      started_at: session.started_at,
+      last_message_at: session.last_message_at,
+      ended_at: endedAt,
+      message_count_out: Number(session.message_count_out || 0),
+      message_count_in: Number(session.message_count_in || 0),
+      ai_summary: aiSummary,
+      suggested_disposition_id: suggestedDispositionId,
+      ...(extra || {}),
+    });
+
+    if (session.activity_id) {
+      db.prepare(
+        `
+        UPDATE lead_activities
+        SET title = 'WhatsApp Conversation · Completed', description = ?, metadata = ?
+        WHERE id = ?
+      `
+      ).run(aiSummary, JSON.stringify(buildSessionMeta()), session.activity_id);
+    }
+
+    let appliedDispositionId: string | null = null;
+    if (cfg.ai_auto_apply_disposition && suggestedDispositionId && session.lead_id) {
+      try {
+        LeadsService.updateLeadDisposition(
+          session.lead_id,
+          suggestedDispositionId,
+          aiSummary,
+          null,
+          undefined,
+          null,
+          user || null
+        );
+        appliedDispositionId = suggestedDispositionId;
+        db.prepare(`UPDATE whatsapp_sessions SET applied_disposition_id = ? WHERE id = ?`).run(
+          appliedDispositionId,
+          session.id
+        );
+
+        const dispAct = db
+          .prepare(
+            `
+            SELECT id, metadata FROM lead_activities
+            WHERE lead_id = ? AND activity_type IN ('disposition', 'call_attempt')
+            ORDER BY id DESC LIMIT 1
+          `
+          )
+          .get(session.lead_id) as { id: number; metadata?: string } | undefined;
+
+        if (dispAct) {
+          let parsedMeta: Record<string, any> = {};
+          try {
+            parsedMeta = dispAct.metadata ? JSON.parse(dispAct.metadata) : {};
+          } catch {}
+          parsedMeta.linked_activity_id = session.activity_id || null;
+          parsedMeta.call_source = "activity";
+          db.prepare(`UPDATE lead_activities SET metadata = ? WHERE id = ?`).run(
+            JSON.stringify(parsedMeta),
+            dispAct.id
+          );
+        }
+      } catch (err) {
+        console.error("Failed to auto-apply disposition for WhatsApp session:", err);
+      }
+    }
+
+    let scoreDelta = 0;
+    if (cfg.ai_recalculate_score && session.lead_id) {
+      try {
+        let prevScore = 50;
+        if (lead?.raw_attributes) {
+          try {
+            const raw = JSON.parse(lead.raw_attributes);
+            if (raw?.score !== undefined && raw?.score !== null) {
+              prevScore = Number(raw.score);
+            }
+          } catch {}
+        }
+        const newScore = ScoringService.recalculateLead(session.lead_id);
+        scoreDelta = Number((newScore - prevScore).toFixed(1));
+        db.prepare(`UPDATE whatsapp_sessions SET score_delta = ? WHERE id = ?`).run(scoreDelta, session.id);
+
+        if (session.activity_id) {
+          db.prepare(`UPDATE lead_activities SET metadata = ? WHERE id = ?`).run(
+            JSON.stringify(
+              buildSessionMeta({
+                applied_disposition_id: appliedDispositionId,
+                score_delta: scoreDelta,
+              })
+            ),
+            session.activity_id
+          );
+        }
+      } catch (err) {
+        console.error("Failed to recalculate score for WhatsApp session:", err);
+      }
+    }
+
+    const updatedSession = db.prepare(`SELECT * FROM whatsapp_sessions WHERE id = ?`).get(session.id);
+    SyncService.publish("system", `wa_session:${session.id}`);
+
+    return {
+      ok: true,
+      session: updatedSession,
+      aiSummary,
+      suggestedDispositionId,
+      appliedDispositionId,
+      scoreDelta,
+    };
+  }
+
+  static async closeExpiredWhatsAppSessions(): Promise<number> {
+    if (isClosingExpiredSessions) return 0;
+    isClosingExpiredSessions = true;
+    try {
+      const cfg = this.getRawConfig();
+      if (!cfg.session_logging_enabled) return 0;
+
+      const db = getDatabase();
+      const timeoutMs = Math.max(1, cfg.session_timeout_minutes || 180) * 60 * 1000;
+      const cutoffIso = new Date(Date.now() - timeoutMs).toISOString();
+
+      const expired = db
+        .prepare(
+          `
+          SELECT id FROM whatsapp_sessions
+          WHERE status = 'active' AND last_message_at < ?
+          ORDER BY last_message_at ASC
+          LIMIT 20
+        `
+        )
+        .all(cutoffIso) as Array<{ id: number }>;
+
+      let closed = 0;
+      for (const row of expired) {
+        try {
+          const res = await this.endAndSummarizeSession(row.id, null);
+          if (res.ok) closed++;
+        } catch (err) {
+          console.error(`Failed to close expired WhatsApp session ${row.id}:`, err);
+        }
+      }
+      return closed;
+    } finally {
+      isClosingExpiredSessions = false;
+    }
+  }
+
+  static ensureSessionAutoCloser(): void {
+    const g = globalThis as any;
+    if (g.__waSessionAutoCloserStarted) return;
+    g.__waSessionAutoCloserStarted = true;
+    const timer = setInterval(() => {
+      void WhatsappService.closeExpiredWhatsAppSessions().catch(() => {});
+    }, 60_000);
+    if (typeof timer === "object" && timer !== null && "unref" in timer && typeof timer.unref === "function") {
+      timer.unref();
+    }
   }
 }

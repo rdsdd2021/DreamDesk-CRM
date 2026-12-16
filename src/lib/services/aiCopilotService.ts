@@ -374,4 +374,146 @@ ${transcriptText}`;
       suggestedTask,
     };
   },
+
+  async summarizeWhatsAppSession(params: {
+    messages: Array<{ direction: string; body: string; created_at?: string }>;
+    leadName?: string | null;
+    dispositions: Array<{ id: string; name: string; code: string; category: string }>;
+  }): Promise<{ summary: string; suggestedDispositionId: string | null }> {
+    const messages = params.messages || [];
+    const dispositions = params.dispositions || [];
+    const outMessages = messages.filter((m) => m.direction === "outbound");
+    const inMessages = messages.filter((m) => m.direction === "inbound");
+
+    const buildFallback = (): { summary: string; suggestedDispositionId: string | null } => {
+      const latestIn = inMessages[inMessages.length - 1]?.body?.trim();
+      const latestOut = outMessages[outMessages.length - 1]?.body?.trim();
+      const countLabel = `${outMessages.length} sent, ${inMessages.length} received`;
+
+      let summary: string;
+      if (latestIn && latestOut) {
+        summary = `WhatsApp conversation (${countLabel}). Customer last wrote: "${latestIn.slice(0, 140)}".`;
+      } else if (latestIn) {
+        summary = `Inbound WhatsApp inquiry (${countLabel}). Customer wrote: "${latestIn.slice(0, 140)}".`;
+      } else if (latestOut) {
+        summary = `Outbound WhatsApp follow-up (${countLabel}; no reply yet). Latest: "${latestOut.slice(0, 140)}".`;
+      } else {
+        summary = `WhatsApp conversation ended (${countLabel}).`;
+      }
+
+      const combinedIn = inMessages.map((m) => m.body.toLowerCase()).join(" ");
+      let suggestedDispositionId: string | null = null;
+
+      if (dispositions.length > 0) {
+        const findByCategory = (cat: string, keywords?: string[]) => {
+          if (keywords && keywords.length > 0) {
+            const byKw = dispositions.find((d) =>
+              keywords.some((kw) => d.name.toLowerCase().includes(kw) || d.code.toLowerCase().includes(kw))
+            );
+            if (byKw) return byKw.id;
+          }
+          return dispositions.find((d) => d.category === cat)?.id || null;
+        };
+
+        if (/\b(not interested|stop|unsubscribe|no thanks|don't message|wrong number)\b/.test(combinedIn)) {
+          suggestedDispositionId = findByCategory("negative", ["not_interested", "not interested", "dnd"]);
+        } else if (/\b(call me|callback|call back|schedule|tomorrow|later)\b/.test(combinedIn)) {
+          suggestedDispositionId = findByCategory("neutral", ["callback", "follow", "follow_up"]);
+        } else if (/\b(interested|fee|fees|admission|enroll|apply|yes|details|brochure|visit|join)\b/.test(combinedIn)) {
+          suggestedDispositionId = findByCategory("positive", ["interested", "hot", "qualified", "enrolled"]);
+        } else if (inMessages.length === 0 && outMessages.length > 0) {
+          suggestedDispositionId = findByCategory("unreachable", ["no_response", "unreachable", "nr"]);
+        }
+      }
+
+      return { summary, suggestedDispositionId };
+    };
+
+    const cfg = this.getRawSettings();
+    if (!cfg.raw_api_key || messages.length === 0) {
+      return buildFallback();
+    }
+
+    const transcript = messages
+      .slice(-30)
+      .map((m) => `[${m.direction === "inbound" ? "Customer" : "Agent"}] ${String(m.body || "").trim()}`)
+      .join("\n");
+
+    const dispList = dispositions.map((d) => ({
+      id: d.id,
+      name: d.name,
+      code: d.code,
+      category: d.category,
+    }));
+
+    const systemPrompt = `You are a CRM assistant summarizing a completed WhatsApp conversation.
+Return strictly valid JSON:
+{
+  "summary": "Concise 1-3 sentence summary of the conversation, customer intent, and outcome.",
+  "suggestedDispositionId": "Exact disposition id from the provided list that best matches the outcome, or null if unclear"
+}`;
+
+    const userPrompt = `Lead Name: ${params.leadName || "Unknown"}
+Active Dispositions:
+${JSON.stringify(dispList)}
+
+Transcript:
+${transcript}`;
+
+    try {
+      const res = await fetch(
+        `${GEMINI_API_BASE}/${encodeURIComponent(cfg.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.raw_api_key)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: {
+              temperature: 0.2,
+              maxOutputTokens: 300,
+              responseMimeType: "application/json",
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        return buildFallback();
+      }
+      const json = await res.json().catch(() => ({}));
+      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) {
+        return buildFallback();
+      }
+
+      let parsed: any;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        const cleaned = String(rawText)
+          .replace(/^```json\s*/i, "")
+          .replace(/```$/i, "")
+          .trim();
+        parsed = JSON.parse(cleaned);
+      }
+
+      const summary = String(parsed?.summary || "").trim();
+      const rawDispId = parsed?.suggestedDispositionId ? String(parsed.suggestedDispositionId).trim() : null;
+      const validDisp = rawDispId
+        ? dispositions.find((d) => d.id === rawDispId || d.code === rawDispId || d.name === rawDispId)
+        : null;
+
+      if (!summary) {
+        return buildFallback();
+      }
+
+      return {
+        summary,
+        suggestedDispositionId: validDisp ? validDisp.id : null,
+      };
+    } catch {
+      return buildFallback();
+    }
+  },
 };

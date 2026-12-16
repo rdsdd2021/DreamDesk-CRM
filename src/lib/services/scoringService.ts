@@ -5,9 +5,19 @@ import {
   SubDisposition,
   ScoringRule,
   ScoreBreakdown,
+  HealthPillarConfig,
+  HealthPillarId,
 } from "@/types/crm";
 
 export const DEFAULT_BASELINE_FIELDS: string[] = [];
+
+export const DEFAULT_HEALTH_PILLARS: HealthPillarConfig[] = [
+  { id: "profile_fit", label: "Profile Fit", enabled: true },
+  { id: "outcomes", label: "Outcomes", enabled: true },
+  { id: "engagement", label: "Engagement", enabled: true },
+  { id: "reachability", label: "Reachability", enabled: true },
+  { id: "custom_rules", label: "Custom Rules", enabled: false },
+];
 
 export const DEFAULT_SCORING_CONFIG: LeadScoringPolicyConfig = {
   academic_weight: 40,
@@ -25,6 +35,8 @@ export const DEFAULT_SCORING_CONFIG: LeadScoringPolicyConfig = {
   points_per_whatsapp_reply: 5,
   penalty_per_not_received: 3,
   rules: [],
+  health_pillars: DEFAULT_HEALTH_PILLARS.map((p) => ({ ...p })),
+  auto_hide_zero_weight: true,
 };
 
 const GLOBAL_POLICY_ID = "lead_scoring_policy";
@@ -45,6 +57,7 @@ export interface ScoringCaches {
   subDispCache?: Map<string, SubDisposition>;
   callSyncCache?: Map<number, CallSyncStats>;
   policySource?: "campaign" | "global";
+  maxAttempts?: number;
 }
 
 function getPolicyId(campaignId?: string | null): string {
@@ -67,8 +80,48 @@ function normalizeRules(rules: any): ScoringRule[] {
     }));
 }
 
+function normalizeHealthPillars(
+  pillars: unknown,
+  fallback: HealthPillarConfig[] = DEFAULT_HEALTH_PILLARS
+): HealthPillarConfig[] {
+  const base = Array.isArray(fallback) && fallback.length > 0 ? fallback : DEFAULT_HEALTH_PILLARS;
+  if (!Array.isArray(pillars)) {
+    return base.map((p) => ({ ...p }));
+  }
+
+  const validIds = new Set<HealthPillarId>(DEFAULT_HEALTH_PILLARS.map((p) => p.id));
+  const byId = new Map<HealthPillarId, HealthPillarConfig>();
+
+  for (const item of pillars) {
+    if (!item || typeof item !== "object") continue;
+    const rawId = String((item as any).id || "") as HealthPillarId;
+    if (!validIds.has(rawId)) continue;
+    const fallbackPillar =
+      base.find((p) => p.id === rawId) ||
+      DEFAULT_HEALTH_PILLARS.find((p) => p.id === rawId)!;
+    byId.set(rawId, {
+      id: rawId,
+      label:
+        typeof (item as any).label === "string" && (item as any).label.trim()
+          ? (item as any).label.trim()
+          : fallbackPillar.label,
+      enabled:
+        (item as any).enabled !== undefined
+          ? Boolean((item as any).enabled)
+          : fallbackPillar.enabled,
+    });
+  }
+
+  return DEFAULT_HEALTH_PILLARS.map((def) => {
+    const matched = byId.get(def.id);
+    if (matched) return matched;
+    const fb = base.find((p) => p.id === def.id);
+    return fb ? { ...fb } : { ...def };
+  });
+}
+
 function normalizeConfig(
-  parsed: Partial<LeadScoringPolicyConfig>,
+  parsed: Partial<LeadScoringPolicyConfig> & { profile_weight?: number },
   fallback: LeadScoringPolicyConfig = DEFAULT_SCORING_CONFIG
 ): LeadScoringPolicyConfig {
   const baselineFields = Array.isArray(parsed.baseline_fields)
@@ -76,7 +129,9 @@ function normalizeConfig(
     : fallback.baseline_fields || [...DEFAULT_BASELINE_FIELDS];
 
   return {
-    academic_weight: Number(parsed.academic_weight ?? fallback.academic_weight),
+    academic_weight: Number(
+      parsed.profile_weight ?? parsed.academic_weight ?? fallback.academic_weight
+    ),
     disposition_weight: Number(parsed.disposition_weight ?? fallback.disposition_weight),
     attempt_penalty: Number(parsed.attempt_penalty ?? fallback.attempt_penalty),
     high_intent_threshold: Number(parsed.high_intent_threshold ?? fallback.high_intent_threshold),
@@ -97,6 +152,13 @@ function normalizeConfig(
       parsed.rules !== undefined
         ? normalizeRules(parsed.rules)
         : normalizeRules(fallback.rules || []),
+    health_pillars: normalizeHealthPillars(parsed.health_pillars, fallback.health_pillars),
+    auto_hide_zero_weight:
+      parsed.auto_hide_zero_weight !== undefined
+        ? Boolean(parsed.auto_hide_zero_weight)
+        : fallback.auto_hide_zero_weight !== undefined
+          ? Boolean(fallback.auto_hide_zero_weight)
+          : true,
   };
 }
 
@@ -337,6 +399,23 @@ export class ScoringService {
     return merged;
   }
 
+  private static getActiveMaxAttempts(): number {
+    try {
+      const db = getDatabase();
+      const row = db
+        .prepare("SELECT config FROM crm_policies WHERE id = 'dialer_retry_policy' AND is_enabled = 1")
+        .get() as { config: string } | undefined;
+      if (row?.config) {
+        const parsed = JSON.parse(row.config);
+        const max = Number(parsed.max_attempts);
+        if (Number.isFinite(max) && max > 0) return max;
+      }
+    } catch {
+      // fall back to default 3
+    }
+    return 3;
+  }
+
   /**
    * Computes the 0–100 composite ranking score along with a detailed breakdown.
    */
@@ -531,6 +610,7 @@ export class ScoringService {
 
     // 4. Dial Attempt Penalties
     const attempts = Math.max(0, Number(lead.attempt_count || 0));
+    const maxAttempts = caches?.maxAttempts ?? this.getActiveMaxAttempts();
     const attemptPenalty = attempts * cfg.attempt_penalty;
 
     // 5. Composite clamped integer
@@ -568,6 +648,7 @@ export class ScoringService {
         },
         matched_rules: matchedRules,
         attempt_count: attempts,
+        max_attempts: maxAttempts,
         attempt_penalty: attemptPenalty,
         campaign_id: lead.campaign_id ?? null,
         policy_source: policySource,
@@ -796,6 +877,7 @@ export class ScoringService {
       dispCache: dispMap,
       subDispCache: subDispMap,
       callSyncCache: callSyncMap,
+      maxAttempts: this.getActiveMaxAttempts(),
     };
 
     let totalScoreSum = 0;

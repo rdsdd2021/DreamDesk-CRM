@@ -125,6 +125,11 @@ export function WhatsAppInboxWorkspace({
     evolution_api_key: "",
     evolution_instance: "dreamdesk",
     is_connected: false,
+    session_logging_enabled: true,
+    session_timeout_minutes: 180,
+    ai_auto_summarize_on_end: true,
+    ai_auto_apply_disposition: false,
+    ai_recalculate_score: true,
   });
   const [showMetaGuide, setShowMetaGuide] = useState(false);
   const [evoQrBase64, setEvoQrBase64] = useState<string | null>(null);
@@ -133,6 +138,7 @@ export function WhatsAppInboxWorkspace({
   const [savingSettings, setSavingSettings] = useState(false);
   const [testingConn, setTestingConn] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
+  const [endingSession, setEndingSession] = useState(false);
 
   // AI Copilot & Knowledge Base state
   const [aiAssist, setAiAssist] = useState<WhatsAppAiAssistResult | null>(null);
@@ -472,6 +478,29 @@ export function WhatsAppInboxWorkspace({
       setActiveConv((prev) => (prev ? { ...prev, status: next } : prev));
       setConversations((prev) => prev.map((c) => (c.id === activeConv.id ? { ...c, status: next } : c)));
       onShowToast?.(`Conversation marked ${next}`, "success");
+    }
+  };
+
+  const handleEndSession = async () => {
+    if (!activeConv) return;
+    setEndingSession(true);
+    try {
+      const res = await fetch(`/api/whatsapp/conversations/${activeConv.id}/end-session`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to finish & summarize session");
+      onShowToast?.(
+        data.summary
+          ? `Session finished & summarized: ${String(data.summary).slice(0, 90)}`
+          : data.message || "WhatsApp session finished & summarized",
+        "success"
+      );
+      await Promise.all([loadConversations(), loadThread(activeConv.id, true)]);
+    } catch (err: any) {
+      onShowToast?.(err?.message || "Failed to finish & summarize session", "error");
+    } finally {
+      setEndingSession(false);
     }
   };
 
@@ -998,6 +1027,24 @@ export function WhatsAppInboxWorkspace({
                           </option>
                         ))}
                       </select>
+                    )}
+                    {activeConv.status !== "resolved" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={endingSession}
+                        onClick={handleEndSession}
+                        className="h-8 text-xs gap-1 cursor-pointer border-primary/30 text-primary hover:bg-primary/10"
+                        title="End current WhatsApp session and generate AI summary"
+                      >
+                        {endingSession ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>{endingSession ? "Summarizing..." : "Finish & Summarize"}</span>
+                      </Button>
                     )}
                     <Button
                       type="button"
@@ -1647,6 +1694,79 @@ export function WhatsAppInboxWorkspace({
                 {copiedWebhook ? <Check className="w-3.5 h-3.5 text-foreground" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedWebhook ? "Copied" : "Copy"}</span>
               </Button>
+            </div>
+          </div>
+
+          <div className="p-3 rounded-lg bg-muted/30 border border-border space-y-2.5 text-xs shadow-none">
+            <div className="font-semibold text-foreground flex items-center gap-1.5">
+              <Settings2 className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>Session Logging &amp; AI Summarization</span>
+            </div>
+            <div className="space-y-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.session_logging_enabled ?? true}
+                  onChange={(e) =>
+                    setSettings({ ...settings, session_logging_enabled: e.target.checked })
+                  }
+                  className="rounded border-border"
+                />
+                <span className="text-foreground">Group WhatsApp messages into conversation sessions</span>
+              </label>
+
+              <div className="flex items-center justify-between gap-3">
+                <label className="text-foreground">Session inactivity timeout (minutes)</label>
+                <Input
+                  type="number"
+                  min={5}
+                  max={1440}
+                  value={settings.session_timeout_minutes ?? 180}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      session_timeout_minutes: Math.max(5, Number(e.target.value) || 180),
+                    })
+                  }
+                  className="h-8 w-24 text-xs tabular-nums"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.ai_auto_summarize_on_end ?? true}
+                  onChange={(e) =>
+                    setSettings({ ...settings, ai_auto_summarize_on_end: e.target.checked })
+                  }
+                  className="rounded border-border"
+                />
+                <span className="text-foreground">AI auto-summarize conversation when ended</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.ai_auto_apply_disposition ?? false}
+                  onChange={(e) =>
+                    setSettings({ ...settings, ai_auto_apply_disposition: e.target.checked })
+                  }
+                  className="rounded border-border"
+                />
+                <span className="text-foreground">AI auto-assign disposition when summarized</span>
+              </label>
+
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.ai_recalculate_score ?? true}
+                  onChange={(e) =>
+                    setSettings({ ...settings, ai_recalculate_score: e.target.checked })
+                  }
+                  className="rounded border-border"
+                />
+                <span className="text-foreground">Recalculate lead score when session ends</span>
+              </label>
             </div>
           </div>
 

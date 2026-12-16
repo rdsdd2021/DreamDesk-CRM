@@ -26,6 +26,12 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { InfoTip } from "@/components/ui/InfoTip";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { HelpCircle } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -68,11 +74,33 @@ const LEAD_STATUS_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "connected", label: "Connected" },
   { value: "completed", label: "Completed" },
   { value: "no_answer", label: "No Answer" },
-  { value: "busy", label: "Busy" },
   { value: "quick_hangup", label: "Quick Hangup" },
+  { value: "busy", label: "Busy" },
   { value: "rejected", label: "Rejected" },
+  { value: "unreachable", label: "Unreachable" },
+  { value: "invalid_number", label: "Invalid Number" },
   { value: "failed", label: "Failed" },
 ];
+
+const STATUS_GUIDE: Array<{ status: string; label: string; description: string }> = [
+  { status: "pending", label: "Pending", description: "Queued and waiting for an available trunk channel." },
+  { status: "dialing", label: "Dialing", description: "Initiating outbound call request to Smartflo." },
+  { status: "ringing", label: "Ringing", description: "Call originated; recipient's phone is ringing." },
+  { status: "connected", label: "Connected", description: "Call active; waiting for final Smartflo CDR." },
+  { status: "completed", label: "Completed", description: "Answered by recipient (talk time > 0s or DTMF pressed)." },
+  { status: "no_answer", label: "No Answer", description: "Rang out with no pickup before timeout." },
+  { status: "quick_hangup", label: "Quick Hangup", description: "Ended with Normal clearing before pickup (0s talk, no DTMF)." },
+  { status: "busy", label: "Busy", description: "Recipient's line was busy." },
+  { status: "rejected", label: "Rejected", description: "Recipient declined or cut the call." },
+  { status: "unreachable", label: "Unreachable", description: "Switched off, out of coverage, or unallocated." },
+  { status: "invalid_number", label: "Invalid Number", description: "Phone number rejected as invalid by carrier." },
+  { status: "failed", label: "Failed", description: "Smartflo rejected the call originate request (API/DID error)." },
+  { status: "interrupted", label: "Interrupted", description: "In-flight call interrupted by stop or server restart." },
+];
+
+const STATUS_DESCRIPTION_MAP: Record<string, string> = Object.fromEntries(
+  STATUS_GUIDE.map((item) => [item.status, item.description])
+);
 
 export function CampaignDetailView({
   campaign,
@@ -503,6 +531,33 @@ export function CampaignDetailView({
                 ))}
               </SelectContent>
             </Select>
+
+            <Popover>
+              <PopoverTrigger className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-border bg-background text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted/40 cursor-pointer">
+                <HelpCircle className="w-3.5 h-3.5" />
+                <span>Status Guide</span>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-80 p-3">
+                <div className="space-y-2">
+                  <div className="text-xs font-semibold text-foreground border-b border-border pb-1.5">
+                    Call Status Meanings
+                  </div>
+                  <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+                    {STATUS_GUIDE.map((item) => (
+                      <div key={item.status} className="flex items-start gap-2 text-[11px]">
+                        <StatusDotBadge
+                          tone={LEAD_STATUS_TONE[item.status] || "neutral"}
+                          className="shrink-0 mt-0.5"
+                        >
+                          {item.label}
+                        </StatusDotBadge>
+                        <span className="text-muted-foreground leading-snug">{item.description}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
           </div>
 
           <div className="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
@@ -577,7 +632,11 @@ export function CampaignDetailView({
                           )}
                         </td>
                         <td className="px-3 py-1.5 border-r border-border whitespace-nowrap">
-                          <StatusDotBadge tone={tone} className="capitalize">
+                          <StatusDotBadge
+                            tone={tone}
+                            className="capitalize"
+                            title={STATUS_DESCRIPTION_MAP[row.status] || formatStatusLabel(row.status)}
+                          >
                             {formatStatusLabel(row.status)}
                           </StatusDotBadge>
                         </td>

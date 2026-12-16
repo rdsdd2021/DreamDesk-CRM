@@ -6,6 +6,8 @@ import { CallSyncService } from "@/lib/services/callSyncService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { getDatabase } from "@/lib/db/database";
 
+const ALLOWED_LINKABLE_ACTIVITY_TYPES = new Set(["call", "whatsapp", "communication", "voice_broadcast"]);
+
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -39,9 +41,54 @@ export async function POST(
       call_source,
       other_phone_channel,
       other_phone_call_id,
+      linked_activity_id,
     } = body;
 
     const db = getDatabase();
+
+    let resolvedLinkedActivityId: number | null = null;
+    let linkedMeta: Record<string, any> = {};
+    if (linked_activity_id !== undefined && linked_activity_id !== null && linked_activity_id !== "") {
+      const parsedLinkedId = Number(linked_activity_id);
+      if (!Number.isInteger(parsedLinkedId) || parsedLinkedId <= 0) {
+        return NextResponse.json({ error: "Invalid linked_activity_id" }, { status: 400 });
+      }
+      const linkedActivity = db
+        .prepare("SELECT id, activity_type, metadata FROM lead_activities WHERE id = ? AND lead_id = ?")
+        .get(parsedLinkedId, leadId) as
+        | { id: number; activity_type?: string | null; metadata?: string | null }
+        | undefined;
+      if (!linkedActivity) {
+        return NextResponse.json({ error: "Linked activity not found" }, { status: 404 });
+      }
+      if (!ALLOWED_LINKABLE_ACTIVITY_TYPES.has(String(linkedActivity.activity_type || "").toLowerCase())) {
+        return NextResponse.json(
+          { error: "Dispositions can only be attached to call, WhatsApp, or voice broadcast activities." },
+          { status: 400 }
+        );
+      }
+      resolvedLinkedActivityId = linkedActivity.id;
+      if (linkedActivity.metadata) {
+        try {
+          linkedMeta = JSON.parse(linkedActivity.metadata) || {};
+        } catch {}
+      }
+    }
+
+    const explicitCallLogId =
+      typeof call_log_id === "number" && Number.isFinite(call_log_id) && call_log_id > 0
+        ? call_log_id
+        : undefined;
+    const linkedCallLogId =
+      typeof linkedMeta.call_log_id === "number" &&
+      Number.isFinite(linkedMeta.call_log_id) &&
+      linkedMeta.call_log_id > 0
+        ? linkedMeta.call_log_id
+        : Number.isFinite(Number(linkedMeta.call_log_id)) && Number(linkedMeta.call_log_id) > 0
+          ? Number(linkedMeta.call_log_id)
+          : undefined;
+    const adoptedFromLinked = explicitCallLogId === undefined && linkedCallLogId !== undefined;
+    const effectiveCallLogId = explicitCallLogId ?? linkedCallLogId;
 
     // Relaxed counselor IDOR check: allow assigned counselor OR Caller B with a synced call on this lead in last 24h (or matching call_log_id)
     if (!session.permissions.canViewAllLeads && lead.assigned_to !== session.user.id) {
@@ -53,7 +100,7 @@ export async function POST(
              AND (call_timestamp >= ? OR id = ?)
            LIMIT 1`
         )
-        .get(leadId, session.user.id, cutoff24h, Number(call_log_id) || -1);
+        .get(leadId, session.user.id, cutoff24h, Number(effectiveCallLogId) || -1);
       if (!callerBCall) {
         return NextResponse.json(
           { error: "Access denied. You can only log dispositions for your assigned leads." },
@@ -62,12 +109,22 @@ export async function POST(
       }
     }
 
-    const validCallSources = new Set(["callsync", "other_phone", "whatsapp", "in_person"]);
+    const validCallSources = new Set(["callsync", "other_phone", "whatsapp", "in_person", "activity"]);
     const validOtherChannels = new Set(["personal_sim", "whatsapp", "alternate_number", "in_person"]);
-    const normalizedCallSource: "callsync" | "other_phone" | "whatsapp" | "in_person" =
+    let normalizedCallSource: "callsync" | "other_phone" | "whatsapp" | "in_person" | "activity" =
       typeof call_source === "string" && validCallSources.has(call_source)
         ? (call_source as any)
         : "callsync";
+    if (adoptedFromLinked) {
+      normalizedCallSource = "callsync";
+    } else if (
+      resolvedLinkedActivityId !== null &&
+      effectiveCallLogId === undefined &&
+      normalizedCallSource !== "other_phone" &&
+      (typeof call_source !== "string" || !validCallSources.has(call_source) || call_source === "callsync" || call_source === "activity")
+    ) {
+      normalizedCallSource = "activity";
+    }
     const normalizedOtherChannel: string | null =
       typeof other_phone_channel === "string" && validOtherChannels.has(other_phone_channel)
         ? other_phone_channel
@@ -88,6 +145,43 @@ export async function POST(
       dispRow?.category === "unreachable" ||
       ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(dispRow?.code || "");
 
+    // Read caller guardrail policy
+    let enforceCooldownLock = true;
+    let otherPhoneWindowMinutes = 30;
+    let requireCallLogStrict = false;
+    try {
+      const guardrailRow = db
+        .prepare("SELECT is_enabled, config FROM crm_policies WHERE id = 'call_verification_guardrail'")
+        .get() as { is_enabled: number; config: string } | undefined;
+      if (guardrailRow) {
+        if (!guardrailRow.is_enabled) {
+          enforceCooldownLock = false;
+          otherPhoneWindowMinutes = 24 * 60;
+          requireCallLogStrict = false;
+        } else if (guardrailRow.config) {
+          const gCfg = JSON.parse(guardrailRow.config);
+          if (typeof gCfg.enforce_cooldown_lock === "boolean") enforceCooldownLock = gCfg.enforce_cooldown_lock;
+          if (typeof gCfg.other_phone_window_minutes === "number" && gCfg.other_phone_window_minutes > 0) {
+            otherPhoneWindowMinutes = gCfg.other_phone_window_minutes;
+          }
+          if (typeof gCfg.require_call_log_strict === "boolean") requireCallLogStrict = gCfg.require_call_log_strict;
+        }
+      }
+    } catch {}
+
+    // Enforce cooldown lock for non-admin/non-team_lead callers on unreachable attempts
+    const isManager = ["admin", "team_lead"].includes(session.user.role);
+    if (isUnreachableOutcome && enforceCooldownLock && !isManager && lead.cooldown_until) {
+      const cdMs = new Date(lead.cooldown_until).getTime();
+      if (!Number.isNaN(cdMs) && cdMs > Date.now()) {
+        const retryAt = new Date(cdMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        return NextResponse.json(
+          { error: `Cooldown active until ${retryAt}. Wait for the retry window before logging another unreachable attempt.` },
+          { status: 409 }
+        );
+      }
+    }
+
     let callVerified: true | "pending" | "exempt" | null = null;
     let resolvedCallLogId: number | null = null;
     let verificationFlag:
@@ -105,19 +199,19 @@ export async function POST(
         );
       }
 
-      const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const cutoffOtherIso = new Date(Date.now() - otherPhoneWindowMinutes * 60 * 1000).toISOString();
       const unlinkedCall = db
         .prepare(
           `SELECT id, duration_sec FROM callsync_logs
            WHERE id = ? AND user_id = ? AND lead_id IS NULL AND call_timestamp >= ?`
         )
-        .get(requestedUnlinkedId, session.user.id, cutoff24h) as
+        .get(requestedUnlinkedId, session.user.id, cutoffOtherIso) as
         | { id: number; duration_sec: number }
         | undefined;
 
       if (!unlinkedCall) {
         return NextResponse.json(
-          { error: "Selected call is not an unlinked call from your own CallSync log in the last 24 hours." },
+          { error: `Selected call is not an unlinked call from your CallSync log in the last ${otherPhoneWindowMinutes} minutes.` },
           { status: 400 }
         );
       }
@@ -138,10 +232,10 @@ export async function POST(
     } else if (normalizedCallSource !== "callsync") {
       callVerified = "exempt";
     } else {
-      if (typeof call_log_id === "number" && Number.isFinite(call_log_id) && call_log_id > 0) {
+      if (typeof effectiveCallLogId === "number" && Number.isFinite(effectiveCallLogId) && effectiveCallLogId > 0) {
         const matchedCall = db
           .prepare("SELECT id, duration_sec FROM callsync_logs WHERE id = ? AND lead_id = ?")
-          .get(call_log_id, leadId) as { id: number; duration_sec: number } | undefined;
+          .get(effectiveCallLogId, leadId) as { id: number; duration_sec: number } | undefined;
         if (matchedCall) {
           resolvedCallLogId = matchedCall.id;
           callVerified = true;
@@ -156,22 +250,8 @@ export async function POST(
       }
 
       const csCfg = CallSyncService.getRawSettings();
-      if (resolvedCallLogId === null && csCfg.is_enabled && csCfg.company_key) {
-        // Skip blocking syncNow() if synced < 45s ago
-        const lastSyncedMs = csCfg.last_synced_at
-          ? new Date(
-              /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(csCfg.last_synced_at.trim())
-                ? csCfg.last_synced_at.trim().replace(" ", "T") + "Z"
-                : csCfg.last_synced_at
-            ).getTime()
-          : 0;
-        const syncedRecently = !Number.isNaN(lastSyncedMs) && Date.now() - lastSyncedMs < 45_000;
-        if (!syncedRecently) {
-          void CallSyncService.syncNow({
-            onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
-          }).catch(() => {});
-        }
 
+      const findAutoCallMatch = () => {
         const nowMs = Date.now();
         const recentCalls = CallSyncService.getRecentCallsForLead(leadId, 10);
         const unloggedInWindow = recentCalls.filter((c) => {
@@ -181,16 +261,85 @@ export async function POST(
         });
 
         // Avoid prematurely locking Connected outcomes to 0..4s calls when call_log_id is omitted
-        const autoCall = isUnreachableOutcome
+        return isUnreachableOutcome
           ? unloggedInWindow.find((c) => Number(c.duration_sec || 0) === 0) ||
-            unloggedInWindow.find((c) => Number(c.duration_sec || 0) < CallSyncService.MIN_CONNECTED_SEC)
+              unloggedInWindow.find((c) => Number(c.duration_sec || 0) < CallSyncService.MIN_CONNECTED_SEC)
           : unloggedInWindow.find((c) => Number(c.duration_sec || 0) >= CallSyncService.MIN_CONNECTED_SEC);
+      };
 
-        if (autoCall) {
-          resolvedCallLogId = autoCall.id;
+      // 1. Always check existing synced CallSync logs first (even if background auto-sync is off)
+      if (resolvedCallLogId === null) {
+        const existingAutoCall = findAutoCallMatch();
+        if (existingAutoCall) {
+          resolvedCallLogId = existingAutoCall.id;
           callVerified = true;
+          const dur = Number(existingAutoCall.duration_sec || 0);
+          if (!isUnreachableOutcome) {
+            if (dur === 0) verificationFlag = "mismatch_unanswered";
+            else if (dur < CallSyncService.MIN_CONNECTED_SEC) verificationFlag = "mismatch_short_call";
+          } else if (dur >= CallSyncService.MIN_CONNECTED_SEC) {
+            verificationFlag = "mismatch_connected_rnr";
+          }
+        }
+      }
+
+      // 2. If CallSync is configured & enabled and no match was found yet, run a bounded (3s) sync then re-check
+      if (resolvedCallLogId === null && csCfg.is_enabled && csCfg.company_key) {
+        const lastSyncedMs = csCfg.last_synced_at
+          ? new Date(
+              /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(csCfg.last_synced_at.trim())
+                ? csCfg.last_synced_at.trim().replace(" ", "T") + "Z"
+                : csCfg.last_synced_at
+            ).getTime()
+          : 0;
+        const syncedRecently = !Number.isNaN(lastSyncedMs) && Date.now() - lastSyncedMs < 15_000;
+        if (!syncedRecently) {
+          await Promise.race([
+            CallSyncService.syncNow({
+              onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
+            }).catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 3000)),
+          ]);
+        }
+
+        const freshAutoCall = findAutoCallMatch();
+        if (freshAutoCall) {
+          resolvedCallLogId = freshAutoCall.id;
+          callVerified = true;
+          const dur = Number(freshAutoCall.duration_sec || 0);
+          if (!isUnreachableOutcome) {
+            if (dur === 0) verificationFlag = "mismatch_unanswered";
+            else if (dur < CallSyncService.MIN_CONNECTED_SEC) verificationFlag = "mismatch_short_call";
+          } else if (dur >= CallSyncService.MIN_CONNECTED_SEC) {
+            verificationFlag = "mismatch_connected_rnr";
+          }
         } else {
+          if (requireCallLogStrict && isUnreachableOutcome && !isManager) {
+            return NextResponse.json(
+              { error: "No matching CallSync call found yet. Please dial the number first or click Sync CallSync." },
+              { status: 400 }
+            );
+          }
           callVerified = "pending";
+        }
+      } else if (resolvedCallLogId === null) {
+        // CallSync auto-sync is off: check if there's a recent Voice Broadcast call for this lead; otherwise mark exempt
+        try {
+          const cutoff15m = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+          const recentVb = db
+            .prepare(
+              `SELECT id, duration FROM vb_campaign_leads
+               WHERE crm_lead_id = ? AND completed_at >= ?
+               ORDER BY completed_at DESC LIMIT 1`
+            )
+            .get(leadId, cutoff15m) as { id: string; duration: number } | undefined;
+          if (recentVb) {
+            callVerified = true;
+          } else {
+            callVerified = "exempt";
+          }
+        } catch {
+          callVerified = "exempt";
         }
       }
     }
@@ -210,7 +359,8 @@ export async function POST(
       callVerified !== null ||
       resolvedCallLogId !== null ||
       normalizedCallSource !== "callsync" ||
-      normalizedOtherChannel !== null
+      normalizedOtherChannel !== null ||
+      resolvedLinkedActivityId !== null
     ) {
       try {
         const latestDisp = db
@@ -230,6 +380,7 @@ export async function POST(
           if (verificationFlag !== null) meta.verification_flag = verificationFlag;
           meta.call_source = normalizedCallSource;
           if (normalizedOtherChannel) meta.other_phone_channel = normalizedOtherChannel;
+          if (resolvedLinkedActivityId !== null) meta.linked_activity_id = resolvedLinkedActivityId;
           db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
             JSON.stringify(meta),
             latestDisp.id

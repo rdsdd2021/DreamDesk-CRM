@@ -824,6 +824,7 @@ export class CallSyncService {
     }
 
     this.reconcileAllPendingDispositions();
+    await this.resolveActiveCallWatches();
     if (touchedLeadIds.size > 0) {
       try {
         ScoringService.recalculateLeads(Array.from(touchedLeadIds));
@@ -836,6 +837,304 @@ export class CallSyncService {
     }
 
     return { synced, matched, unmatched };
+  }
+
+  static getActiveWatchForLead(leadId: number, userId?: string): any | null {
+    const db = getDatabase();
+    const nowIso = new Date().toISOString();
+    // Expire stale waiting watches for this lead first
+    db.prepare(
+      `UPDATE call_log_watches
+       SET status = 'expired', resolved_at = CURRENT_TIMESTAMP
+       WHERE lead_id = ? AND status = 'waiting' AND expires_at <= ?`
+    ).run(leadId, nowIso);
+
+    const row = userId
+      ? db
+          .prepare(
+            `SELECT * FROM call_log_watches
+             WHERE lead_id = ? AND user_id = ? AND status = 'waiting'
+             ORDER BY created_at DESC LIMIT 1`
+          )
+          .get(leadId, userId)
+      : db
+          .prepare(
+            `SELECT * FROM call_log_watches
+             WHERE lead_id = ? AND status = 'waiting'
+             ORDER BY created_at DESC LIMIT 1`
+          )
+          .get(leadId);
+    return row || null;
+  }
+
+  static createCallWatch(leadId: number, user: User, durationMinutes = 10): any {
+    const db = getDatabase();
+    const mins = durationMinutes === 5 ? 5 : 10;
+    const existing = this.getActiveWatchForLead(leadId, user.id);
+    if (existing) {
+      this.ensureActiveWatchPoller();
+      return existing;
+    }
+
+    const lead = db
+      .prepare("SELECT id, phone, alternate_contacts FROM leads WHERE id = ?")
+      .get(leadId) as { id: number; phone?: string | null; alternate_contacts?: string | null } | undefined;
+    if (!lead) {
+      throw new Error(`Lead #${leadId} not found.`);
+    }
+
+    const cc = getDefaultCountryCode();
+    const phoneSet = new Set<string>();
+    const addPhone = (raw?: string | null) => {
+      if (!raw) return;
+      const norm = normalizeAndValidatePhone(raw, cc);
+      if (norm.local10) phoneSet.add(norm.local10);
+      else if (norm.digits) phoneSet.add(norm.digits.slice(-10));
+    };
+
+    addPhone(lead.phone);
+    if (lead.alternate_contacts) {
+      try {
+        const parsed = JSON.parse(lead.alternate_contacts);
+        if (Array.isArray(parsed)) {
+          for (const c of parsed) {
+            addPhone(typeof c === "string" ? c : c?.phone);
+          }
+        }
+      } catch {}
+    }
+
+    const id = `cw_${crypto.randomBytes(6).toString("hex")}`;
+    const createdAtIso = new Date().toISOString();
+    const expiresAtIso = new Date(Date.now() + mins * 60 * 1000).toISOString();
+
+    db.prepare(
+      `INSERT INTO call_log_watches (id, lead_id, user_id, watched_phones, status, expires_at, created_at)
+       VALUES (?, ?, ?, ?, 'waiting', ?, ?)`
+    ).run(id, leadId, user.id, JSON.stringify(Array.from(phoneSet)), expiresAtIso, createdAtIso);
+
+    this.ensureActiveWatchPoller();
+    SyncService.publish("lead_updated", "call_watch_started", { entityId: leadId, userId: user.id });
+    return db.prepare("SELECT * FROM call_log_watches WHERE id = ?").get(id);
+  }
+
+  static cancelCallWatch(leadId: number, userId: string): boolean {
+    const db = getDatabase();
+    const res = db
+      .prepare(
+        `UPDATE call_log_watches
+         SET status = 'cancelled', resolved_at = CURRENT_TIMESTAMP
+         WHERE lead_id = ? AND user_id = ? AND status = 'waiting'`
+      )
+      .run(leadId, userId);
+    if (res.changes > 0) {
+      SyncService.publish("lead_updated", "call_watch_cancelled", { entityId: leadId, userId });
+    }
+    return res.changes > 0;
+  }
+
+  static ensureActiveWatchPoller(): void {
+    const g = globalThis as unknown as { __dreamdeskCallWatchTimer?: NodeJS.Timeout | null };
+    if (g.__dreamdeskCallWatchTimer) return;
+
+    g.__dreamdeskCallWatchTimer = setInterval(async () => {
+      try {
+        const db = getDatabase();
+        const nowIso = new Date().toISOString();
+        const activeCount = db
+          .prepare("SELECT COUNT(*) as c FROM call_log_watches WHERE status = 'waiting' AND expires_at > ?")
+          .get(nowIso) as { c: number };
+
+        if (!activeCount || activeCount.c === 0) {
+          await this.resolveActiveCallWatches();
+          if (g.__dreamdeskCallWatchTimer) {
+            clearInterval(g.__dreamdeskCallWatchTimer);
+            g.__dreamdeskCallWatchTimer = null;
+          }
+          return;
+        }
+
+        const cfg = this.getRawSettings();
+        if (cfg.company_key) {
+          await this.syncNow();
+        } else {
+          await this.resolveActiveCallWatches();
+        }
+      } catch (err) {
+        console.warn("[CallWatchPoller] tick error:", err);
+      }
+    }, 30_000);
+    g.__dreamdeskCallWatchTimer.unref?.();
+  }
+
+  static async resolveActiveCallWatches(): Promise<number> {
+    const db = getDatabase();
+    const nowIso = new Date().toISOString();
+
+    // 1. Expire timed-out watches cleanly (0 fake attempts, 0 cooldown)
+    const expiredRows = db
+      .prepare("SELECT id, lead_id, user_id FROM call_log_watches WHERE status = 'waiting' AND expires_at <= ?")
+      .all(nowIso) as { id: string; lead_id: number; user_id: string }[];
+
+    if (expiredRows.length > 0) {
+      const expireStmt = db.prepare(
+        "UPDATE call_log_watches SET status = 'expired', resolved_at = CURRENT_TIMESTAMP WHERE id = ?"
+      );
+      for (const ex of expiredRows) {
+        expireStmt.run(ex.id);
+        SyncService.publish("lead_updated", "call_watch_expired", { entityId: ex.lead_id, userId: ex.user_id });
+      }
+    }
+
+    // 2. Check remaining active waiting watches against callsync_logs
+    const activeWatches = db
+      .prepare("SELECT * FROM call_log_watches WHERE status = 'waiting' AND expires_at > ? ORDER BY created_at ASC")
+      .all(nowIso) as {
+      id: string;
+      lead_id: number;
+      user_id: string;
+      watched_phones: string;
+      created_at: string;
+    }[];
+
+    if (activeWatches.length === 0) return 0;
+
+    let resolvedCount = 0;
+    const { LeadsService } = await import("@/lib/services/leadsService");
+    const rnrDisp = db.prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' LIMIT 1").get() as
+      | { id: string; name: string }
+      | undefined;
+
+    for (const w of activeWatches) {
+      let phones: string[] = [];
+      try {
+        phones = JSON.parse(w.watched_phones || "[]");
+      } catch {}
+
+      const windowStartMs = parseUtcMs(w.created_at) - 60_000;
+      const windowStartIso = Number.isNaN(windowStartMs)
+        ? new Date(Date.now() - 11 * 60 * 1000).toISOString()
+        : new Date(windowStartMs).toISOString();
+
+      // Match by lead_id OR any watched 10-digit phone number
+      const candidates = db
+        .prepare(
+          `SELECT id, lead_id, phone_digits, call_type, duration_sec, call_timestamp
+           FROM callsync_logs
+           WHERE call_timestamp >= ?
+             AND (lead_id = ? OR substr(phone_digits, -10) IN (${phones.length > 0 ? phones.map(() => "?").join(",") : "''"}))
+           ORDER BY call_timestamp DESC LIMIT 10`
+        )
+        .all(windowStartIso, w.lead_id, ...phones) as {
+        id: number;
+        lead_id: number | null;
+        phone_digits: string;
+        call_type: string;
+        duration_sec: number;
+        call_timestamp: string;
+      }[];
+
+      // Skip calls already claimed by a lead_activity
+      const unclaimed = candidates.filter((c) => {
+        const claimed = db
+          .prepare(
+            `SELECT 1 FROM lead_activities
+             WHERE lead_id = ? AND activity_type IN ('disposition', 'call_attempt')
+               AND metadata LIKE ? LIMIT 1`
+          )
+          .get(w.lead_id, `%"call_log_id":${c.id}%`);
+        return !claimed;
+      });
+
+      // Prefer any connected call (>= MIN_CONNECTED_SEC) over unanswered/short-drop calls
+      const matchedCall =
+        unclaimed.find((c) => Number(c.duration_sec || 0) >= this.MIN_CONNECTED_SEC) ||
+        unclaimed[0];
+
+      if (!matchedCall) continue;
+
+      const watchUser = db
+        .prepare("SELECT id, name, email, role, status, avatar_color FROM users WHERE id = ?")
+        .get(w.user_id) as User | undefined;
+
+      const dur = Number(matchedCall.duration_sec || 0);
+      if (dur < this.MIN_CONNECTED_SEC) {
+        // Unanswered / 0..4s call -> auto-log Unreachable (RNR)
+        LeadsService.updateLeadDisposition(
+          w.lead_id,
+          rnrDisp?.id || "disp_rnr",
+          `Auto-logged from CallSync (${matchedCall.call_type}, ${dur}s)`,
+          null,
+          undefined,
+          null,
+          watchUser || null,
+          "unreachable"
+        );
+
+        const latestDisp = db
+          .prepare(
+            `SELECT id, metadata FROM lead_activities
+             WHERE lead_id = ? AND activity_type IN ('disposition', 'call_attempt')
+             ORDER BY id DESC LIMIT 1`
+          )
+          .get(w.lead_id) as { id: number; metadata?: string | null } | undefined;
+        if (latestDisp) {
+          let meta: Record<string, any> = {};
+          try {
+            meta = latestDisp.metadata ? JSON.parse(latestDisp.metadata) : {};
+          } catch {}
+          meta.call_verified = true;
+          meta.call_log_id = matchedCall.id;
+          meta.call_source = "callsync";
+          meta.auto_logged_from_watch = true;
+          db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
+            JSON.stringify(meta),
+            latestDisp.id
+          );
+        }
+
+        db.prepare(
+          "UPDATE call_log_watches SET status = 'matched_unreachable', matched_call_id = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?"
+        ).run(matchedCall.id, w.id);
+      } else {
+        // Connected >= 5s call -> update status to Contacted (if New) & notify caller for final outcome
+        const leadRow = db.prepare("SELECT status, name FROM leads WHERE id = ?").get(w.lead_id) as
+          | { status: string; name?: string | null }
+          | undefined;
+        if (leadRow && leadRow.status === "New") {
+          db.prepare(
+            "UPDATE leads SET status = 'Contacted', call_outcome = 'answered', cooldown_until = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?"
+          ).run(w.lead_id);
+          db.prepare(
+            `INSERT INTO lead_activities (lead_id, activity_type, title, description, old_value, new_value, metadata, performed_by_id, performed_by_name)
+             VALUES (?, 'stage_change', 'Stage Changed: New → Contacted', ?, 'New', 'Contacted', ?, ?, ?)`
+          ).run(
+            w.lead_id,
+            `Auto-updated after synced connected call (${dur}s). Please select final disposition.`,
+            JSON.stringify({ call_log_id: matchedCall.id, call_verified: true, auto_logged_from_watch: true }),
+            watchUser?.id || null,
+            watchUser?.name || "CallSync Watch"
+          );
+        }
+
+        try {
+          PushNotificationService.sendToUser(w.user_id, {
+            title: "Connected Call Synced",
+            body: `${leadRow?.name || `Lead #${w.lead_id}`} connected (${dur}s). Pick final disposition.`,
+            data: { leadId: w.lead_id, callLogId: matchedCall.id },
+          });
+        } catch {}
+
+        db.prepare(
+          "UPDATE call_log_watches SET status = 'matched_connected', matched_call_id = ?, resolved_at = CURRENT_TIMESTAMP WHERE id = ?"
+        ).run(matchedCall.id, w.id);
+      }
+
+      resolvedCount++;
+      SyncService.publish("lead_updated", "call_watch_resolved", { entityId: w.lead_id, userId: w.user_id });
+    }
+
+    return resolvedCount;
   }
 
   /**
@@ -1075,6 +1374,41 @@ export class CallSyncService {
         this.backfillCallActivityLink(db, leadId, match.call_timestamp, match.id);
       } else if (nowMs - dispMs > this.SYNC_GRACE_MS && (meta.call_verified === "pending" || meta.call_verified === undefined)) {
         meta.call_verified = false;
+        let autoRollback = true;
+        try {
+          const guardrailRow = db
+            .prepare("SELECT is_enabled, config FROM crm_policies WHERE id = 'call_verification_guardrail'")
+            .get() as { is_enabled: number; config: string } | undefined;
+          if (guardrailRow) {
+            if (!guardrailRow.is_enabled) autoRollback = false;
+            else if (guardrailRow.config) {
+              const gCfg = JSON.parse(guardrailRow.config);
+              if (typeof gCfg.auto_rollback_unverified === "boolean") autoRollback = gCfg.auto_rollback_unverified;
+            }
+          }
+        } catch {}
+
+        if (autoRollback && d.activity_type === "call_attempt" && !meta.rolled_back) {
+          meta.rolled_back = true;
+          const prevStatus = typeof meta.previous_status === "string" && meta.previous_status ? meta.previous_status : "New";
+          db.prepare(
+            `UPDATE leads
+             SET attempt_count = MAX(0, COALESCE(attempt_count, 0) - 1),
+                 cooldown_until = NULL,
+                 status = CASE WHEN status = 'Unreachable' THEN ? ELSE status END,
+                 updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?`
+          ).run(prevStatus, leadId);
+          db.prepare(
+            `INSERT INTO lead_activities (
+               lead_id, activity_type, title, description, old_value, new_value, performed_by_name
+             ) VALUES (?, 'stage_change', 'Unverified Attempt Rolled Back', ?, 'Unverified', ?, 'CallSync Guardrail')`
+          ).run(
+            leadId,
+            `Attempt #${meta.attempt_count ?? "?"} had no matching CallSync log after ${Math.round(this.SYNC_GRACE_MS / 60000)}m and was automatically rolled back.`,
+            prevStatus
+          );
+        }
         db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(JSON.stringify(meta), d.id);
       }
     }

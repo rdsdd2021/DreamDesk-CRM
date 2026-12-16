@@ -64,15 +64,16 @@ function classifyCdrOutcome(cdr: SmartfloCdrRecord | null): {
     isAnswered = true;
   } else if (answeredSec > 0) {
     isAnswered = true;
-  } else if (description.includes("call received") || detailedDesc.includes("call received")) {
-    isAnswered = true;
   } else if (rawStatus.includes("answer") || rawStatus.includes("connected")) {
     isAnswered = true;
   } else if (
+    !rawStatus.includes("missed") &&
+    !rawStatus.includes("fail") &&
     rawDuration >= 3 &&
-    !description.includes("missed by customer") &&
+    !description.includes("missed") &&
     !["no answer", "call rejected", "user busy"].includes(hangupLower)
   ) {
+    // Only fall back to call_duration when Smartflo did not mark the CDR as missed/failed
     isAnswered = true;
   }
 

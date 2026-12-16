@@ -2,7 +2,7 @@
 
 import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useRef } from "react";
-import { Lead, User, SchemaMeta, Disposition, DispositionCategory, Campaign, LeadActivity } from "@/types/crm";
+import { Lead, User, SchemaMeta, Disposition, DispositionCategory, Campaign, LeadActivity, ScoreBreakdown, LeadScoringPolicyConfig } from "@/types/crm";
 import {
   Sheet,
   SheetContent,
@@ -34,6 +34,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { WhatsAppChatPanel } from "@/components/crm/WhatsAppChatPanel";
 import { LeadTimeline } from "@/components/crm/LeadTimeline";
+import { LeadProfileHealthCard } from "@/components/crm/LeadProfileHealthCard";
 import { LeadAiCopilotBar } from "@/components/crm/LeadAiCopilotBar";
 import {
   DropdownMenu,
@@ -135,6 +136,8 @@ type CachedLeadDrawerData = {
   activities: LeadActivity[];
   calls: any[];
   lock: any | null;
+  scoreBreakdown?: ScoreBreakdown | null;
+  scoringConfig?: LeadScoringPolicyConfig | null;
   ts: number;
 };
 const LEAD_DRAWER_CACHE_TTL_MS = 30_000;
@@ -147,6 +150,8 @@ const setLeadCacheEntry = (leadId: number, entry: Partial<CachedLeadDrawerData>)
     activities: entry.activities ?? existing?.activities ?? [],
     calls: entry.calls ?? existing?.calls ?? [],
     lock: entry.lock !== undefined ? entry.lock : (existing?.lock ?? null),
+    scoreBreakdown: entry.scoreBreakdown !== undefined ? entry.scoreBreakdown : existing?.scoreBreakdown,
+    scoringConfig: entry.scoringConfig !== undefined ? entry.scoringConfig : existing?.scoringConfig,
     ts: Date.now(),
   };
   if (leadDrawerCache.has(leadId)) leadDrawerCache.delete(leadId);
@@ -280,8 +285,95 @@ export function EnhancedLeadDrawer({
   // Immutable Audit Trail Timeline State + Race-Condition Guards
   const [activities, setActivities] = useState<LeadActivity[]>([]);
   const [loadingActivities, setLoadingActivities] = useState(false);
+  const [scoreBreakdown, setScoreBreakdown] = useState<ScoreBreakdown | null>(null);
+  const [scoringConfig, setScoringConfig] = useState<LeadScoringPolicyConfig | null>(null);
   const activeLeadIdRef = useRef<number | null>(lead?.id ?? null);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const [callWatch, setCallWatch] = useState<{
+    id: string;
+    status: string;
+    expires_at: string;
+    watched_phones?: string;
+  } | null>(null);
+  const [watchDurationMins, setWatchDurationMins] = useState<5 | 10>(10);
+  const [togglingWatch, setTogglingWatch] = useState(false);
+  const [watchNowMs, setWatchNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!lead?.id) {
+      setCallWatch(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`/api/leads/${lead.id}/await-call`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled) setCallWatch(d?.watch || null);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [lead?.id]);
+
+  useEffect(() => {
+    if (!callWatch || callWatch.status !== "waiting" || !lead?.id) return;
+    const tickTimer = setInterval(() => setWatchNowMs(Date.now()), 1000);
+    const pollTimer = setInterval(async () => {
+      try {
+        const res = await fetch(`/api/leads/${lead.id}/await-call`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.watch) {
+          setCallWatch(null);
+          fetchActivities(lead.id);
+          fetchRecentCalls(lead.id);
+          fetchScoreBundle(lead.id);
+        } else {
+          setCallWatch(data.watch);
+        }
+      } catch {}
+    }, 15_000);
+    return () => {
+      clearInterval(tickTimer);
+      clearInterval(pollTimer);
+    };
+  }, [callWatch, lead?.id]);
+
+  const handleStartCallWatch = async () => {
+    if (!lead?.id) return;
+    setTogglingWatch(true);
+    try {
+      const res = await fetch(`/api/leads/${lead.id}/await-call`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ durationMinutes: watchDurationMins }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to start call log watch");
+      setCallWatch(data.watch || null);
+      setWatchNowMs(Date.now());
+      appToast.success(`Waiting ${watchDurationMins}m for CallSync log on linked numbers`);
+    } catch (err: unknown) {
+      appToast.error(err instanceof Error ? err.message : "Failed to start call log watch");
+    } finally {
+      setTogglingWatch(false);
+    }
+  };
+
+  const handleCancelCallWatch = async () => {
+    if (!lead?.id) return;
+    setTogglingWatch(true);
+    try {
+      await fetch(`/api/leads/${lead.id}/await-call`, { method: "DELETE" });
+      setCallWatch(null);
+      appToast.info("Cancelled call log watch");
+    } catch {
+      appToast.error("Failed to cancel watch");
+    } finally {
+      setTogglingWatch(false);
+    }
+  };
 
   const fetchActivities = async (leadId: number, signal?: AbortSignal) => {
     setLoadingActivities(true);
@@ -380,6 +472,31 @@ export function EnhancedLeadDrawer({
     } catch (err: any) {
       if (err?.name !== "AbortError") {
         console.error("Failed to check policy lock:", err);
+      }
+    }
+  };
+
+  const fetchScoreBundle = async (leadId?: number, signal?: AbortSignal) => {
+    const id = leadId ?? lead?.id;
+    if (!id) return;
+    try {
+      const res = await fetch(`/api/leads/${id}/full`, { signal });
+      if (signal?.aborted || activeLeadIdRef.current !== id) return;
+      if (res.ok) {
+        const data = await res.json();
+        if (signal?.aborted || activeLeadIdRef.current !== id) return;
+        const nextBreakdown: ScoreBreakdown | null = data?.score_breakdown ?? null;
+        const nextConfig: LeadScoringPolicyConfig | null = data?.scoring_config ?? null;
+        setScoreBreakdown(nextBreakdown);
+        setScoringConfig(nextConfig);
+        setLeadCacheEntry(id, {
+          scoreBreakdown: nextBreakdown,
+          scoringConfig: nextConfig,
+        });
+      }
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("Failed to load lead score bundle:", err);
       }
     }
   };
@@ -703,12 +820,16 @@ export function EnhancedLeadDrawer({
       setActivities(cached.activities);
       setRecentCalls(cached.calls);
       setLeadLockInfo(cached.lock);
+      setScoreBreakdown(cached.scoreBreakdown ?? null);
+      setScoringConfig(cached.scoringConfig ?? null);
       setLoadingActivities(false);
       setRefreshingCalls(false);
     } else {
       setActivities([]);
       setRecentCalls([]);
       setLeadLockInfo(null);
+      setScoreBreakdown(null);
+      setScoringConfig(null);
       setLoadingActivities(true);
       setRefreshingCalls(true);
     }
@@ -721,7 +842,10 @@ export function EnhancedLeadDrawer({
           fetchActivities(leadId, controller.signal),
           fetchRecentCalls(leadId, controller.signal),
           fetchLockStatus(leadId, controller.signal),
+          fetchScoreBundle(leadId, controller.signal),
         ]);
+      } else if (cached && cached.scoreBreakdown === undefined) {
+        fetchScoreBundle(leadId, controller.signal);
       }
 
       // Throttled background CallSync (at most once per 45s instead of every swipe)
@@ -734,6 +858,7 @@ export function EnhancedLeadDrawer({
               unmatchedCache.clear();
               fetchActivities(leadId, controller.signal);
               fetchRecentCalls(leadId, controller.signal, true);
+              fetchScoreBundle(leadId, controller.signal);
             }
           })
           .catch(() => {});
@@ -785,6 +910,7 @@ export function EnhancedLeadDrawer({
       const actualLead = data?.lead || data;
       if (onLeadUpdated && actualLead) onLeadUpdated(actualLead);
       fetchActivities(lead.id);
+      fetchScoreBundle(lead.id);
     } catch (err: any) {
       appToast.error("Error: " + err.message);
     } finally {
@@ -808,6 +934,7 @@ export function EnhancedLeadDrawer({
       setLeadTags(actualLead.tags || nextTags);
       if (onLeadUpdated && actualLead) onLeadUpdated(actualLead);
       fetchActivities(lead.id);
+      fetchScoreBundle(lead.id);
     } catch (err: any) {
       appToast.error("Error: " + err.message);
     } finally {
@@ -866,6 +993,7 @@ export function EnhancedLeadDrawer({
       });
       if (!res.ok) throw new Error("Failed to save note");
       await fetchActivities(lead.id);
+      fetchScoreBundle(lead.id);
     } catch (err: any) {
       appToast.error(err.message || "Failed to save note");
     } finally {
@@ -1142,7 +1270,10 @@ export function EnhancedLeadDrawer({
         }),
       });
 
-      if (!res.ok) throw new Error("Failed to log unreachable call attempt");
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || "Failed to log unreachable call attempt");
+      }
       const data = await res.json();
       const updatedLead = data?.lead || data;
 
@@ -1155,6 +1286,7 @@ export function EnhancedLeadDrawer({
       if (lead?.id) {
         fetchActivities(lead.id);
         fetchRecentCalls(lead.id);
+        fetchScoreBundle(lead.id);
       }
 
       const willAdvance = Boolean(autoAdvanceOnSave && hasNextLead && onNextLead);
@@ -1270,6 +1402,7 @@ export function EnhancedLeadDrawer({
         fetchActivities(lead.id);
         fetchLockStatus(lead.id);
         fetchRecentCalls(lead.id);
+        fetchScoreBundle(lead.id);
       }
 
       const willAdvance = Boolean(autoAdvanceOnSave && hasNextLead && onNextLead);
@@ -2096,7 +2229,7 @@ export function EnhancedLeadDrawer({
           <div
             role="tablist"
             aria-label="Lead sections"
-            className="w-full flex items-center justify-start gap-1 h-10 px-3 sm:px-4 pr-12 bg-card border-b border-border shrink-0 overflow-x-auto no-scrollbar"
+            className="w-full flex items-center justify-start gap-0.5 h-10 px-3 sm:px-4 pr-14 bg-card border-b border-border shrink-0 overflow-x-auto no-scrollbar"
           >
             {(
               [
@@ -2140,7 +2273,7 @@ export function EnhancedLeadDrawer({
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 flex-none h-10 px-2.5 text-xs rounded-t-md border-0 border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-0",
+                    "inline-flex items-center gap-1 flex-none h-10 px-2 text-xs rounded-t-md border-0 border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-0",
                     isActive
                       ? "border-b-foreground text-foreground font-medium"
                       : "border-b-transparent text-muted-foreground font-normal hover:bg-muted/50 hover:text-foreground"
@@ -2209,6 +2342,13 @@ export function EnhancedLeadDrawer({
             {/* TAB 1: OVERVIEW */}
             {activeTab === "overview" && (
             <div key={activeTab} role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none animate-tab-in">
+              <LeadProfileHealthCard
+                score={scoreBreakdown?.final_score ?? lead.priority_score ?? 0}
+                breakdown={scoreBreakdown}
+                config={scoringConfig}
+                lead={lead}
+              />
+
               {/* 3x2 Flat Highlight Cards (Attio style, zero nested boxes) */}
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Highlights</div>
@@ -2606,44 +2746,148 @@ export function EnhancedLeadDrawer({
                     callSource === "callsync" && effectiveDurationTier === "connected" && "opacity-75"
                   )}
                 >
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                      <PhoneOff className="w-3 h-3" />
-                      <span>Quick Unreachable</span>
-                      {callSource === "callsync" && effectiveDurationTier === "unanswered" && (
-                        <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
-                          Suggested for 0s call
-                        </StatusDotBadge>
+                  {/* Await Call Log (Auto-Disposition Watch) */}
+                  <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                        <Timer className="w-3.5 h-3.5 text-primary" />
+                        <span>Auto-Log from Phone Call</span>
+                      </span>
+                      {callWatch?.status === "waiting" ? (
+                        (() => {
+                          const remSec = Math.max(
+                            0,
+                            Math.floor((new Date(callWatch.expires_at).getTime() - watchNowMs) / 1000)
+                          );
+                          const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
+                          const ss = String(remSec % 60).padStart(2, "0");
+                          return (
+                            <div className="flex items-center gap-2">
+                              <StatusDotBadge tone="info" className="text-[11px] tabular-nums">
+                                Waiting for log · {mm}:{ss}
+                              </StatusDotBadge>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
+                                disabled={togglingWatch}
+                                onClick={handleCancelCallWatch}
+                                className="h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
+                              >
+                                Cancel
+                              </Button>
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        <div className="flex items-center gap-1.5">
+                          <div className="inline-flex items-center rounded-md border border-border bg-background p-0.5">
+                            {([5, 10] as const).map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => setWatchDurationMins(m)}
+                                className={cn(
+                                  "px-1.5 py-0.5 text-[11px] font-medium rounded-sm cursor-pointer transition-colors",
+                                  watchDurationMins === m
+                                    ? "bg-muted text-foreground"
+                                    : "text-muted-foreground hover:text-foreground"
+                                )}
+                              >
+                                {m}m
+                              </button>
+                            ))}
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={togglingWatch}
+                            onClick={handleStartCallWatch}
+                            className="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
+                          >
+                            {togglingWatch ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <PhoneCall className="w-3 h-3 text-primary" />
+                            )}
+                            <span>Await Call Log ({watchDurationMins}m)</span>
+                          </Button>
+                        </div>
                       )}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground tabular-nums">
-                      Attempt {lead.attempt_count || 0}/3 · 3h cooldown
-                    </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-snug">
+                      Watches all numbers linked to this lead for {watchDurationMins} minutes. When CallSync receives the call, unanswered calls auto-log RNR and connected calls mark Contacted.
+                    </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-1.5">
-                    {unreachableOptions.map((opt) => (
-                      <Button
-                        key={opt.code}
-                        variant="outline"
-                        size="sm"
-                        disabled={loggingUnreachableId !== null || savingDisp}
-                        onClick={() => handleInstantUnreachable(opt)}
-                        className={cn(
-                          "h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground rounded-md gap-1.5 cursor-pointer shadow-none select-none transition-all duration-150 active:scale-[0.97]",
-                          loggingUnreachableId === opt.id && "bg-muted border-foreground/40"
-                        )}
-                        title={`Log ${opt.label} and apply 3h retry cooldown`}
-                      >
-                        {loggingUnreachableId === opt.id ? (
-                          <RotateCw className="w-3 h-3 animate-spin text-muted-foreground shrink-0" />
-                        ) : (
-                          renderUnreachableIcon(opt.code)
-                        )}
-                        <span>{opt.label}</span>
-                      </Button>
-                    ))}
-                  </div>
+                  {(() => {
+                    const isManagerUser = currentUser?.role === "admin" || currentUser?.role === "team_lead";
+                    if (!isManagerUser) return null;
+                    const cooldownMs = lead.cooldown_until ? new Date(lead.cooldown_until).getTime() : NaN;
+                    const isCooldownActive = !Number.isNaN(cooldownMs) && cooldownMs > Date.now();
+                    const isCooldownLocked = isCooldownActive && !isManagerUser;
+                    const hasConnectedHistory =
+                      lead.call_outcome === "answered" ||
+                      recentCalls.some((c) => Number(c.duration_sec || 0) >= 5);
+
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5 flex-wrap">
+                            <PhoneOff className="w-3 h-3" />
+                            <span>Quick Unreachable</span>
+                            {callSource === "callsync" && effectiveDurationTier === "unanswered" && (
+                              <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
+                                Suggested for 0s call
+                              </StatusDotBadge>
+                            )}
+                            {hasConnectedHistory && (
+                              <StatusDotBadge tone="info" className="text-[10px] h-4 px-1.5">
+                                Protected (connected history)
+                              </StatusDotBadge>
+                            )}
+                            {isCooldownActive && (
+                              <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5 tabular-nums">
+                                Cooldown until {new Date(cooldownMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                              </StatusDotBadge>
+                            )}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            Attempt {lead.attempt_count || 0}/3 · 3h cooldown
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {unreachableOptions.map((opt) => (
+                            <Button
+                              key={opt.code}
+                              variant="outline"
+                              size="sm"
+                              disabled={loggingUnreachableId !== null || savingDisp || isCooldownLocked}
+                              onClick={() => handleInstantUnreachable(opt)}
+                              className={cn(
+                                "h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground rounded-md gap-1.5 cursor-pointer shadow-none select-none transition-all duration-150 active:scale-[0.97]",
+                                loggingUnreachableId === opt.id && "bg-muted border-foreground/40"
+                              )}
+                              title={
+                                isCooldownLocked
+                                  ? `Cooldown active until ${new Date(cooldownMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                  : `Log ${opt.label} and apply 3h retry cooldown`
+                              }
+                            >
+                              {loggingUnreachableId === opt.id ? (
+                                <RotateCw className="w-3 h-3 animate-spin text-muted-foreground shrink-0" />
+                              ) : (
+                                renderUnreachableIcon(opt.code)
+                              )}
+                              <span>{opt.label}</span>
+                            </Button>
+                          ))}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -2657,9 +2901,26 @@ export function EnhancedLeadDrawer({
                   lead={lead}
                   activities={activities}
                   loading={loadingActivities}
-                  onRefresh={() => lead?.id && fetchActivities(lead.id)}
+                  onRefresh={() => {
+                    if (lead?.id) {
+                      fetchActivities(lead.id);
+                      fetchScoreBundle(lead.id);
+                    }
+                  }}
                   onAddNote={handleAddNote}
                   currentUser={currentUser}
+                  dispositions={campaignDispositions}
+                  scoringConfig={scoringConfig}
+                  onDispositionAttached={(updatedLead) => {
+                    if (lead?.id) {
+                      fetchActivities(lead.id);
+                      fetchRecentCalls(lead.id);
+                      fetchScoreBundle(lead.id);
+                    }
+                    if (updatedLead && onLeadUpdated) {
+                      onLeadUpdated(updatedLead, false);
+                    }
+                  }}
                 />
             </div>
             )}

@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useCallback } from "react";
 import {
   Campaign,
+  HealthPillarConfig,
+  HealthPillarId,
   Lead,
   LeadScoringPolicyConfig,
   SchemaMeta,
@@ -47,6 +49,34 @@ export interface ScoringEnginePanelProps {
   onToast?: (message: string, type?: "success" | "error") => void;
 }
 
+const DEFAULT_HEALTH_PILLARS: HealthPillarConfig[] = [
+  { id: "profile_fit", label: "Profile Baseline", enabled: true },
+  { id: "outcomes", label: "Outcomes", enabled: true },
+  { id: "engagement", label: "Engagement", enabled: true },
+  { id: "reachability", label: "Reachability", enabled: true },
+  { id: "custom_rules", label: "Custom Rules", enabled: false },
+];
+
+function mergeHealthPillars(incoming?: HealthPillarConfig[] | null): HealthPillarConfig[] {
+  const byId = new Map<HealthPillarId, HealthPillarConfig>();
+  if (Array.isArray(incoming)) {
+    for (const item of incoming) {
+      if (item && item.id) {
+        byId.set(item.id, item);
+      }
+    }
+  }
+  return DEFAULT_HEALTH_PILLARS.map((def) => {
+    const saved = byId.get(def.id);
+    if (!saved) return { ...def };
+    return {
+      id: def.id,
+      label: typeof saved.label === "string" && saved.label.trim() ? saved.label : def.label,
+      enabled: typeof saved.enabled === "boolean" ? saved.enabled : def.enabled,
+    };
+  });
+}
+
 const DEFAULT_CONFIG: LeadScoringPolicyConfig = {
   academic_weight: 40,
   disposition_weight: 60,
@@ -63,6 +93,8 @@ const DEFAULT_CONFIG: LeadScoringPolicyConfig = {
   points_per_whatsapp_reply: 5,
   penalty_per_not_received: 3,
   rules: [],
+  health_pillars: DEFAULT_HEALTH_PILLARS,
+  auto_hide_zero_weight: true,
 };
 
 const RULE_SOURCE_OPTIONS: Array<{ value: ScoringRuleSource; label: string }> = [
@@ -218,6 +250,8 @@ export function ScoringEnginePanel({
             : DEFAULT_CONFIG.baseline_fields,
           default_baseline: data.config.default_baseline ?? 50,
           rules: Array.isArray(data.config.rules) ? data.config.rules : [],
+          health_pillars: mergeHealthPillars(data.config.health_pillars),
+          auto_hide_zero_weight: data.config.auto_hide_zero_weight !== false,
         });
       }
       setIsOverride(Boolean(data.isOverride));
@@ -1115,6 +1149,91 @@ export function ScoringEnginePanel({
             })}
           </div>
         )}
+      </div>
+
+      {/* Profile Health Card Pillars */}
+      <div className="p-2.5 rounded-lg border border-border bg-card shadow-none space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <span className="text-[11px] font-bold text-foreground">
+              Profile Health Card Pillars
+            </span>
+            <p className="text-[10px] text-muted-foreground">
+              Choose which scoring pillars appear in the lead drawer and customize labels for your domain.
+            </p>
+          </div>
+          <label className="flex items-center gap-1.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={config.auto_hide_zero_weight !== false}
+              onChange={(e) =>
+                setConfig((prev) => ({
+                  ...prev,
+                  auto_hide_zero_weight: e.target.checked,
+                }))
+              }
+              className="rounded border-input accent-primary h-3.5 w-3.5"
+            />
+            <span className="text-[10px] font-medium text-muted-foreground">
+              Auto-hide zero-weight pillars
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+          {mergeHealthPillars(config.health_pillars).map((pillar) => {
+            const defLabel =
+              DEFAULT_HEALTH_PILLARS.find((d) => d.id === pillar.id)?.label ||
+              pillar.id;
+            return (
+              <div
+                key={pillar.id}
+                className="p-2 rounded-md border border-border/80 bg-muted/20 space-y-1.5"
+              >
+                <label className="flex items-center justify-between gap-1.5 cursor-pointer select-none">
+                  <span className="text-[10px] font-mono text-muted-foreground truncate">
+                    {pillar.id}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={pillar.enabled}
+                    onChange={(e) => {
+                      const nextEnabled = e.target.checked;
+                      setConfig((prev) => ({
+                        ...prev,
+                        health_pillars: mergeHealthPillars(prev.health_pillars).map(
+                          (item) =>
+                            item.id === pillar.id
+                              ? { ...item, enabled: nextEnabled }
+                              : item
+                        ),
+                      }));
+                    }}
+                    className="rounded border-input accent-primary h-3.5 w-3.5 shrink-0"
+                  />
+                </label>
+                <Input
+                  type="text"
+                  value={pillar.label}
+                  placeholder={defLabel}
+                  onChange={(e) => {
+                    const nextLabel = e.target.value;
+                    setConfig((prev) => ({
+                      ...prev,
+                      health_pillars: mergeHealthPillars(prev.health_pillars).map(
+                        (item) =>
+                          item.id === pillar.id
+                            ? { ...item, label: nextLabel }
+                            : item
+                      ),
+                    }));
+                  }}
+                  className="h-7 text-xs bg-background"
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
 
       {/* Live Lead Score Preview */}
