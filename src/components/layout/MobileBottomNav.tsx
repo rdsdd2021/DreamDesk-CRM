@@ -65,7 +65,7 @@ export function MobileBottomNav({
             type="button"
             onClick={() => onSelectView(tab.id)}
             className={cn(
-              "flex-1 flex flex-col items-center justify-center py-1.5 px-1 relative transition-colors duration-150 active:scale-95",
+              "flex-1 flex flex-col items-center justify-center py-1.5 px-1 relative transition-[color,transform] duration-150 active:scale-95",
               isActive
                 ? "text-primary font-bold"
                 : "text-muted-foreground hover:text-foreground font-medium"
@@ -76,7 +76,7 @@ export function MobileBottomNav({
               {tab.badge && (
                 <span
                   className={cn(
-                    "absolute -top-1.5 -right-3 text-[10px] font-mono font-bold px-1 py-0 rounded-full min-w-4 text-center leading-tight shadow-xs",
+                    "absolute -top-1.5 -right-3 text-[10px] font-mono font-bold px-1 py-0 rounded-full min-w-4 text-center leading-tight shadow-xs animate-in zoom-in-75 fade-in-0 duration-150",
                     tab.badgeColor
                   )}
                 >
@@ -85,9 +85,12 @@ export function MobileBottomNav({
               )}
             </div>
             <span className="text-[10px] tracking-tight mt-1">{tab.label}</span>
-            {isActive && (
-              <span className="w-1 h-1 rounded-full bg-primary mt-0.5" />
-            )}
+            <span
+              className={cn(
+                "w-1 h-1 rounded-full bg-primary mt-0.5 transition-[opacity,transform] duration-200",
+                isActive ? "opacity-100 scale-100" : "opacity-0 scale-0"
+              )}
+            />
           </button>
         );
       })}
@@ -96,7 +99,7 @@ export function MobileBottomNav({
       <button
         type="button"
         onClick={onOpenSearch}
-        className="flex-1 flex flex-col items-center justify-center py-1.5 px-1 text-muted-foreground hover:text-foreground active:scale-95 transition-colors"
+        className="flex-1 flex flex-col items-center justify-center py-1.5 px-1 text-muted-foreground hover:text-foreground active:scale-95 transition-[color,transform] duration-150"
       >
         <Search className="w-5 h-5 stroke-[1.8]" />
         <span className="text-[10px] tracking-tight mt-1 font-medium">Search</span>
@@ -107,7 +110,7 @@ export function MobileBottomNav({
         type="button"
         onClick={onOpenMobileMenu}
         className={cn(
-          "flex-1 flex flex-col items-center justify-center py-1.5 px-1 transition-colors active:scale-95",
+          "flex-1 flex flex-col items-center justify-center py-1.5 px-1 transition-[color,transform] duration-150 active:scale-95",
           ["dashboard", "campaigns", "dispositions", "fields", "team", "import", "activity"].includes(currentView)
             ? "text-primary font-bold"
             : "text-muted-foreground hover:text-foreground font-medium"
@@ -115,9 +118,14 @@ export function MobileBottomNav({
       >
         <Menu className="w-5 h-5 stroke-[1.8]" />
         <span className="text-[10px] tracking-tight mt-1 font-medium">More</span>
-        {["dashboard", "campaigns", "dispositions", "fields", "team", "import", "activity"].includes(currentView) && (
-          <span className="w-1 h-1 rounded-full bg-primary mt-0.5" />
-        )}
+        <span
+          className={cn(
+            "w-1 h-1 rounded-full bg-primary mt-0.5 transition-[opacity,transform] duration-200",
+            ["dashboard", "campaigns", "dispositions", "fields", "team", "import", "activity"].includes(currentView)
+              ? "opacity-100 scale-100"
+              : "opacity-0 scale-0"
+          )}
+        />
       </button>
     </nav>
   );

@@ -1014,7 +1014,7 @@ export function AnalyticsDashboard({
                 <SlidersHorizontal className="w-3 h-3" />
                 <span>More Filters</span>
                 {advancedFiltersCount > 0 && (
-                  <Badge variant="default" className="h-4 px-1 text-[10px] font-mono tabular-nums">
+                  <Badge variant="default" className="h-4 px-1 text-[10px] font-mono tabular-nums animate-action-pop">
                     {advancedFiltersCount}
                   </Badge>
                 )}
@@ -1024,7 +1024,7 @@ export function AnalyticsDashboard({
 
           {/* Expandable Custom Date & Time Picker */}
           {showCustomDate && (
-            <div className="p-2.5 rounded-lg bg-muted/40 border border-primary/30 grid grid-cols-2 sm:grid-cols-4 gap-2 animate-in fade-in duration-150">
+            <div className="p-2.5 rounded-lg bg-muted/40 border border-primary/30 grid grid-cols-2 sm:grid-cols-4 gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="space-y-0.5">
                 <label className="text-[10px] font-semibold text-muted-foreground">From Date</label>
                 <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-7 text-xs bg-background" />
@@ -1046,7 +1046,7 @@ export function AnalyticsDashboard({
 
           {/* Collapsible More Filters (Stage/Status, Primary Attribute, Disposition, Custom Field, Profile Score) */}
           {showMoreFilters && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1.5 border-t border-border animate-in fade-in duration-150">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 pt-1.5 border-t border-border animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="space-y-0.5">
                 <label className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <SlidersHorizontal className="w-3 h-3 text-muted-foreground" />
@@ -1345,7 +1345,7 @@ export function AnalyticsDashboard({
 
       {/* TAB 1: OVERVIEW & FUNNEL */}
       {activeSectionTab === "overview" && (
-        <div className="space-y-4">
+        <div key="overview" className="space-y-4 animate-tab-in">
           {/* a) Neutral KPI Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
             <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
@@ -1734,6 +1734,7 @@ export function AnalyticsDashboard({
                         stroke="var(--card)"
                         strokeWidth={2}
                         dataKey="value"
+                        animationDuration={450}
                       >
                         {statusData.map((entry, index) => (
                           <Cell key={`pres-status-${index}`} fill={entry.color} />
@@ -1787,7 +1788,7 @@ export function AnalyticsDashboard({
                         labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                         itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                       />
-                      <Bar dataKey="count" radius={[4, 4, 0, 0]}>
+                      <Bar dataKey="count" radius={[4, 4, 0, 0]} animationDuration={450}>
                         {streamData.map((entry, index) => (
                           <Cell key={`pres-stream-${index}`} fill={entry.color} />
                         ))}
@@ -1803,18 +1804,18 @@ export function AnalyticsDashboard({
 
       {/* TAB 2: CALLING & AUDIT */}
       {activeSectionTab === "calling" && (
-      <div className="space-y-3.5">
+      <div key="calling" className="space-y-3.5 animate-tab-in">
       {/* Calling & Audit KPI Strip */}
       {reportData?.callSync && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
           <button
             type="button"
             onClick={() => openDrilldown("leads_dialled", { title: "Leads Dialled" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Leads Dialled</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
               {(reportData.callSync.leadsDialled ?? 0).toLocaleString()}
@@ -1827,11 +1828,11 @@ export function AnalyticsDashboard({
           <button
             type="button"
             onClick={() => openDrilldown("all_calls", { title: "All Dialled Calls" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Total Dialled</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-foreground tabular-nums">
               {reportData.callSync.totalDialled.toLocaleString()}
@@ -1844,11 +1845,11 @@ export function AnalyticsDashboard({
           <button
             type="button"
             onClick={() => openDrilldown("connected_calls", { title: "All Connected Calls (>=5s)" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Total Connected</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums">
               {reportData.callSync.connectedCalls.toLocaleString()}
@@ -1861,11 +1862,11 @@ export function AnalyticsDashboard({
           <button
             type="button"
             onClick={() => openDrilldown("missed_inbound", { title: "All Missed Inbound Calls" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Missed Calls</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-rose-600 dark:text-rose-400 tabular-nums">
               {(reportData.callSync.totalMissed + reportData.callSync.totalRejected).toLocaleString()}
@@ -1878,11 +1879,11 @@ export function AnalyticsDashboard({
           <button
             type="button"
             onClick={() => openDrilldown("log_without_disp", { title: "Unlogged Connected Calls" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Unlogged Connected</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
               {reportData.callSync.unloggedConnectedCount.toLocaleString()}
@@ -1895,11 +1896,11 @@ export function AnalyticsDashboard({
           <button
             type="button"
             onClick={() => openDrilldown("unmatched_calls", { title: "All Unmatched Call Logs" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Unmatched Calls</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
               {reportData.callSync.unmatchedCallsCount.toLocaleString()}
@@ -1912,11 +1913,11 @@ export function AnalyticsDashboard({
           <button
             type="button"
             onClick={() => openDrilldown("disp_without_log", { title: "Unverified Dispositions" })}
-            className="px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-colors text-left space-y-0.5 cursor-pointer"
+            className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
           >
             <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
               <span>Unverified Disp.</span>
-              <ArrowUpRight className="w-3.5 h-3.5 opacity-60" />
+              <ArrowUpRight className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all duration-150" />
             </div>
             <div className="text-xl font-semibold tracking-tight text-amber-600 dark:text-amber-400 tabular-nums">
               {reportData.callSync.unverifiedDispositions.toLocaleString()}
@@ -2548,10 +2549,10 @@ export function AnalyticsDashboard({
                           }}
                         />
                         <Legend verticalAlign="bottom" iconType="circle" formatter={legendFormatter} wrapperStyle={{ fontSize: "11px" }} />
-                        <Area type="monotone" dataKey="dialled" name="Dialled" stroke="#2f66e8" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csDialledGrad)" />
-                        <Area type="monotone" dataKey="inbound" name="Inbound" stroke="#4daee8" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csInboundGrad)" />
-                        <Area type="monotone" dataKey="missed" name="Missed/Rejected" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csMissedGrad)" />
-                        <Area type="monotone" dataKey="connected" name="Connected" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csConnectedGrad)" />
+                        <Area type="monotone" dataKey="dialled" name="Dialled" stroke="#2f66e8" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csDialledGrad)" animationDuration={450} />
+                        <Area type="monotone" dataKey="inbound" name="Inbound" stroke="#4daee8" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csInboundGrad)" animationDuration={450} />
+                        <Area type="monotone" dataKey="missed" name="Missed/Rejected" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csMissedGrad)" animationDuration={450} />
+                        <Area type="monotone" dataKey="connected" name="Connected" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} activeDot={{ r: 5 }} fill="url(#csConnectedGrad)" animationDuration={450} />
                       </AreaChart>
                     ) : (
                       <BarChart data={reportData.callSyncTrend} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
@@ -2565,7 +2566,7 @@ export function AnalyticsDashboard({
                           labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                           itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                         />
-                        <Bar dataKey="durationSec" name="Talk Duration" fill="#4daee8" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="durationSec" name="Talk Duration" fill="#4daee8" radius={[4, 4, 0, 0]} animationDuration={450} />
                       </BarChart>
                     )}
                   </ResponsiveContainer>
@@ -2704,9 +2705,9 @@ export function AnalyticsDashboard({
                       );
                     }}
                   />
-                  <Area type="monotone" dataKey="unreachable_calls" name="Unreachable Attempts" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3.5 }} activeDot={{ r: 5 }} fillOpacity={1} fill="url(#unreachableGrad)" />
-                  <Area type="monotone" dataKey="connected_calls" name="Connected Calls" stroke="#10b981" strokeWidth={2} dot={{ r: 3.5 }} activeDot={{ r: 5 }} fillOpacity={1} fill="url(#connectedGrad)" />
-                  <Area type="monotone" dataKey="total_calls" name="Total Dials" stroke="#2f66e8" strokeWidth={2} dot={{ r: 3.5 }} activeDot={{ r: 5 }} fillOpacity={1} fill="url(#totalCallsGrad)" />
+                  <Area type="monotone" dataKey="unreachable_calls" name="Unreachable Attempts" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3.5 }} activeDot={{ r: 5 }} fillOpacity={1} fill="url(#unreachableGrad)" animationDuration={450} />
+                  <Area type="monotone" dataKey="connected_calls" name="Connected Calls" stroke="#10b981" strokeWidth={2} dot={{ r: 3.5 }} activeDot={{ r: 5 }} fillOpacity={1} fill="url(#connectedGrad)" animationDuration={450} />
+                  <Area type="monotone" dataKey="total_calls" name="Total Dials" stroke="#2f66e8" strokeWidth={2} dot={{ r: 3.5 }} activeDot={{ r: 5 }} fillOpacity={1} fill="url(#totalCallsGrad)" animationDuration={450} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
@@ -2852,7 +2853,7 @@ export function AnalyticsDashboard({
 
       {/* TAB 3: TEAM & CAMPAIGNS */}
       {!isRestrictedCaller && activeSectionTab === "team" && (
-        <div className="space-y-4">
+        <div key="team" className="space-y-4 animate-tab-in">
           {counselorPerfData.length > 0 && (
             <Card size="sm" className="bg-card border border-border shadow-none">
               <CardHeader>
@@ -2926,8 +2927,8 @@ export function AnalyticsDashboard({
                           }}
                         />
                         <Legend verticalAlign="bottom" iconType="circle" formatter={legendFormatter} wrapperStyle={{ fontSize: "11px" }} />
-                        <Bar dataKey="dialled" name="Dialled" fill="#2f66e8" radius={[4, 4, 0, 0]} />
-                        <Bar dataKey="connected" name="Connected" fill="#10b981" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="dialled" name="Dialled" fill="#2f66e8" radius={[4, 4, 0, 0]} animationDuration={450} />
+                        <Bar dataKey="connected" name="Connected" fill="#10b981" radius={[4, 4, 0, 0]} animationDuration={450} />
                       </BarChart>
                     ) : (
                       <BarChart data={counselorPerfData} margin={{ top: 10, right: 12, left: -8, bottom: 5 }}>
@@ -2944,7 +2945,7 @@ export function AnalyticsDashboard({
                           labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                           itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                         />
-                        <Bar dataKey="durationSec" name="Talk Time" fill="#4daee8" radius={[4, 4, 0, 0]} />
+                        <Bar dataKey="durationSec" name="Talk Time" fill="#4daee8" radius={[4, 4, 0, 0]} animationDuration={450} />
                       </BarChart>
                     )}
                   </ResponsiveContainer>
@@ -3104,7 +3105,7 @@ export function AnalyticsDashboard({
                         labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                         itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                       />
-                      <Bar dataKey="count" radius={[0, 4, 4, 0]}>
+                      <Bar dataKey="count" radius={[0, 4, 4, 0]} animationDuration={450}>
                         {campaignData.map((_, index) => (
                           <Cell key={`pres-camp-${index}`} fill={STREAM_COLORS[index % STREAM_COLORS.length]} />
                         ))}
@@ -3205,7 +3206,7 @@ export function AnalyticsDashboard({
 
       {/* TAB 4: RECORDS & CALL LOG EXPLORER */}
       {activeSectionTab === "records" && (
-        <div className="space-y-4">
+        <div key="records" className="space-y-4 animate-tab-in">
           {/* Numbers Called Drill-Down Table */}
           {activeNumbersCalled && (
             <Card className="py-0 gap-0 shadow-none border border-border overflow-hidden">

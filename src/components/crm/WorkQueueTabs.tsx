@@ -108,7 +108,7 @@ export function WorkQueueTabs({
             <button
               key={q.id}
               onClick={() => onSelectQueue(q.id)}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 border ${
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.98] shrink-0 border ${
                 isActive
                   ? "bg-foreground text-background border-foreground shadow-xs font-semibold"
                   : "bg-card text-muted-foreground hover:text-foreground hover:bg-muted/60 border-border/70"
@@ -149,10 +149,10 @@ export function WorkQueueTabs({
             variant="outline"
             onClick={onAutoDistribute}
             disabled={isAutoDistributing}
-            className="h-8 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 shadow-2xs"
+            className="h-8 text-xs font-semibold gap-1.5 border-primary/30 text-primary hover:bg-primary/10 shadow-2xs transition-[color,background-color,transform] duration-150 active:scale-[0.98]"
             title="Auto-distribute unallocated leads via rules & round-robin"
           >
-            <Zap className="w-3.5 h-3.5 fill-current" />
+            <Zap className={`w-3.5 h-3.5 fill-current ${isAutoDistributing ? "animate-pulse" : ""}`} />
             <span>{isAutoDistributing ? "Distributing..." : "Auto-Distribute Pool"}</span>
           </Button>
         )}
@@ -162,7 +162,7 @@ export function WorkQueueTabs({
             size="sm"
             variant="outline"
             onClick={onOpenTasks}
-            className="h-8 text-xs font-semibold gap-1.5 border-border/80 hover:bg-muted text-foreground shadow-2xs"
+            className="h-8 text-xs font-semibold gap-1.5 border-border/80 hover:bg-muted text-foreground shadow-2xs transition-[color,background-color,transform] duration-150 active:scale-[0.98]"
             title="Open Scheduled Callbacks & Tasks (T)"
           >
             <Clock className="w-3.5 h-3.5 text-amber-500" />
@@ -176,9 +176,9 @@ export function WorkQueueTabs({
             size="sm"
             onClick={onClaimLeads}
             disabled={claimingLeads || unassignedCount === 0}
-            className="h-8 text-xs font-semibold gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs shrink-0"
+            className="h-8 text-xs font-semibold gap-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white shadow-xs shrink-0 transition-[color,background-color,transform] duration-150 active:scale-[0.98]"
           >
-            <Zap className="w-3.5 h-3.5 fill-current" />
+            <Zap className={`w-3.5 h-3.5 fill-current ${claimingLeads ? "animate-pulse" : ""}`} />
             <span>{claimingLeads ? "Claiming..." : "Claim 25 Fresh Leads"}</span>
           </Button>
         )}

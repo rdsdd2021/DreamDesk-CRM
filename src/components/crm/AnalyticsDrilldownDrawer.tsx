@@ -323,7 +323,7 @@ export function AnalyticsDrilldownDrawer({
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] transition-opacity"
+        className="fixed inset-0 z-40 bg-black/40 backdrop-blur-[1px] transition-opacity animate-in fade-in duration-200"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -333,7 +333,7 @@ export function AnalyticsDrilldownDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={resolvedTitle}
-        className="fixed inset-y-0 right-0 z-50 w-full max-w-4xl bg-card border-l border-border shadow-2xl flex flex-col"
+        className="fixed inset-y-0 right-0 z-50 w-full max-w-4xl bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-250 ease-out"
       >
         {/* Header */}
         <div className="px-6 py-4 border-b border-border bg-muted/30 flex items-start justify-between gap-4">
@@ -361,7 +361,7 @@ export function AnalyticsDrilldownDrawer({
             size="icon"
             onClick={onClose}
             aria-label="Close drilldown drawer"
-            className="shrink-0"
+            className="shrink-0 transition-transform duration-150 active:scale-95"
           >
             <X className="w-4 h-4" />
           </Button>
@@ -385,7 +385,7 @@ export function AnalyticsDrilldownDrawer({
               <button
                 type="button"
                 onClick={() => setSearchInput("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors animate-in fade-in duration-150"
                 aria-label="Clear search"
               >
                 <X className="w-3.5 h-3.5" />
@@ -404,7 +404,7 @@ export function AnalyticsDrilldownDrawer({
         {/* Table Body */}
         <div className="flex-1 overflow-auto">
           {error ? (
-            <div className="h-full flex flex-col items-center justify-center p-8 text-center gap-3">
+            <div className="h-full flex flex-col items-center justify-center p-8 text-center gap-3 animate-in fade-in duration-150">
               <div className="w-10 h-10 rounded-full bg-rose-500/10 flex items-center justify-center text-rose-500">
                 <AlertCircle className="w-5 h-5" />
               </div>
@@ -412,17 +412,17 @@ export function AnalyticsDrilldownDrawer({
                 <p className="text-sm font-medium text-foreground">Unable to load drilldown</p>
                 <p className="text-xs text-muted-foreground">{error}</p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => fetchDrilldown()}>
+              <Button variant="outline" size="sm" onClick={() => fetchDrilldown()} className="transition-transform duration-150 active:scale-[0.98]">
                 Retry
               </Button>
             </div>
           ) : loading && !data ? (
-            <div className="h-full flex flex-col items-center justify-center p-12 gap-3 text-muted-foreground">
+            <div className="h-full flex flex-col items-center justify-center p-12 gap-3 text-muted-foreground animate-in fade-in duration-150">
               <Loader2 className="w-6 h-6 animate-spin text-primary" />
               <p className="text-sm">Loading drilldown records...</p>
             </div>
           ) : !data || data.rows.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center p-12 text-center gap-2 text-muted-foreground">
+            <div className="h-full flex flex-col items-center justify-center p-12 text-center gap-2 text-muted-foreground animate-in fade-in duration-150">
               <Search className="w-8 h-8 opacity-30" />
               <p className="text-sm font-medium text-foreground">No matching records found</p>
               <p className="text-xs">
@@ -432,7 +432,7 @@ export function AnalyticsDrilldownDrawer({
               </p>
             </div>
           ) : mode === "leads" ? (
-            <table className="w-full text-sm border-collapse">
+            <table className="w-full text-sm border-collapse animate-in fade-in duration-150">
               <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th className="text-left font-medium px-4 py-2.5">Lead Code</th>
@@ -503,7 +503,7 @@ export function AnalyticsDrilldownDrawer({
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-7 px-2.5 text-xs gap-1"
+                          className="h-7 px-2.5 text-xs gap-1 transition-transform duration-150 active:scale-[0.98]"
                           onClick={() => handleOpenLead(row.id)}
                         >
                           Open in CRM
@@ -516,7 +516,7 @@ export function AnalyticsDrilldownDrawer({
               </tbody>
             </table>
           ) : (
-            <table className="w-full text-sm border-collapse">
+            <table className="w-full text-sm border-collapse animate-in fade-in duration-150">
               <thead className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm border-b border-border text-xs uppercase tracking-wider text-muted-foreground">
                 <tr>
                   <th className="text-left font-medium px-4 py-2.5">Time (IST)</th>
@@ -575,7 +575,7 @@ export function AnalyticsDrilldownDrawer({
                             <Button
                               variant="outline"
                               size="sm"
-                              className="h-7 px-2 text-xs gap-1 shrink-0"
+                              className="h-7 px-2 text-xs gap-1 shrink-0 transition-transform duration-150 active:scale-[0.98]"
                               onClick={() => handleOpenLead(row.leadId)}
                             >
                               Open Lead
@@ -610,7 +610,7 @@ export function AnalyticsDrilldownDrawer({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 px-3 text-xs gap-1"
+              className="h-8 px-3 text-xs gap-1 transition-transform duration-150 active:scale-[0.98]"
               disabled={currentPage <= 1 || loading}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
@@ -620,7 +620,7 @@ export function AnalyticsDrilldownDrawer({
             <Button
               variant="outline"
               size="sm"
-              className="h-8 px-3 text-xs gap-1"
+              className="h-8 px-3 text-xs gap-1 transition-transform duration-150 active:scale-[0.98]"
               disabled={currentPage >= totalPages || loading}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >

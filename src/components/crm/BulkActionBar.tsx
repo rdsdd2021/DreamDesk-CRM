@@ -81,7 +81,7 @@ export function BulkActionBar({
             <button
               type="button"
               onClick={onSelectAllFiltered}
-              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50/70 dark:hover:bg-blue-950/30 border border-border px-2 py-0.5 rounded-md transition-colors cursor-pointer whitespace-nowrap tabular-nums"
+              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50/70 dark:hover:bg-blue-950/30 border border-border px-2 py-0.5 rounded-md transition-[color,background-color,transform] duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap tabular-nums"
             >
               Select all {totalFilteredCount.toLocaleString()}
             </button>
@@ -94,7 +94,7 @@ export function BulkActionBar({
             <Button
               size="sm"
               onClick={onOpenAssignModal}
-              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md shadow-none whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
             >
               <UserCheck className="w-3.5 h-3.5" />
               <span>Assign</span>
@@ -105,7 +105,7 @@ export function BulkActionBar({
             <DropdownMenuTrigger
               className={cn(
                 buttonVariants({ variant: "outline", size: "sm" }),
-                "h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+                "h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
               )}
             >
               <Tag className="w-3.5 h-3.5 text-muted-foreground" />
@@ -131,7 +131,7 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onOpenBulkCampaignModal}
-              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
             >
               <Target className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Campaign</span>
@@ -141,7 +141,7 @@ export function BulkActionBar({
               <DropdownMenuTrigger
                 className={cn(
                   buttonVariants({ variant: "outline", size: "sm" }),
-                  "h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+                  "h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
                 )}
               >
                 <Target className="w-3.5 h-3.5 text-muted-foreground" />
@@ -174,7 +174,7 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onOpenBulkTagsModal}
-              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
             >
               <Bookmark className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Tags</span>
@@ -186,7 +186,7 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onOpenBulkFieldModal}
-              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
             >
               <Pencil className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Edit Field</span>
@@ -198,7 +198,7 @@ export function BulkActionBar({
               variant="outline"
               size="sm"
               onClick={onExportCsv}
-              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer"
+              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md border-border shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
             >
               <Download className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Export</span>
@@ -212,7 +212,7 @@ export function BulkActionBar({
                 variant="ghost"
                 size="sm"
                 onClick={onBulkDelete}
-                className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap cursor-pointer"
+                className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 hover:text-red-600 dark:hover:text-red-400 whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete</span>
@@ -223,7 +223,7 @@ export function BulkActionBar({
           <button
             type="button"
             onClick={onClearSelection}
-            className="h-7 w-7 inline-flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-colors ml-0.5 shrink-0 cursor-pointer"
+            className="h-7 w-7 inline-flex items-center justify-center text-muted-foreground hover:text-foreground rounded-md hover:bg-muted transition-[color,background-color,transform] duration-150 active:scale-[0.97] ml-0.5 shrink-0 cursor-pointer"
             title="Clear selection"
             aria-label="Clear selection"
           >

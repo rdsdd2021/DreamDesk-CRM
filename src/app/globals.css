@@ -199,6 +199,98 @@ body {
   outline-offset: 2px;
 }
 
+/* Microanimation Keyframes & Utilities */
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes slide-next {
+  from {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes slide-prev {
+  from {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes action-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-feed-in {
+  animation: feed-in 180ms cubic-bezier(0.16, 1, 0.3, 1) var(--feed-delay, 0ms) both;
+}
+
+.animate-slide-next {
+  animation: slide-next 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-slide-prev {
+  animation: slide-prev 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-tab-in {
+  animation: tab-in 140ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-action-pop {
+  animation: action-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.collapsible-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out;
+}
+
+.collapsible-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.collapsible-grid > * {
+  overflow: hidden;
+}
+
 /* Respect OS Reduced Motion preference (WCAG 2.3.3) */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {

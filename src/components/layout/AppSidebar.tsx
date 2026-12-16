@@ -81,82 +81,123 @@ export function AppSidebar({
   };
   const entityPlural = workspaceConfig?.entity_plural || "Leads";
   const agentPlural = workspaceConfig?.agent_plural || "Agents";
-  const navItems = [
+
+  const navGroups = [
     {
-      id: "leads",
-      label: `${entityPlural} Workspace`,
-      icon: GraduationCap,
-      badge: totalLeadsCount > 0 ? totalLeadsCount.toLocaleString() : undefined,
+      id: "daily",
+      label: "Daily Work",
+      items: [
+        {
+          id: "leads",
+          label: entityPlural,
+          icon: GraduationCap,
+          iconColor: "text-blue-500",
+          badge: totalLeadsCount > 0 ? totalLeadsCount.toLocaleString() : undefined,
+        },
+        {
+          id: "whatsapp",
+          label: "WhatsApp",
+          icon: MessageSquare,
+          iconColor: "text-emerald-500",
+        },
+        {
+          id: "tasks",
+          label: "Tasks",
+          icon: Clock,
+          iconColor: "text-amber-500",
+        },
+        {
+          id: "broadcasts",
+          label: "Broadcasts",
+          icon: Megaphone,
+          iconColor: "text-violet-500",
+        },
+      ],
     },
     {
-      id: "tasks",
-      label: "Scheduled Tasks",
-      icon: Clock,
+      id: "reports",
+      label: "Reports",
+      items: [
+        {
+          id: "dashboard",
+          label: "Analytics",
+          icon: LayoutDashboard,
+          iconColor: "text-indigo-500",
+        },
+        {
+          id: "assignments",
+          label: "Assignments",
+          icon: Layers,
+          iconColor: "text-sky-500",
+        },
+        {
+          id: "activity",
+          label: "Activity Log",
+          icon: History,
+          iconColor: "text-slate-500",
+        },
+      ],
     },
     {
-      id: "dashboard",
-      label: "Dashboard & Analytics",
-      icon: LayoutDashboard,
+      id: "pipeline",
+      label: "Pipeline & Team",
+      items: [
+        {
+          id: "team",
+          label: agentPlural,
+          icon: Users,
+          iconColor: "text-teal-500",
+          badge: counselorsCount > 0 ? String(counselorsCount) : undefined,
+        },
+        {
+          id: "campaigns",
+          label: "Campaigns",
+          icon: Target,
+          iconColor: "text-orange-500",
+        },
+        {
+          id: "dispositions",
+          label: "Funnel & Outcomes",
+          icon: Sparkles,
+          iconColor: "text-rose-500",
+        },
+      ],
     },
     {
-      id: "campaigns",
-      label: "Campaigns & Sources",
-      icon: Target,
-    },
-    {
-      id: "dispositions",
-      label: "Funnel & Outcomes",
-      icon: Sparkles,
-    },
-    {
-      id: "whatsapp",
-      label: "WhatsApp Inbox",
-      icon: MessageSquare,
-    },
-    {
-      id: "fields",
-      label: "Dynamic Schema Studio",
-      icon: SlidersHorizontal,
-    },
-    {
-      id: "team",
-      label: `${agentPlural} & Team`,
-      icon: Users,
-      badge: counselorsCount > 0 ? String(counselorsCount) : undefined,
-    },
-    {
-      id: "assignments",
-      label: "Assignment Reports",
-      icon: Layers,
-    },
-    {
-      id: "broadcasts",
-      label: "Broadcasts",
-      icon: Megaphone,
-    },
-    {
-      id: "import",
-      label: "Batch CSV Import",
-      icon: Upload,
-    },
-    {
-      id: "activity",
-      label: "Audit & Activity Log",
-      icon: History,
-    },
-    {
-      id: "policies",
-      label: "Governance & Policies",
-      icon: ShieldCheck,
+      id: "setup",
+      label: "Setup & Data",
+      items: [
+        {
+          id: "import",
+          label: "CSV Import",
+          icon: Upload,
+          iconColor: "text-cyan-600",
+        },
+        {
+          id: "fields",
+          label: "Custom Fields",
+          icon: SlidersHorizontal,
+          iconColor: "text-purple-500",
+        },
+        {
+          id: "policies",
+          label: "Policies",
+          icon: ShieldCheck,
+          iconColor: "text-emerald-600",
+        },
+      ],
     },
   ];
+
+  const isAllowed = (id: string) =>
+    !allowedViews || allowedViews.length === 0 || allowedViews.includes(id);
 
   return (
     <aside
       className={
         isMobileDrawer
           ? "w-full h-full bg-sidebar flex flex-col justify-between select-none"
-          : `hidden md:flex border-r border-sidebar-border bg-sidebar flex-col justify-between transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out shrink-0 z-20 select-none ${
+          : `hidden md:flex border-r border-sidebar-border bg-sidebar flex-col justify-between transition-[width,color,background-color,border-color,opacity,transform] duration-200 ease-out shrink-0 z-20 select-none ${
               isCollapsed ? "w-14" : "w-60"
             }`
       }
@@ -217,55 +258,74 @@ export function AppSidebar({
         </div>
 
         {/* Navigation List */}
-        <nav className="p-2 space-y-0.5">
-          {!isCollapsed && (
-            <div className="px-2 py-1 text-[11px] font-medium text-muted-foreground">
-              Workspace
-            </div>
-          )}
-
-          {navItems
-            .filter((item) => !allowedViews || allowedViews.length === 0 || allowedViews.includes(item.id))
-            .map((item) => {
-            const isActive = currentView === item.id;
-            const Icon = item.icon;
+        <nav className="p-2 space-y-3 overflow-y-auto">
+          {navGroups.map((group, groupIdx) => {
+            const visibleItems = group.items.filter((item) => isAllowed(item.id));
+            if (visibleItems.length === 0) return null;
 
             return (
-              <button
-                key={item.id}
-                onClick={() => handleItemClick(item.id)}
-                className={`w-full flex items-center gap-2 px-2 ${isMobileDrawer ? "py-2 h-10" : "py-1"} rounded-md text-[13px] transition-[color,background-color,border-color] duration-150 ease-out relative ${
-                  isActive
-                    ? "bg-sidebar-accent text-foreground font-medium"
-                    : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60 font-normal"
-                } ${isCollapsed ? "justify-center px-0 h-8" : isMobileDrawer ? "h-10" : "h-[30px]"}`}
-                title={isCollapsed ? item.label : undefined}
-                aria-label={isCollapsed ? item.label : undefined}
+              <div
+                key={group.id}
+                className={
+                  groupIdx > 0 && isCollapsed
+                    ? "pt-2 border-t border-sidebar-border/70 space-y-0.5"
+                    : "space-y-0.5"
+                }
               >
-                <Icon
-                  className={`w-4 h-4 shrink-0 transition-colors ${
-                    isActive ? "text-foreground" : "text-muted-foreground"
-                  }`}
-                />
                 {!isCollapsed && (
-                  <>
-                    <span className="truncate flex-1 text-left tracking-tight">
-                      {item.label}
-                    </span>
-                    {item.badge && (
-                      <span
-                        className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-md font-semibold shrink-0 border ${
-                          isActive
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-muted/80 text-muted-foreground border-border/60"
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </>
+                  <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/70">
+                    {group.label}
+                  </div>
                 )}
-              </button>
+
+                {visibleItems.map((item) => {
+                  const isActive = currentView === item.id;
+                  const Icon = item.icon;
+
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => handleItemClick(item.id)}
+                      className={`w-full flex items-center gap-2.5 px-2 ${
+                        isMobileDrawer ? "py-2 h-10" : "py-1"
+                      } rounded-lg text-[13px] transition-[color,background-color,border-color] duration-150 ease-out relative cursor-pointer ${
+                        isActive
+                          ? "bg-primary/10 text-primary font-semibold"
+                          : "text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/60 font-medium"
+                      } ${isCollapsed ? "justify-center px-0 h-8" : isMobileDrawer ? "h-10" : "h-8"}`}
+                      title={isCollapsed ? item.label : undefined}
+                      aria-label={isCollapsed ? item.label : undefined}
+                    >
+                      {isActive && !isCollapsed && (
+                        <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-primary" />
+                      )}
+                      <Icon
+                        className={`w-4 h-4 shrink-0 transition-colors ${
+                          isActive ? "text-primary" : item.iconColor
+                        }`}
+                      />
+                      {!isCollapsed && (
+                        <>
+                          <span className="truncate flex-1 text-left tracking-tight">
+                            {item.label}
+                          </span>
+                          {item.badge && (
+                            <span
+                              className={`text-[10px] font-mono tabular-nums px-1.5 py-0.2 rounded-md font-semibold shrink-0 border ${
+                                isActive
+                                  ? "bg-primary text-primary-foreground border-primary"
+                                  : "bg-muted/80 text-muted-foreground border-border/60"
+                              }`}
+                            >
+                              {item.badge}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>

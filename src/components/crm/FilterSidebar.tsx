@@ -22,7 +22,6 @@ import {
   ChevronRight,
   ChevronLeft,
   ChevronDown,
-  ChevronUp,
   RotateCcw,
   X,
   Search,
@@ -346,17 +345,19 @@ export function FilterSidebar({
             )}
           </div>
           <div className="flex items-center gap-1 text-muted-foreground">
-            {isSectionOpen ? (
-              <ChevronUp className="w-3.5 h-3.5" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5" />
-            )}
+            <ChevronDown
+              className={cn(
+                "w-3.5 h-3.5 transition-transform duration-200",
+                isSectionOpen && "rotate-180"
+              )}
+            />
           </div>
         </button>
 
         {/* Accordion Content */}
-        {isSectionOpen && (
-          <div className="mt-1.5 space-y-1 pl-1 pr-0.5">
+        <div className="collapsible-grid" data-open={isSectionOpen}>
+          <div className="min-h-0 overflow-hidden">
+            <div className="mt-1.5 space-y-1 pl-1 pr-0.5">
             {/* In-facet search if > 6 options */}
             {facet.options.length > 6 && (
               <div className="relative mb-2">
@@ -489,8 +490,9 @@ export function FilterSidebar({
               </div>
             )}
             {extraFooter}
+            </div>
           </div>
-        )}
+        </div>
       </div>
     );
   };
@@ -802,7 +804,7 @@ export function FilterSidebar({
                     return (
                       <span
                         key={`${key}-${val}`}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-primary/10 text-primary border border-primary/20"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-primary/10 text-primary border border-primary/20 animate-action-pop"
                       >
                         <span className="opacity-70 font-semibold">{label}:</span>
                         <span className="truncate max-w-[120px] font-bold">{dispVal}</span>
@@ -824,7 +826,7 @@ export function FilterSidebar({
                   return (
                     <span
                       key={rule.id}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-primary/10 text-primary border border-primary/20"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-primary/10 text-primary border border-primary/20 animate-action-pop"
                     >
                       <span className="opacity-70 font-semibold">Call:</span>
                       <span className="font-bold">
@@ -841,7 +843,7 @@ export function FilterSidebar({
                   );
                 })}
                 {customRecency && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-primary/10 text-primary border border-primary/20">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-primary/10 text-primary border border-primary/20 animate-action-pop">
                     <span className="opacity-70 font-semibold">Recency:</span>
                     <span className="font-bold">
                       {customRecency.mode === "called_within_days"
@@ -1077,7 +1079,7 @@ export function FilterSidebar({
                     <Badge
                       key={`${key}-${val}`}
                       variant="secondary"
-                      className="h-5 gap-1 px-1.5 text-[10px] bg-muted/80 hover:bg-muted font-normal border border-border/60"
+                      className="h-5 gap-1 px-1.5 text-[10px] bg-muted/80 hover:bg-muted font-normal border border-border/60 animate-action-pop"
                     >
                       <span className="font-semibold text-muted-foreground truncate max-w-[80px]">
                         {label}:
@@ -1104,7 +1106,7 @@ export function FilterSidebar({
                   <Badge
                     key={rule.id}
                     variant="secondary"
-                    className="h-5 gap-1 px-1.5 text-[10px] bg-muted/80 hover:bg-muted font-normal border border-border/60"
+                    className="h-5 gap-1 px-1.5 text-[10px] bg-muted/80 hover:bg-muted font-normal border border-border/60 animate-action-pop"
                   >
                     <span className="font-semibold text-muted-foreground">Call:</span>
                     <span className="text-foreground font-medium">
@@ -1123,7 +1125,7 @@ export function FilterSidebar({
               {customRecency && (
                 <Badge
                   variant="secondary"
-                  className="h-5 gap-1 px-1.5 text-[10px] bg-muted/80 hover:bg-muted font-normal border border-border/60"
+                  className="h-5 gap-1 px-1.5 text-[10px] bg-muted/80 hover:bg-muted font-normal border border-border/60 animate-action-pop"
                 >
                   <span className="font-semibold text-muted-foreground">Recency:</span>
                   <span className="text-foreground font-medium">

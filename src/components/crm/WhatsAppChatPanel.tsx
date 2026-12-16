@@ -345,10 +345,11 @@ export function WhatsAppChatPanel({
           </div>
         ) : (
           <>
-            {(compact ? history : history.slice(-20)).map((m) => (
+            {(compact ? history : history.slice(-20)).map((m, idx) => (
               <div
                 key={m.id}
-                className={`p-2 rounded-lg text-xs max-w-[85%] ${
+                style={{ "--feed-delay": `${Math.min(idx, 5) * 20}ms` } as React.CSSProperties}
+                className={`p-2 rounded-lg text-xs max-w-[85%] animate-feed-in ${
                   m.direction === "outbound"
                     ? "ml-auto bg-foreground text-background"
                     : "bg-card border border-border text-foreground"
@@ -443,7 +444,8 @@ export function WhatsAppChatPanel({
         </div>
 
         {showAiPanel && (
-          <WhatsAppAiCopilotPanel
+          <div className="animate-in fade-in slide-in-from-top-1 duration-150">
+            <WhatsAppAiCopilotPanel
             assist={aiAssist}
             loading={aiLoading}
             error={aiError}
@@ -463,8 +465,9 @@ export function WhatsAppChatPanel({
                 setVarValues((prev) => ({ ...prev, ...vars }));
               }
             }}
-            onDismiss={() => setShowAiPanel(false)}
-          />
+              onDismiss={() => setShowAiPanel(false)}
+            />
+          </div>
         )}
 
         {!windowStatus.isOpen && (
@@ -501,7 +504,7 @@ export function WhatsAppChatPanel({
                       setMediaOverrideUrl("");
                       handleSelectTemplate(t);
                     }}
-                    className={`px-2.5 py-1 rounded-md border text-xs cursor-pointer transition-colors ${
+                    className={`px-2.5 py-1 rounded-md border text-xs cursor-pointer transition-[color,background-color,border-color,transform] duration-150 active:scale-95 ${
                       selectedTemplateId === t.id
                         ? "bg-foreground text-background border-foreground font-medium"
                         : "bg-muted/40 border-border text-foreground hover:bg-muted"
@@ -515,7 +518,7 @@ export function WhatsAppChatPanel({
 
             {selectedTemplate && (
               <div
-                className={`p-3 rounded-lg border border-border bg-muted/30 grid gap-3 items-start ${
+                className={`p-3 rounded-lg border border-border bg-muted/30 grid gap-3 items-start animate-in fade-in slide-in-from-top-1 duration-150 ${
                   compact ? "grid-cols-1" : "grid-cols-1 md:grid-cols-12"
                 }`}
               >
@@ -652,7 +655,7 @@ export function WhatsAppChatPanel({
           size="sm"
           disabled={sending || (mode === "text" ? !freeText.trim() : !selectedTemplate)}
           onClick={handleSend}
-          className="h-7 px-3 text-xs font-medium rounded-md gap-1.5 cursor-pointer"
+          className="h-7 px-3 text-xs font-medium rounded-md gap-1.5 cursor-pointer active:scale-95 transition-transform duration-150"
         >
           {sending ? (
             <Loader2 className="w-3.5 h-3.5 animate-spin" />

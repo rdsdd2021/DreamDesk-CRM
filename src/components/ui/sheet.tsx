@@ -27,7 +27,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm transition-opacity duration-200 dark:bg-black/75",
+        "fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 dark:bg-black/75",
         className
       )}
       {...props}
@@ -59,7 +59,7 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed z-50 flex flex-col bg-card border-border/80 text-foreground shadow-2xl transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[side=right]:data-[starting-style]:translate-x-4 data-[side=right]:data-[ending-style]:translate-x-4 data-[side=left]:data-[starting-style]:-translate-x-4 data-[side=left]:data-[ending-style]:-translate-x-4 data-[side=top]:data-[starting-style]:-translate-y-4 data-[side=top]:data-[ending-style]:-translate-y-4 data-[side=bottom]:data-[starting-style]:translate-y-4 data-[side=bottom]:data-[ending-style]:translate-y-4",
+          "fixed z-50 flex flex-col bg-card border-border/80 text-foreground shadow-2xl transition-[opacity,transform] duration-250 data-[ending-style]:duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[side=right]:data-[starting-style]:translate-x-full data-[side=right]:data-[ending-style]:translate-x-full data-[side=left]:data-[starting-style]:-translate-x-full data-[side=left]:data-[ending-style]:-translate-x-full data-[side=top]:data-[starting-style]:-translate-y-full data-[side=top]:data-[ending-style]:-translate-y-full data-[side=bottom]:data-[starting-style]:translate-y-full data-[side=bottom]:data-[ending-style]:translate-y-full",
           sideClass,
           className
         )}
@@ -72,7 +72,7 @@ function SheetContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-3 right-3 h-7 w-7 rounded-full p-0 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors z-20 cursor-pointer"
+                className="absolute top-3 right-3 h-7 w-7 rounded-full p-0 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-all duration-150 active:scale-95 z-20 cursor-pointer"
                 size="icon"
                aria-label="Action"/>
             }

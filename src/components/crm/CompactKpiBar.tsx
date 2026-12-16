@@ -9,11 +9,11 @@ import {
   PhoneCall,
   Users,
   ChevronDown,
-  ChevronUp,
   Sparkles,
   Filter,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 interface CompactKpiBarProps {
   summary: LeadSummaryStats;
@@ -88,7 +88,7 @@ export function CompactKpiBar({
           {isRestrictedCounselor ? (
             <button
               onClick={() => onFilterStatus("Follow-up")}
-              className="flex items-center gap-1.5 pl-3 pr-1 hover:text-foreground transition-colors cursor-pointer text-xs tabular-nums"
+              className="flex items-center gap-1.5 pl-3 pr-1 hover:text-foreground transition-[color,transform] duration-150 active:scale-[0.98] cursor-pointer text-xs tabular-nums"
               title="Click to view urgent follow-ups"
             >
               <Clock className="w-3 h-3 text-muted-foreground shrink-0" />
@@ -100,7 +100,7 @@ export function CompactKpiBar({
           ) : (
             <button
               onClick={onFilterUnassigned}
-              className="flex items-center gap-1.5 pl-3 pr-1 hover:text-foreground transition-colors cursor-pointer text-xs tabular-nums"
+              className="flex items-center gap-1.5 pl-3 pr-1 hover:text-foreground transition-[color,transform] duration-150 active:scale-[0.98] cursor-pointer text-xs tabular-nums"
               title="Click to view unassigned leads"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground/60 shrink-0" />
@@ -148,16 +148,22 @@ export function CompactKpiBar({
           variant="ghost"
           size="sm"
           onClick={() => setIsExpanded(!isExpanded)}
-          className="h-6 px-2 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0 gap-1 rounded-md cursor-pointer"
+          className="h-6 px-2 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0 gap-1 rounded-md cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.98]"
         >
           <span>{isExpanded ? "Hide" : "Details"}</span>
-          {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+          <ChevronDown
+            className={cn(
+              "w-3 h-3 transition-transform duration-200",
+              isExpanded && "rotate-180"
+            )}
+          />
         </Button>
       </div>
 
       {/* Expandable Visual Cards (Full 4-Card View) */}
-      {isExpanded && (
-        <div className="p-3 border-t border-border bg-muted/20 grid grid-cols-2 lg:grid-cols-4 gap-2.5 animate-in fade-in slide-in-from-top-1 duration-150">
+      <div className="collapsible-grid" data-open={isExpanded}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="p-3 border-t border-border bg-muted/20 grid grid-cols-2 lg:grid-cols-4 gap-2.5">
           {/* Card 1: Volume */}
           <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card shadow-none space-y-1">
             <div className="flex items-center justify-between text-muted-foreground">
@@ -192,7 +198,7 @@ export function CompactKpiBar({
                 <span>Requires outreach</span>
                 <button
                   onClick={() => onFilterStatus("Follow-up")}
-                  className="text-foreground hover:underline font-medium cursor-pointer"
+                  className="text-foreground hover:underline font-medium cursor-pointer transition-transform duration-150 active:scale-[0.98]"
                 >
                   Filter
                 </button>
@@ -214,7 +220,7 @@ export function CompactKpiBar({
                 {summary.unassignedCount > 0 && (
                   <button
                     onClick={onFilterUnassigned}
-                    className="text-foreground hover:underline font-medium cursor-pointer"
+                    className="text-foreground hover:underline font-medium cursor-pointer transition-transform duration-150 active:scale-[0.98]"
                   >
                     Filter Pool
                   </button>
@@ -270,7 +276,7 @@ export function CompactKpiBar({
               {!isRestrictedCounselor && !summary.isFiltered && onManageTeam && (
                 <button
                   onClick={onManageTeam}
-                  className="text-foreground hover:underline font-medium cursor-pointer"
+                  className="text-foreground hover:underline font-medium cursor-pointer transition-transform duration-150 active:scale-[0.98]"
                 >
                   Manage Team
                 </button>
@@ -278,7 +284,8 @@ export function CompactKpiBar({
             </div>
           </div>
         </div>
-      )}
+      </div>
+      </div>
     </div>
   );
 }

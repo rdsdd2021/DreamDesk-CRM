@@ -267,6 +267,7 @@ export function EnhancedLeadDrawer({
   // Dynamic Call Outcome & Gatekeeper Navigation Lock State
   const [callOutcomePending, setCallOutcomePending] = useState(false);
   const [slideDirection, setSlideDirection] = useState<"next" | "prev" | "none">("none");
+  const [lastDispObj, setLastDispObj] = useState<Disposition | null>(null);
   const [autoAdvanceOnSave, setAutoAdvanceOnSave] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
       const stored = localStorage.getItem("dreamdesk_auto_advance_leads");
@@ -968,6 +969,11 @@ export function EnhancedLeadDrawer({
     }
   };
 
+  useEffect(() => {
+    const found = campaignDispositions.find((d) => d.id === selectedDispId);
+    if (found) setLastDispObj(found);
+  }, [selectedDispId, campaignDispositions]);
+
   if (!lead) return null;
 
   const dynamicAttributes = Object.entries(lead.raw_attributes || {});
@@ -1432,7 +1438,7 @@ export function EnhancedLeadDrawer({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.97]"
                   disabled={!hasPrevLead || isNavigationLocked}
                   onClick={() => {
                     if (isNavigationLocked) {
@@ -1453,7 +1459,7 @@ export function EnhancedLeadDrawer({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                  className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.97]"
                   disabled={!hasNextLead || isNavigationLocked}
                   onClick={() => {
                     if (isNavigationLocked) {
@@ -1473,7 +1479,7 @@ export function EnhancedLeadDrawer({
           </div>
 
           {/* Compact Identity Header */}
-          <div className="flex items-start justify-between gap-2.5">
+          <div key={lead.id} className="flex items-start justify-between gap-2.5 animate-in fade-in duration-150">
             <div className="flex items-start gap-2.5 min-w-0 flex-1">
               <div className="w-11 h-11 md:w-9 md:h-9 rounded-lg bg-background text-foreground font-semibold text-sm md:text-xs flex items-center justify-center border border-border shrink-0">
                 {initials}
@@ -1577,7 +1583,7 @@ export function EnhancedLeadDrawer({
               disabled={isDialing || !lead.phone}
               aria-label="Call student"
               title="Call Student"
-              className="h-10 md:h-7 px-2 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer"
+              className="h-10 md:h-7 px-2 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
             >
               {isDialing ? <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" /> : <PhoneCall className="w-3.5 h-3.5 md:w-3 md:h-3" />}
               <span>Call</span>
@@ -1593,7 +1599,7 @@ export function EnhancedLeadDrawer({
               }}
               aria-label="WhatsApp student"
               title="WhatsApp Student"
-              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer"
+              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
             >
               <MessageSquare className="w-3.5 h-3.5 md:w-3 md:h-3" />
               <span>WA</span>
@@ -1601,7 +1607,7 @@ export function EnhancedLeadDrawer({
             {lead.email ? (
               <a
                 href={`mailto:${lead.email}`}
-                className="inline-flex items-center justify-center gap-1.5 md:gap-1 h-10 md:h-7 px-2 rounded-md text-xs md:text-[11px] font-medium border border-border bg-background hover:bg-muted text-foreground transition-colors"
+                className="inline-flex items-center justify-center gap-1.5 md:gap-1 h-10 md:h-7 px-2 rounded-md text-xs md:text-[11px] font-medium border border-border bg-background hover:bg-muted text-foreground transition-all duration-150 active:scale-[0.97]"
                 title={`Email ${lead.email}`}
               >
                 <Mail className="w-3.5 h-3.5 md:w-3 md:h-3 text-muted-foreground" />
@@ -1624,7 +1630,7 @@ export function EnhancedLeadDrawer({
               size="sm"
               variant="outline"
               onClick={() => setIsAddContactOpen((prev) => !prev)}
-              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer"
+              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
               title="Add alternate phone number"
             >
               <Plus className="w-3.5 h-3.5 md:w-3 md:h-3" />
@@ -1767,7 +1773,7 @@ export function EnhancedLeadDrawer({
                         aria-label="Copy Phone"
                       >
                         {copiedField === "phone" ? (
-                          <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground" />
+                          <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground animate-action-pop" />
                         ) : (
                           <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
                         )}
@@ -1801,7 +1807,7 @@ export function EnhancedLeadDrawer({
                     aria-label="Copy Email"
                   >
                     {copiedField === "email" ? (
-                      <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground" />
+                      <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground animate-action-pop" />
                     ) : (
                       <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
                     )}
@@ -1972,7 +1978,7 @@ export function EnhancedLeadDrawer({
                   leadTags.map((t) => (
                     <span
                       key={t}
-                      className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-background text-foreground border border-border"
+                      className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-background text-foreground border border-border animate-action-pop"
                     >
                       #{t}
                     </span>
@@ -2075,7 +2081,7 @@ export function EnhancedLeadDrawer({
         </aside>
 
         {/* RIGHT TABBED CANVAS */}
-        <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden gap-0">
+        <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden gap-0 relative">
           {/* Attio-Style Underline Tab Bar */}
           <div
             role="tablist"
@@ -2149,6 +2155,21 @@ export function EnhancedLeadDrawer({
           )}
 
           {/* Scrollable Tab Canvas Body */}
+          {Math.abs(swipeOffsetX) > 28 && (
+            <div
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 flex items-center justify-center w-8 h-8 rounded-full bg-foreground/90 text-background shadow-md animate-action-pop",
+                swipeOffsetX < 0 ? "right-3" : "left-3"
+              )}
+            >
+              {swipeOffsetX < 0 ? (
+                <ChevronRight className="w-4 h-4" />
+              ) : (
+                <ChevronLeft className="w-4 h-4" />
+              )}
+            </div>
+          )}
           <div
             ref={scrollRef}
             key={lead.id}
@@ -2157,20 +2178,21 @@ export function EnhancedLeadDrawer({
             onTouchEnd={handleDrawerTouchEnd}
             style={{
               transform: swipeOffsetX !== 0 ? `translateX(${swipeOffsetX}px)` : undefined,
-              transition: swipeOffsetX === 0 ? "transform 180ms ease-out" : "none",
+              opacity: swipeOffsetX !== 0 ? Math.max(0.65, 1 - Math.abs(swipeOffsetX) / 220) : undefined,
+              transition: swipeOffsetX === 0 ? "transform 180ms ease-out, opacity 180ms ease-out" : "none",
             }}
             className={cn(
               activeTab === "whatsapp"
                 ? "flex-1 min-h-0 flex flex-col overflow-hidden p-0"
                 : "flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain touch-pan-y",
-              slideDirection === "next" && "animate-in slide-in-from-right-8 duration-200 ease-out fade-in-60",
-              slideDirection === "prev" && "animate-in slide-in-from-left-8 duration-200 ease-out fade-in-60",
+              slideDirection === "next" && "animate-slide-next",
+              slideDirection === "prev" && "animate-slide-prev",
               slideDirection === "none" && "animate-in fade-in-60 duration-150"
             )}
           >
             {/* TAB 1: OVERVIEW */}
             {activeTab === "overview" && (
-            <div role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none">
+            <div key={activeTab} role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none animate-tab-in">
               {/* 3x2 Flat Highlight Cards (Attio style, zero nested boxes) */}
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Highlights</div>
@@ -2537,7 +2559,7 @@ export function EnhancedLeadDrawer({
                                     }
                                   }}
                                   className={cn(
-                                    "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium border transition-colors cursor-pointer select-none",
+                                    "inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md text-xs font-medium border transition-all duration-150 active:scale-[0.97] cursor-pointer select-none",
                                     isSelected
                                       ? "bg-foreground text-background border-foreground"
                                       : "bg-background border-border hover:bg-muted text-foreground"
@@ -2573,7 +2595,7 @@ export function EnhancedLeadDrawer({
                       <PhoneOff className="w-3 h-3" />
                       <span>Quick Unreachable</span>
                       {callSource === "callsync" && effectiveDurationTier === "unanswered" && (
-                        <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5">
+                        <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
                           Suggested for 0s call
                         </StatusDotBadge>
                       )}
@@ -2592,7 +2614,7 @@ export function EnhancedLeadDrawer({
                         disabled={loggingUnreachableId !== null || savingDisp}
                         onClick={() => handleInstantUnreachable(opt)}
                         className={cn(
-                          "h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground rounded-md gap-1.5 cursor-pointer shadow-none select-none",
+                          "h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground rounded-md gap-1.5 cursor-pointer shadow-none select-none transition-all duration-150 active:scale-[0.97]",
                           loggingUnreachableId === opt.id && "bg-muted border-foreground/40"
                         )}
                         title={`Log ${opt.label} and apply 3h retry cooldown`}
@@ -2614,7 +2636,7 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 2: ACTIVITY (Lazy-mounted LeadTimeline) */}
             {activeTab === "activity" && (
-            <div role="tabpanel" className="m-0 focus-visible:outline-none">
+            <div key={activeTab} role="tabpanel" className="m-0 focus-visible:outline-none animate-tab-in">
                 <LeadTimeline
                   lead={lead}
                   activities={activities}
@@ -2628,7 +2650,7 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 3: CALLS (Dedicated Synced Calls List) */}
             {activeTab === "calls" && (
-            <div role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none">
+            <div key={activeTab} role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <PhoneCall className="w-3.5 h-3.5" />
@@ -2666,7 +2688,7 @@ export function EnhancedLeadDrawer({
               </div>
 
               {callSource === "other_phone" && unlinkedCalls.length > 0 && (
-                <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5">
+                <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
                   <span className="text-xs text-muted-foreground">Unlinked number from your last 24h CallSync log:</span>
                   <select
                     value={selectedUnlinkedCallId}
@@ -2692,7 +2714,7 @@ export function EnhancedLeadDrawer({
                     No synced calls found for this student yet.
                   </div>
                 ) : (
-                  recentCalls.map((c) => {
+                  recentCalls.map((c, idx) => {
                     const tier = getCallDurationTier(c);
                     const isInbound = isCallInbound(c);
                     const callLabel = getCallLabel(c);
@@ -2705,8 +2727,9 @@ export function EnhancedLeadDrawer({
                     return (
                       <div
                         key={c.id}
+                        style={{ "--feed-delay": `${Math.min(idx, 5) * 25}ms` } as React.CSSProperties}
                         className={cn(
-                          "px-3 py-2.5 space-y-2 text-xs transition-colors",
+                          "px-3 py-2.5 space-y-2 text-xs transition-colors animate-feed-in",
                           isLinked ? "bg-muted/40" : "hover:bg-muted/20"
                         )}
                       >
@@ -2842,7 +2865,7 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 4: WHATSAPP (Inline Chat Panel) */}
             {activeTab === "whatsapp" && (
-            <div role="tabpanel" className="h-full min-h-0 flex flex-col m-0 focus-visible:outline-none">
+            <div key={activeTab} role="tabpanel" className="h-full min-h-0 flex flex-col m-0 focus-visible:outline-none animate-tab-in">
               <WhatsAppChatPanel
                 lead={lead}
                 compact
@@ -2859,7 +2882,7 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 5: NOTES */}
             {activeTab === "notes" && (
-            <div role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none">
+            <div key={activeTab} role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none animate-tab-in">
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Add Note</div>
                 <div className="space-y-2">
@@ -2911,8 +2934,12 @@ export function EnhancedLeadDrawer({
                       No interaction notes logged yet.
                     </div>
                   ) : (
-                    noteActivities.map((act) => (
-                      <div key={act.id} className="p-3 space-y-1">
+                    noteActivities.map((act, idx) => (
+                      <div
+                        key={act.id}
+                        style={{ "--feed-delay": `${Math.min(idx, 5) * 25}ms` } as React.CSSProperties}
+                        className="p-3 space-y-1 animate-feed-in"
+                      >
                         <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                           <span className="font-medium text-foreground">
                             {act.performed_by_name || "Counselor"}
@@ -2932,7 +2959,7 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 6: DETAILS (Searchable Dynamic Attributes) */}
             {activeTab === "details" && (
-            <div role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none">
+            <div key={activeTab} role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
               <div className="relative">
                 <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
                 <Input
@@ -2970,7 +2997,7 @@ export function EnhancedLeadDrawer({
                             aria-label="Copy value"
                           >
                             {copiedField === key ? (
-                              <Check className="w-3.5 h-3.5 text-foreground" />
+                              <Check className="w-3.5 h-3.5 text-foreground animate-action-pop" />
                             ) : (
                               <Copy className="w-3.5 h-3.5" />
                             )}
@@ -2999,24 +3026,27 @@ export function EnhancedLeadDrawer({
         }
       }}
     >
-      {selectedDispObj && (
+      {(() => {
+        const dialogDisp = selectedDispObj || lastDispObj;
+        if (!dialogDisp) return null;
+        return (
         <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md max-h-[85vh] flex flex-col rounded-lg border border-border shadow-lg">
           <DialogHeader className="px-4 py-3 border-b border-border shrink-0 text-left bg-card">
             <DialogTitle className="text-sm font-semibold text-foreground pr-8">
-              {selectedDispObj.name}
+              {dialogDisp.name}
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Stage updates to{" "}
               <strong className="text-foreground font-medium">
-                {selectedDispObj.category_label
-                  ? `${selectedDispObj.category_label} (${selectedDispObj.name})`
-                  : selectedDispObj.code === "ADM_SUBMITTED"
+                {dialogDisp.category_label
+                  ? `${dialogDisp.category_label} (${dialogDisp.name})`
+                  : dialogDisp.code === "ADM_SUBMITTED"
                   ? "Admitted"
-                  : (selectedDispObj.category_behavior || selectedDispObj.category) === "positive" || selectedDispObj.code === "INT_HIGH"
+                  : (dialogDisp.category_behavior || dialogDisp.category) === "positive" || dialogDisp.code === "INT_HIGH"
                   ? "Interested"
-                  : selectedDispObj.requires_callback
+                  : dialogDisp.requires_callback
                   ? "Follow-up"
-                  : (selectedDispObj.category_behavior || selectedDispObj.category) === "negative"
+                  : (dialogDisp.category_behavior || dialogDisp.category) === "negative"
                   ? "Not Interested"
                   : "Contacted"}
               </strong>
@@ -3025,7 +3055,7 @@ export function EnhancedLeadDrawer({
 
           <div className="p-4 space-y-4 overflow-y-auto flex-1">
             {/* Dynamic Sub-dispositions / Reasons */}
-            {selectedDispObj.sub_dispositions && selectedDispObj.sub_dispositions.length > 0 && (
+            {dialogDisp.sub_dispositions && dialogDisp.sub_dispositions.length > 0 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
@@ -3035,7 +3065,7 @@ export function EnhancedLeadDrawer({
                   <span className="text-[11px] font-medium text-destructive">Required</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {selectedDispObj.sub_dispositions.map((sub) => {
+                  {dialogDisp.sub_dispositions.map((sub) => {
                     const isSubActive = selectedSubDispId === sub.id;
                     return (
                       <button
@@ -3059,7 +3089,7 @@ export function EnhancedLeadDrawer({
             )}
 
             {/* Conditional Callback Date & Time */}
-            {selectedDispObj.requires_callback === 1 && (
+            {dialogDisp.requires_callback === 1 && (
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
@@ -3117,8 +3147,8 @@ export function EnhancedLeadDrawer({
             {/* Non-blocking Inline Guardrail for 0s or 1-4s calls */}
             {(() => {
               const isSelectedDispUnreachable =
-                (selectedDispObj.category_behavior || selectedDispObj.category) === "unreachable" ||
-                ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(selectedDispObj.code);
+                (dialogDisp.category_behavior || dialogDisp.category) === "unreachable" ||
+                ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(dialogDisp.code);
               const showGuardrail =
                 !isSelectedDispUnreachable &&
                 callSource === "callsync" &&
@@ -3305,7 +3335,8 @@ export function EnhancedLeadDrawer({
             </Button>
           </div>
         </DialogContent>
-      )}
+        );
+      })()}
     </Dialog>
 
     {/* Centered Popup for Adding New Contact Number */}

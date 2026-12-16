@@ -97,7 +97,7 @@ function InlineScoreCell({
             setIsEditing(false);
           }
         }}
-        className="w-14 h-6 px-1 text-xs font-mono font-bold rounded bg-background border border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-14 h-6 px-1 text-xs font-mono font-bold rounded bg-background border border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring animate-in fade-in zoom-in-95 duration-100"
       />
     );
   }
@@ -651,7 +651,7 @@ export function LeadsTable({
             <div
               key={lead.id}
               className={cn(
-                "bg-card border border-border/80 rounded-xl p-2.5 sm:p-3 shadow-2xs hover:shadow-xs transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out space-y-2 relative text-xs flex flex-col justify-between",
+                "bg-card border border-border/80 rounded-xl p-2.5 sm:p-3 shadow-2xs hover:shadow-xs transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out active:scale-[0.99] space-y-2 relative text-xs flex flex-col justify-between",
                 isSelected ? "border-primary/60 bg-primary/[0.03] ring-1 ring-primary/20" : "",
                 activeLeadId === lead.id ? "ring-2 ring-primary border-transparent" : ""
               )}
@@ -1205,7 +1205,7 @@ export function LeadsTable({
                     key={lead.id}
                     data-state={isSelected ? "selected" : undefined}
                     className={cn(
-                      "cursor-pointer text-[13px] transition-colors border-b border-border",
+                      "cursor-pointer text-[13px] transition-[color,background-color,transform] duration-150 active:scale-[0.99] border-b border-border",
                       density === "compact" ? "h-9" : "h-[38px]",
                       isSelected
                         ? "bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-50 dark:hover:bg-blue-950/40"
@@ -1403,7 +1403,7 @@ export function LeadsTable({
                                     style={{ backgroundColor: lead.disposition_color || "#3b82f6" }}
                                   />
                                   <span className="truncate">{lead.disposition_name}</span>
-                                  <ChevronDown className="w-2.5 h-2.5 opacity-40 group-hover:opacity-100" />
+                                  <ChevronDown className="w-2.5 h-2.5 opacity-40 group-hover:opacity-100 transition-opacity duration-150" />
                                 </span>
                               ) : (
                                 <span
@@ -1786,7 +1786,7 @@ export function LeadsTable({
                     )}
 
                     {showCallSwitcher && callSource === "callsync" && recentCalls.length > 0 && (
-                      <div className="pt-1.5 border-t border-border space-y-1 max-h-36 overflow-y-auto">
+                      <div className="pt-1.5 border-t border-border space-y-1 max-h-36 overflow-y-auto animate-in fade-in slide-in-from-top-1 duration-150">
                         <button
                           type="button"
                           onClick={() => {

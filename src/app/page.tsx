@@ -1992,6 +1992,10 @@ export default function CRMPage() {
                 : "flex-1 overflow-y-auto p-2.5 sm:px-4 sm:pt-3 pb-20 md:pb-5 min-w-0"
             }
           >
+          <div
+            key={currentView}
+            className={currentView === "whatsapp" ? "animate-tab-in h-full" : "animate-tab-in"}
+          >
           {/* VIEW 1: LEADS WORKSPACE */}
           {currentView === "leads" && (
             <div className="space-y-2.5 max-w-[1600px] mx-auto">
@@ -2348,6 +2352,7 @@ export default function CRMPage() {
               </div>
             </WorkspaceErrorBoundary>
           )}
+          </div>
         </main>
       </div>
     </div>
