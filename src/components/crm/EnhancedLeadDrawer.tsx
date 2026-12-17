@@ -326,6 +326,14 @@ export function EnhancedLeadDrawer({
         const data = await res.json();
         if (!data.watch) {
           setCallWatch(null);
+          const resolvedStatus = data?.lastResolvedWatch?.status;
+          if (resolvedStatus === "matched_unreachable") {
+            appToast.info("CallSync synced an unanswered call — RNR attempt auto-logged.");
+          } else if (resolvedStatus === "matched_connected") {
+            appToast.success("Connected call synced! Please select the final disposition.");
+          } else if (resolvedStatus === "expired") {
+            appToast.info("Call log wait expired without a matching call.");
+          }
           fetchActivities(lead.id);
           fetchRecentCalls(lead.id);
           fetchScoreBundle(lead.id);

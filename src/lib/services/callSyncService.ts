@@ -5,7 +5,7 @@ import { SyncService } from "@/lib/services/syncService";
 import { ScoringService } from "@/lib/services/scoringService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
-import { classifyCallDirection, MIN_CONNECTED_SEC } from "@/lib/utils/callAnalytics";
+import { classifyCallDirection, MIN_CONNECTED_SEC, SQL_CALL_DIRECTION_CASE } from "@/lib/utils/callAnalytics";
 import { User } from "@/types/crm";
 
 export interface CallSyncSettings {
@@ -606,6 +606,32 @@ export class CallSyncService {
     to?: string;
     onlyUserId?: string;
   }): Promise<{ synced: number; matched: number; unmatched: number }> {
+    const g = globalThis as unknown as {
+      __dreamdeskCallSyncInFlight?: Promise<{ synced: number; matched: number; unmatched: number }> | null;
+    };
+    const isCustomRange = Boolean(options?.from || options?.to || options?.onlyUserId);
+    if (!isCustomRange && g.__dreamdeskCallSyncInFlight) {
+      return g.__dreamdeskCallSyncInFlight;
+    }
+
+    const runPromise = this._syncNowImpl(options);
+    if (!isCustomRange) {
+      g.__dreamdeskCallSyncInFlight = runPromise;
+    }
+    try {
+      return await runPromise;
+    } finally {
+      if (!isCustomRange && g.__dreamdeskCallSyncInFlight === runPromise) {
+        g.__dreamdeskCallSyncInFlight = null;
+      }
+    }
+  }
+
+  private static async _syncNowImpl(options?: {
+    from?: string;
+    to?: string;
+    onlyUserId?: string;
+  }): Promise<{ synced: number; matched: number; unmatched: number }> {
     const cfg = this.getRawSettings();
     if (!cfg.company_key) {
       throw new Error("Linkmy X-Company-Key is not configured.");
@@ -626,7 +652,7 @@ export class CallSyncService {
         const chunkEndMs = Math.min(endMs, curMs + 29 * 86400 * 1000);
         const cFrom = new Date(curMs).toISOString().slice(0, 10);
         const cTo = new Date(chunkEndMs).toISOString().slice(0, 10);
-        const res = await this.syncNow({ from: cFrom, to: cTo, onlyUserId: options?.onlyUserId });
+        const res = await this._syncNowImpl({ from: cFrom, to: cTo, onlyUserId: options?.onlyUserId });
         totalSynced += res.synced;
         totalMatched += res.matched;
         totalUnmatched += res.unmatched;
@@ -864,7 +890,43 @@ export class CallSyncService {
              ORDER BY created_at DESC LIMIT 1`
           )
           .get(leadId);
+    if (row) {
+      this.ensureActiveWatchPoller();
+    }
     return row || null;
+  }
+
+  static getRecentResolvedWatchForLead(leadId: number, userId?: string): any {
+    const db = getDatabase();
+    const row = userId
+      ? db
+          .prepare(
+            `SELECT * FROM call_log_watches
+             WHERE lead_id = ? AND user_id = ? AND status IN ('matched_unreachable', 'matched_connected', 'expired')
+             ORDER BY resolved_at DESC LIMIT 1`
+          )
+          .get(leadId, userId)
+      : db
+          .prepare(
+            `SELECT * FROM call_log_watches
+             WHERE lead_id = ? AND status IN ('matched_unreachable', 'matched_connected', 'expired')
+             ORDER BY resolved_at DESC LIMIT 1`
+          )
+          .get(leadId);
+    return row || null;
+  }
+
+  private static ensureRnrDisposition(db: ReturnType<typeof getDatabase>): { id: string; name: string } {
+    const existing = db
+      .prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' OR id = 'disp_rnr' LIMIT 1")
+      .get() as { id: string; name: string } | undefined;
+    if (existing) return existing;
+
+    db.prepare(
+      `INSERT OR IGNORE INTO dispositions (id, name, code, category, color, score, requires_callback, display_order, is_active)
+       VALUES ('disp_rnr', 'RNR / No Response', 'RNR', 'negative', '#f59e0b', -10, 0, 99, 1)`
+    ).run();
+    return { id: "disp_rnr", name: "RNR / No Response" };
   }
 
   static createCallWatch(leadId: number, user: User, durationMinutes = 10): any {
@@ -1001,9 +1063,7 @@ export class CallSyncService {
 
     let resolvedCount = 0;
     const { LeadsService } = await import("@/lib/services/leadsService");
-    const rnrDisp = db.prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' LIMIT 1").get() as
-      | { id: string; name: string }
-      | undefined;
+    const rnrDisp = this.ensureRnrDisposition(db);
 
     for (const w of activeWatches) {
       let phones: string[] = [];
@@ -1011,7 +1071,7 @@ export class CallSyncService {
         phones = JSON.parse(w.watched_phones || "[]");
       } catch {}
 
-      const windowStartMs = parseUtcMs(w.created_at) - 60_000;
+      const windowStartMs = parseUtcMs(w.created_at) - 5 * 60_000;
       const windowStartIso = Number.isNaN(windowStartMs)
         ? new Date(Date.now() - 11 * 60 * 1000).toISOString()
         : new Date(windowStartMs).toISOString();
@@ -1466,7 +1526,7 @@ export class CallSyncService {
              WHERE cs.lead_id IS NOT NULL
                AND l.cooldown_until IS NOT NULL
                AND cs.duration_sec >= ?
-               AND LOWER(cs.call_type) LIKE '%in%'
+               AND (${SQL_CALL_DIRECTION_CASE}) = 'inbound'
                AND cs.call_timestamp >= ?
              GROUP BY cs.lead_id`
           )
@@ -1494,9 +1554,7 @@ export class CallSyncService {
           }
         } catch {}
 
-        const rnrDisp = db.prepare("SELECT id, name FROM dispositions WHERE code = 'RNR' LIMIT 1").get() as
-          | { id: string; name: string }
-          | undefined;
+        const rnrDisp = this.ensureRnrDisposition(db);
 
         const zeroCalls = db
           .prepare(
@@ -1510,9 +1568,7 @@ export class CallSyncService {
              WHERE cs.lead_id IS NOT NULL
                AND cdc.call_log_id IS NULL
                AND cs.duration_sec = 0
-               AND LOWER(cs.call_type) NOT LIKE '%in%'
-               AND LOWER(cs.call_type) NOT LIKE '%miss%'
-               AND LOWER(cs.call_type) NOT LIKE '%reject%'
+               AND (${SQL_CALL_DIRECTION_CASE}) = 'outbound'
                AND cs.call_timestamp >= ?
                AND cs.call_timestamp <= ?
                AND NOT EXISTS (
@@ -1758,7 +1814,7 @@ export class CallSyncService {
          LEFT JOIN callsync_dismissed_calls cdc ON cdc.call_log_id = cs.id
          WHERE cs.lead_id IS NOT NULL
            AND cdc.call_log_id IS NULL
-           AND NOT (cs.duration_sec = 0 AND (LOWER(cs.call_type) LIKE '%in%' OR LOWER(cs.call_type) LIKE '%miss%'))
+           AND NOT (cs.duration_sec = 0 AND (${SQL_CALL_DIRECTION_CASE}) IN ('inbound', 'missed'))
            ${userFilterCallSql}
            AND NOT EXISTS (
              SELECT 1 FROM lead_activities la
@@ -1787,7 +1843,7 @@ export class CallSyncService {
          WHERE cs.lead_id IS NOT NULL
            AND cdc.call_log_id IS NULL
            AND cs.duration_sec = 0
-           AND (LOWER(cs.call_type) LIKE '%in%' OR LOWER(cs.call_type) LIKE '%miss%')
+           AND (${SQL_CALL_DIRECTION_CASE}) IN ('inbound', 'missed')
            ${userFilterCallSql}
            AND NOT EXISTS (
              SELECT 1 FROM lead_activities la

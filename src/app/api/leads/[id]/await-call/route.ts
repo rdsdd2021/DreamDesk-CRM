@@ -21,7 +21,10 @@ export async function GET(
   }
 
   const watch = CallSyncService.getActiveWatchForLead(leadId, session.user.id);
-  return NextResponse.json({ watch });
+  const lastResolvedWatch = !watch
+    ? CallSyncService.getRecentResolvedWatchForLead(leadId, session.user.id)
+    : null;
+  return NextResponse.json({ watch, lastResolvedWatch });
 }
 
 export async function POST(
@@ -44,9 +47,9 @@ export async function POST(
     return NextResponse.json({ error: "Lead not found" }, { status: 404 });
   }
 
-  if (!session.permissions.canViewAllLeads && lead.assigned_to !== session.user.id) {
+  if (!session.permissions.canViewAllLeads && lead.assigned_to && lead.assigned_to !== session.user.id) {
     return NextResponse.json(
-      { error: "Access denied. You can only await call logs for your assigned leads." },
+      { error: "Access denied. You can only await call logs for your assigned or unassigned leads." },
       { status: 403 }
     );
   }

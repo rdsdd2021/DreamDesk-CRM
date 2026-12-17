@@ -521,7 +521,28 @@ export function CallSyncPanel({
                       <input
                         type="checkbox"
                         checked={isEnabled}
-                        onChange={(e) => setIsEnabled(e.target.checked)}
+                        onChange={async (e) => {
+                          const nextVal = e.target.checked;
+                          setIsEnabled(nextVal);
+                          try {
+                            const res = await fetch("/api/callsync/settings", {
+                              method: "POST",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({
+                                is_enabled: nextVal,
+                                sync_interval_seconds: 30,
+                              }),
+                            });
+                            if (!res.ok) {
+                              const d = await res.json().catch(() => ({}));
+                              throw new Error(d.error || "Failed to save Auto-sync setting");
+                            }
+                            showNotice("success", `Auto-sync (30s) ${nextVal ? "enabled" : "disabled"}.`);
+                          } catch (err: any) {
+                            setIsEnabled(!nextVal);
+                            showNotice("error", err?.message || "Failed to update Auto-sync");
+                          }
+                        }}
                       />
                       Auto-sync (30s)
                     </label>
