@@ -156,6 +156,11 @@ export async function GET(request: NextRequest) {
       sort_order: sortOrder,
     };
 
+    if (searchParams.get("facets_only") === "1") {
+      const result = LeadsService.getFacetsAndSummary(filterParams, userScope);
+      return NextResponse.json(result);
+    }
+
     const includeFacets = searchParams.get("include_facets") !== "0";
     const result = LeadsService.getLeads(filterParams, userScope, { includeFacets });
     return NextResponse.json(result);

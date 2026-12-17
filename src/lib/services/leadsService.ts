@@ -1,4 +1,4 @@
-import { getDatabase, withDbRetry, logServerError, getDefaultCountryCode } from "@/lib/db/database";
+import { getDatabase, withDbRetry, logServerError, getDefaultCountryCode, ensureSchemaAttributeIndex } from "@/lib/db/database";
 import { CallSyncService } from "@/lib/services/callSyncService";
 import { WebhookService } from "@/lib/services/webhookService";
 import {
@@ -80,7 +80,7 @@ export class LeadsService {
   private static _schemaCountsCache: { data: Map<string, number>; timestamp: number } | null = null;
   private static _analyticsReportCacheMap = new Map<string, { data: AnalyticsReportData; timestamp: number }>();
   private static _performanceMetricsCache: { data: { leaderboard: CounselorMetric[]; funnel: FunnelStage[] }; timestamp: number } | null = null;
-  private static readonly CACHE_TTL_MS = 120000; // 120s TTL
+  private static readonly CACHE_TTL_MS = 300_000; // 5m TTL
   private static readonly SCHEMA_COUNTS_TTL_MS = 600000; // 10m TTL
   private static readonly ANALYTICS_CACHE_TTL_MS = 15000; // 15s TTL
 
@@ -92,20 +92,27 @@ export class LeadsService {
   private static readonly SQL_NEVER_CALLED =
     "(leads.disposition_id IS NULL AND (leads.attempt_count = 0 OR leads.attempt_count IS NULL) AND leads.last_attempt_at IS NULL AND NOT EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id))";
 
-  public static invalidateCache(userId?: string) {
+  public static invalidateCache(clearFacetsOrUserId: boolean | string = false, clearFacetsFlag = false) {
+    const clearFacets = typeof clearFacetsOrUserId === "boolean" ? clearFacetsOrUserId : clearFacetsFlag;
+    const userId = typeof clearFacetsOrUserId === "string" ? clearFacetsOrUserId : undefined;
+
     LeadsService._analyticsReportCacheMap.clear();
     LeadsService._performanceMetricsCache = null;
 
     if (!userId) {
-      LeadsService._facetCacheMap.clear();
+      if (clearFacets) {
+        LeadsService._facetCacheMap.clear();
+      }
       LeadsService._summaryCacheMap.clear();
       LeadsService._schemaCountsCache = null;
       return;
     }
     // Scoped invalidation: clear entries belonging to this user without wiping other active sessions
-    for (const key of LeadsService._facetCacheMap.keys()) {
-      if (key.includes(userId)) {
-        LeadsService._facetCacheMap.delete(key);
+    if (clearFacets) {
+      for (const key of LeadsService._facetCacheMap.keys()) {
+        if (key.includes(userId)) {
+          LeadsService._facetCacheMap.delete(key);
+        }
       }
     }
     for (const key of LeadsService._summaryCacheMap.keys()) {
@@ -286,6 +293,23 @@ export class LeadsService {
       facets,
       summary,
       globalSummary,
+    };
+  }
+
+  /**
+   * Computes dynamic facets and summary stats without fetching lead rows or COUNT(*).
+   */
+  static getFacetsAndSummary(
+    params: FilterParams,
+    userScope?: UserScope
+  ): { facets: FacetGroup[]; summary: LeadSummaryStats; globalSummary: LeadSummaryStats } {
+    const isGlobalLookup = this.isGlobalIdentifierSearch(params.search);
+    if (userScope && !userScope.canViewAllLeads && !isGlobalLookup) {
+      params.assigned_to = [userScope.userId];
+    }
+    return {
+      facets: this.computeDynamicFacets(params, userScope),
+      ...this.getSummaryStats(userScope, params),
     };
   }
 
@@ -852,41 +876,24 @@ export class LeadsService {
       const jsonExpr = `json_extract(leads.raw_attributes, '$.' || '${cleanKey}')`;
       const facetQuery = `
         SELECT 
-          ${jsonExpr} as value,
+          COALESCE(NULLIF(TRIM(CAST(${jsonExpr} AS TEXT)), ''), '__empty__') as value,
           COUNT(*) as count
         FROM leads
         ${metaJoins}
-        ${metaWhere ? `${metaWhere} AND` : "WHERE"} 
-          ${jsonExpr} IS NOT NULL
-          AND TRIM(CAST(${jsonExpr} AS TEXT)) != ''
+        ${metaWhere}
         GROUP BY value
         ORDER BY count DESC
         LIMIT 20000
       `;
-      const emptyQuery = `
-        SELECT COUNT(*) as count
-        FROM leads
-        ${metaJoins}
-        ${metaWhere ? `${metaWhere} AND` : "WHERE"}
-          (${jsonExpr} IS NULL OR TRIM(CAST(${jsonExpr} AS TEXT)) = '')
-      `;
       try {
         const rows = db.prepare(facetQuery).all(metaParams) as { value: any; count: number }[];
-        const emptyRow = db.prepare(emptyQuery).get(metaParams) as { count: number } | undefined;
-        const emptyCount = Number(emptyRow?.count || 0);
-        if (rows.length > 0 || emptyCount > 0) {
-          const options = rows.map((r) => ({
-            value: String(r.value),
-            label: String(r.value),
-            count: r.count,
-          }));
-          if (emptyCount > 0) {
-            options.push({
-              value: "__empty__",
-              label: "Empty / No Value",
-              count: emptyCount,
-            });
-          }
+        if (rows.length > 0) {
+          const options = rows.map((r) => {
+            const val = String(r.value);
+            return val === "__empty__"
+              ? { value: "__empty__", label: "Empty / No Value", count: r.count }
+              : { value: val, label: val, count: r.count };
+          });
           facetGroups.push({
             key_name: meta.key_name,
             display_label: meta.display_label,
@@ -1707,7 +1714,7 @@ export class LeadsService {
     });
 
     tx();
-    this.invalidateCache();
+    this.invalidateCache(true);
     return targetIds.length;
   }
 
@@ -1749,7 +1756,7 @@ export class LeadsService {
     });
 
     tx();
-    this.invalidateCache();
+    this.invalidateCache(true);
     return targetIds.length;
   }
 
@@ -2122,7 +2129,7 @@ export class LeadsService {
         // non-blocking
       }
     }
-    this.invalidateCache();
+    this.invalidateCache(true);
     return {
       importedCount,
       skippedDuplicates,
@@ -2310,7 +2317,10 @@ export class LeadsService {
       icon,
     });
 
-    LeadsService._facetCacheMap.clear();
+    if (isFilterable) {
+      ensureSchemaAttributeIndex(db, cleanKey);
+    }
+    this.invalidateCache(true);
 
     db.prepare(`
       INSERT INTO activity_logs (action_type, description, affected_count, metadata, performed_by)
@@ -2413,6 +2423,9 @@ export class LeadsService {
 
     if (setClauses.length > 0) {
       db.prepare(`UPDATE lead_schema_meta SET ${setClauses.join(", ")} WHERE key_name = @keyName`).run(params);
+      if (updates.is_filterable) {
+        ensureSchemaAttributeIndex(db, keyName);
+      }
       LeadsService._facetCacheMap.clear();
     }
   }
@@ -5707,14 +5720,20 @@ export class LeadsService {
     try {
       db.prepare(`
         CREATE TEMP TABLE temp_filtered_calls AS
-        SELECT
-          cs.*,
-          COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id,
-          (${SQL_CALL_DIRECTION_CASE}) AS dir
-        FROM callsync_logs cs
-        LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
-        ${csJoin}
-        ${csWhere}
+        SELECT * FROM (
+          SELECT
+            cs.*,
+            COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id,
+            (${SQL_CALL_DIRECTION_CASE}) AS dir,
+            ROW_NUMBER() OVER (
+              PARTITION BY LOWER(TRIM(COALESCE(NULLIF(cs.caller_name, ''), CAST(cs.caller_id AS TEXT)))), cs.phone_digits, cs.call_timestamp, cs.call_type, cs.duration_sec
+              ORDER BY CASE WHEN cs.lead_id IS NOT NULL THEN 0 ELSE 1 END, CASE WHEN COALESCE(cs.user_id, ccm.user_id) IS NOT NULL THEN 0 ELSE 1 END, cs.id ASC
+            ) AS _rn
+          FROM callsync_logs cs
+          LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
+          ${csJoin}
+          ${csWhere}
+        ) WHERE _rn = 1
       `).run(csParams);
 
       if (numbersOnly) {
@@ -5853,8 +5872,8 @@ export class LeadsService {
           COUNT(DISTINCT CASE WHEN dir = 'outbound' THEN phone_digits END) AS totalUniqueDialled,
           COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS totalUniqueConnected,
           COUNT(DISTINCT CASE WHEN dir = 'outbound' AND lead_id IS NOT NULL THEN lead_id END) AS leadsDialled,
-          COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
-          COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
+          COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS totalDurationSec,
+          COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
           COALESCE(SUM(CASE WHEN dir = 'outbound' THEN duration_sec ELSE 0 END), 0) AS outboundDurationSec,
           COALESCE(SUM(CASE WHEN dir = 'inbound' THEN duration_sec ELSE 0 END), 0) AS inboundDurationSec,
           COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
@@ -6195,8 +6214,8 @@ export class LeadsService {
         COUNT(DISTINCT phone_digits) AS uniqueNumbers,
         COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS uniqueConnected,
         COUNT(DISTINCT CASE WHEN dir = 'outbound' AND lead_id IS NOT NULL THEN lead_id END) AS leadsDialled,
-        COALESCE(SUM(duration_sec), 0) AS totalDurationSec,
-        COALESCE(SUM(CASE WHEN duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
+        COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS totalDurationSec,
+        COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
         COALESCE(SUM(COALESCE(ring_sec, 0)), 0) AS totalRingSec,
         SUM(CASE WHEN ring_sec IS NOT NULL THEN 1 ELSE 0 END) AS ringCount,
         SUM(CASE WHEN lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCallsCount
@@ -6998,15 +7017,22 @@ export class LeadsService {
 
     const csWhere = csConditions.length > 0 ? `WHERE ${csConditions.join(" AND ")}` : "";
     const filteredCallsCte = `
-      WITH filtered_calls AS (
+      WITH filtered_calls_raw AS (
         SELECT
           cs.*,
           COALESCE(cs.user_id, ccm.user_id) AS resolved_user_id,
-          (${SQL_CALL_DIRECTION_CASE}) AS dir
+          (${SQL_CALL_DIRECTION_CASE}) AS dir,
+          ROW_NUMBER() OVER (
+            PARTITION BY LOWER(TRIM(COALESCE(NULLIF(cs.caller_name, ''), CAST(cs.caller_id AS TEXT)))), cs.phone_digits, cs.call_timestamp, cs.call_type, cs.duration_sec
+            ORDER BY CASE WHEN cs.lead_id IS NOT NULL THEN 0 ELSE 1 END, CASE WHEN COALESCE(cs.user_id, ccm.user_id) IS NOT NULL THEN 0 ELSE 1 END, cs.id ASC
+          ) AS _rn
         FROM callsync_logs cs
         LEFT JOIN callsync_caller_map ccm ON ccm.caller_id = cs.caller_id
         ${csJoin}
         ${csWhere}
+      ),
+      filtered_calls AS (
+        SELECT * FROM filtered_calls_raw WHERE _rn = 1
       )
     `;
 

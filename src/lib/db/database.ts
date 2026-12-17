@@ -1182,6 +1182,18 @@ function initializeSchema(db: Database.Database) {
   }
 
   seedInitialData(db);
+
+  try {
+    const filterableAttrs = db
+      .prepare("SELECT key_name FROM lead_schema_meta WHERE is_filterable = 1")
+      .all() as { key_name: string }[];
+    for (const row of filterableAttrs) {
+      ensureSchemaAttributeIndex(db, row.key_name);
+    }
+  } catch (err) {
+    console.warn("Failed to ensure filterable attribute indexes:", err);
+  }
+
   initPolicies(db);
   initVoiceBroadcastSchema(db);
 }
@@ -1788,6 +1800,18 @@ function initPolicies(db: Database.Database) {
 /**
  * Executes a database operation with exponential backoff retry on SQLITE_BUSY / locked contention.
  */
+export function ensureSchemaAttributeIndex(db: Database.Database, keyName: string): void {
+  const cleanKey = keyName.replace(/[^a-zA-Z0-9_]/g, "");
+  if (!cleanKey) return;
+  try {
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_leads_attr_${cleanKey} ON leads(json_extract(raw_attributes, '$.${cleanKey}'))`
+    );
+  } catch (err) {
+    console.warn(`Failed to create index for attribute ${cleanKey}:`, err);
+  }
+}
+
 export function withDbRetry<T>(fn: () => T, maxRetries = 3, baseDelayMs = 50): T {
   let attempt = 0;
   while (true) {

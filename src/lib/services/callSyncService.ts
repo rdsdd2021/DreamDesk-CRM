@@ -739,6 +739,32 @@ export class CallSyncService {
         const alreadyExists = db.prepare("SELECT id FROM callsync_logs WHERE call_hash = ?").get(hash);
         if (alreadyExists) continue;
 
+        const callerName = c.name ? String(c.name).trim() : "";
+        const identityClauses: string[] = [];
+        const identityParams: any[] = [];
+        if (mappedUserId) {
+          identityClauses.push("(user_id IS NOT NULL AND user_id = ?)");
+          identityParams.push(mappedUserId);
+        }
+        if (callerName) {
+          identityClauses.push("(LOWER(TRIM(caller_name)) = LOWER(TRIM(?)))");
+          identityParams.push(callerName);
+        }
+        if (identityClauses.length > 0) {
+          const crossDeviceDup = db
+            .prepare(
+              `SELECT id FROM callsync_logs
+               WHERE phone_digits = ?
+                 AND call_timestamp = ?
+                 AND call_type = ?
+                 AND duration_sec = ?
+                 AND (${identityClauses.join(" OR ")})
+               LIMIT 1`
+            )
+            .get(phoneDigits, callTimestampIso, callType, durationSec, ...identityParams);
+          if (crossDeviceDup) continue;
+        }
+
         const targets = this.resolveMatchingLeads(leadIndex, phoneKey, mappedUserId);
 
         if (targets.length === 0) {

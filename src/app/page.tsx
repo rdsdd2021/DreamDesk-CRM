@@ -830,13 +830,55 @@ export default function CRMPage() {
   // Load Leads with Filters (silent=true avoids flashing loading skeletons during background sync)
   const lastLocalMutationRef = useRef<number>(0);
   const syncDebounceRef = useRef<any>(null);
+  const lastFacetKeyRef = useRef<string>("");
+  const facetReqIdRef = useRef<number>(0);
 
   const fetchLeads = useCallback(async (silent = false) => {
     if (!currentUser) return;
     if (!silent) setLoading(true);
     try {
       const params = getFilterQueryParams(page);
-      const res = await fetch(`/api/leads?${params.toString()}`);
+      const leadParams = new URLSearchParams(params);
+      leadParams.set("include_facets", "0");
+
+      const facetParams = new URLSearchParams(params);
+      facetParams.delete("page");
+      facetParams.delete("limit");
+      facetParams.delete("sortBy");
+      facetParams.delete("sortOrder");
+      const facetKey = facetParams.toString();
+
+      if (page === 1 || facetKey !== lastFacetKeyRef.current) {
+        lastFacetKeyRef.current = facetKey;
+        const reqId = ++facetReqIdRef.current;
+        const bgParams = new URLSearchParams(params);
+        bgParams.delete("include_facets");
+        bgParams.set("facets_only", "1");
+        fetch(`/api/leads?${bgParams.toString()}`)
+          .then(async (bgRes) => {
+            if (!bgRes.ok) return;
+            const bgData: LeadsResponse = await bgRes.json();
+            if (reqId !== facetReqIdRef.current) return;
+            if (bgData.facets && bgData.facets.length > 0) {
+              setFacets(bgData.facets);
+            }
+            if (bgData.summary) {
+              setSummary(bgData.summary);
+            }
+            if (bgData.globalSummary) {
+              setGlobalSummary(bgData.globalSummary);
+              setTotalCount(bgData.globalSummary.totalLeads);
+            } else if (bgData.summary && !bgData.summary.isFiltered) {
+              setGlobalSummary(bgData.summary);
+              setTotalCount(bgData.summary.totalLeads);
+            }
+          })
+          .catch((bgErr) => {
+            console.error("Failed to fetch lead facets:", bgErr);
+          });
+      }
+
+      const res = await fetch(`/api/leads?${leadParams.toString()}`);
       if (res.status === 401) {
         router.push("/login?reason=deactivated");
         return;
@@ -846,16 +888,18 @@ export default function CRMPage() {
       setLeads(data.leads || []);
       setTotalFilteredCount(data.total || 0);
       setTotalPages(data.totalPages || 1);
-      setFacets(data.facets || []);
-      if (data.summary) {
-        setSummary(data.summary);
-      }
-      if (data.globalSummary) {
-        setGlobalSummary(data.globalSummary);
-        setTotalCount(data.globalSummary.totalLeads);
-      } else if (data.summary && !data.summary.isFiltered) {
-        setGlobalSummary(data.summary);
-        setTotalCount(data.summary.totalLeads);
+      if (data.facets && data.facets.length > 0) {
+        setFacets(data.facets);
+        if (data.summary) {
+          setSummary(data.summary);
+        }
+        if (data.globalSummary) {
+          setGlobalSummary(data.globalSummary);
+          setTotalCount(data.globalSummary.totalLeads);
+        } else if (data.summary && !data.summary.isFiltered) {
+          setGlobalSummary(data.summary);
+          setTotalCount(data.summary.totalLeads);
+        }
       }
     } catch (err) {
       console.error("Failed to fetch leads:", err);
@@ -1161,6 +1205,7 @@ export default function CRMPage() {
       const nextPage = page + 1;
       try {
         const params = getFilterQueryParams(nextPage);
+        params.set("include_facets", "0");
         const res = await fetch(`/api/leads?${params.toString()}`);
         if (res.ok) {
           const data: LeadsResponse = await res.json();
@@ -1212,6 +1257,7 @@ export default function CRMPage() {
       const prevPage = page - 1;
       try {
         const params = getFilterQueryParams(prevPage);
+        params.set("include_facets", "0");
         const res = await fetch(`/api/leads?${params.toString()}`);
         if (res.ok) {
           const data: LeadsResponse = await res.json();
@@ -2259,7 +2305,7 @@ export default function CRMPage() {
                       setSelectedLeadForDetail(found);
                     } else {
                       try {
-                        const res = await fetch(`/api/leads?search=${leadId}&limit=1`);
+                        const res = await fetch(`/api/leads?search=${leadId}&limit=1&include_facets=0`);
                         const data = await res.json();
                         if (data.leads && data.leads.length > 0) {
                           setSelectedLeadForDetail(data.leads[0]);
@@ -2502,7 +2548,7 @@ export default function CRMPage() {
             setSelectedLeadForDetail(found);
           } else {
             try {
-              const res = await fetch(`/api/leads?search=${leadId}&limit=1`);
+              const res = await fetch(`/api/leads?search=${leadId}&limit=1&include_facets=0`);
               const data = await res.json();
               if (data.leads && data.leads.length > 0) {
                 setSelectedLeadForDetail(data.leads[0]);
