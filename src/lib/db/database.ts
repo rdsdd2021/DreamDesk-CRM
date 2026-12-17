@@ -338,6 +338,7 @@ function initializeSchema(db: Database.Database) {
       filter_params TEXT NOT NULL DEFAULT '{}',
       filter_summary TEXT,
       mode TEXT NOT NULL DEFAULT 'auto',
+      campaign_id TEXT,
       created_by TEXT,
       created_by_name TEXT,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -348,12 +349,48 @@ function initializeSchema(db: Database.Database) {
       lead_id INTEGER NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
       assigned_to TEXT NOT NULL,
       source TEXT NOT NULL DEFAULT 'initial',
-      assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      assigned_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      handed_off_at DATETIME,
+      handoff_status TEXT,
+      handoff_disposition_id TEXT,
+      handoff_attempt_count INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_leads_assignment_batch ON leads(assignment_batch_id);
     CREATE INDEX IF NOT EXISTS idx_abm_batch ON assignment_batch_members(batch_id);
     CREATE INDEX IF NOT EXISTS idx_abm_user ON assignment_batch_members(assigned_to, assigned_at DESC);
     CREATE INDEX IF NOT EXISTS idx_abm_lead ON assignment_batch_members(lead_id);
+
+    CREATE TABLE IF NOT EXISTS campaign_funnel_stages (
+      campaign_id TEXT NOT NULL,
+      stage_id TEXT NOT NULL,
+      display_order INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (campaign_id, stage_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_cfs_campaign ON campaign_funnel_stages(campaign_id, display_order);
+  `);
+
+  const abCols = db.prepare("PRAGMA table_info(assignment_batches)").all() as { name: string }[];
+  const abColNames = new Set(abCols.map((c) => c.name));
+  if (!abColNames.has("campaign_id")) {
+    db.exec("ALTER TABLE assignment_batches ADD COLUMN campaign_id TEXT;");
+  }
+
+  const abmCols = db.prepare("PRAGMA table_info(assignment_batch_members)").all() as { name: string }[];
+  const abmColNames = new Set(abmCols.map((c) => c.name));
+  if (!abmColNames.has("handed_off_at")) {
+    db.exec("ALTER TABLE assignment_batch_members ADD COLUMN handed_off_at DATETIME;");
+  }
+  if (!abmColNames.has("handoff_status")) {
+    db.exec("ALTER TABLE assignment_batch_members ADD COLUMN handoff_status TEXT;");
+  }
+  if (!abmColNames.has("handoff_disposition_id")) {
+    db.exec("ALTER TABLE assignment_batch_members ADD COLUMN handoff_disposition_id TEXT;");
+  }
+  if (!abmColNames.has("handoff_attempt_count")) {
+    db.exec("ALTER TABLE assignment_batch_members ADD COLUMN handoff_attempt_count INTEGER;");
+  }
+
+  db.exec(`
 
     CREATE TABLE IF NOT EXISTS background_jobs (
       id TEXT PRIMARY KEY,

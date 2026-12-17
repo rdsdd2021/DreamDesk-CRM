@@ -41,6 +41,7 @@ import { BulkAssignModal } from "@/components/crm/BulkAssignModal";
 import { BulkTagsModal } from "@/components/crm/BulkTagsModal";
 import { BulkCampaignModal } from "@/components/crm/BulkCampaignModal";
 import { BulkFieldModal } from "@/components/crm/BulkFieldModal";
+import { ChangeImpactWarningModal, LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
 import { NotificationBell } from "@/components/crm/NotificationBell";
 import { DailyPresencePill } from "@/components/crm/DailyCheckinBanner";
 import { MorningCheckinGate } from "@/components/crm/MorningCheckinGate";
@@ -447,6 +448,14 @@ export default function CRMPage() {
   const [isBulkTagsModalOpen, setIsBulkTagsModalOpen] = useState(false);
   const [isBulkFieldModalOpen, setIsBulkFieldModalOpen] = useState(false);
   const [isBulkCampaignModalOpen, setIsBulkCampaignModalOpen] = useState(false);
+  const [inlineImpactState, setInlineImpactState] = useState<{
+    leadId: number;
+    field: string;
+    value: any;
+    targetLabel: string;
+    preview: LeadImpactPreview;
+  } | null>(null);
+  const [inlineImpactLoading, setInlineImpactLoading] = useState(false);
   const [isAutoDistributing, setIsAutoDistributing] = useState(false);
   const [selectedLeadForDetail, setSelectedLeadForDetail] = useState<Lead | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -1102,7 +1111,7 @@ export default function CRMPage() {
   };
 
   // Fast Inline Cell Update Handler (Airtable-grade editing)
-  const handleInlineFieldUpdate = async (leadId: number, field: string, value: any) => {
+  const executeInlineFieldUpdate = async (leadId: number, field: string, value: any) => {
     // 1. Optimistic UI update
     setLeads((prev) =>
       prev.map((l) => {
@@ -1146,6 +1155,41 @@ export default function CRMPage() {
       showToast(err.message || "Update failed", "error");
       fetchLeads();
     }
+  };
+
+  const handleInlineFieldUpdate = async (leadId: number, field: string, value: any) => {
+    if (field === "assigned_to") {
+      try {
+        const res = await fetch("/api/leads/impact-preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "assign_change",
+            lead_ids: [leadId],
+            target_user_id: value || null,
+          }),
+        });
+        if (res.ok) {
+          const preview: LeadImpactPreview = await res.json();
+          if (preview.has_clashes) {
+            const targetUser = users.find((u) => u.id === value);
+            const targetLabel = value ? (targetUser?.name || "Selected Counselor") : "Unassigned Pool";
+            setInlineImpactState({
+              leadId,
+              field,
+              value,
+              targetLabel,
+              preview,
+            });
+            return;
+          }
+        }
+      } catch (err) {
+        console.error("Impact preview failed, proceeding:", err);
+      }
+    }
+
+    await executeInlineFieldUpdate(leadId, field, value);
   };
 
   // 1-Click Automated Lead Routing & Distribution Engine
@@ -2475,6 +2519,32 @@ export default function CRMPage() {
           fetchLeads(true);
           refreshCampaigns();
         }}
+      />
+
+      <ChangeImpactWarningModal
+        isOpen={Boolean(inlineImpactState)}
+        onClose={() => {
+          if (!inlineImpactLoading) setInlineImpactState(null);
+        }}
+        onConfirm={async () => {
+          if (!inlineImpactState) return;
+          setInlineImpactLoading(true);
+          try {
+            await executeInlineFieldUpdate(
+              inlineImpactState.leadId,
+              inlineImpactState.field,
+              inlineImpactState.value
+            );
+            setInlineImpactState(null);
+          } finally {
+            setInlineImpactLoading(false);
+          }
+        }}
+        loading={inlineImpactLoading}
+        action="assign_change"
+        targetLabel={inlineImpactState?.targetLabel || ""}
+        sourceContext="table_inline"
+        preview={inlineImpactState?.preview || null}
       />
 
       {/* Admin Bulk Edit Field Modal */}

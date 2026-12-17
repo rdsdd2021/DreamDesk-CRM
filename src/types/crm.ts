@@ -553,7 +553,16 @@ export interface BulkAssignRequest {
   selected_user_ids?: string[];
   user_quotas?: Record<string, number>; // userId -> count
   override_policy?: boolean;
+  campaign_id?: string | null;
+  skip_other_campaigns?: boolean;
   task_config?: BulkTaskConfig;
+}
+
+export interface AssignmentReportStageColumn {
+  key: string;
+  label: string;
+  color?: string;
+  is_positive?: boolean;
 }
 
 export interface AssignmentBatchCallerStat {
@@ -563,12 +572,14 @@ export interface AssignmentBatchCallerStat {
   assigned_count: number;
   initial_count: number;
   claimed_count: number;
+  reassigned_out_count?: number;
   dialled_count: number;
   pending_new_count: number;
   followup_count: number;
   positive_count: number;
   admitted_count: number;
   conversion_rate: number;
+  stage_counts: Record<string, number>;
 }
 
 export type BackgroundJobType =
@@ -614,6 +625,8 @@ export interface AssignmentBatchSummary {
   filter_params: FilterParams;
   filter_summary: string;
   mode: string;
+  campaign_id?: string | null;
+  campaign_name?: string | null;
   created_by?: string | null;
   created_by_name?: string | null;
   created_at: string;
@@ -621,6 +634,7 @@ export interface AssignmentBatchSummary {
   initial_assigned: number;
   claimed_assigned: number;
   remaining_unassigned_in_filter: number;
+  stage_columns: AssignmentReportStageColumn[];
   callers: AssignmentBatchCallerStat[];
 }
 

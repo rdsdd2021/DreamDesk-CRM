@@ -760,7 +760,7 @@ export function ImportWorkspace({
             {isImporting && (
               <div className="space-y-1">
                 <div className="flex justify-between text-xs font-semibold text-foreground">
-                  <span>Streaming 2MB chunks to server...</span>
+                  <span>Compressing &amp; streaming chunks to server...</span>
                   <span>{uploadProgress}%</span>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">

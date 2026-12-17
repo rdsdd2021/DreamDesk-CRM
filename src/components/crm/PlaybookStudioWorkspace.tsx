@@ -49,6 +49,8 @@ import {
   Layers,
   Zap,
   XCircle,
+  Link2,
+  Megaphone,
 } from "lucide-react";
 
 interface PlaybookStudioWorkspaceProps {
@@ -156,6 +158,13 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const packsMenuRef = useRef<HTMLDivElement>(null);
 
+  // Campaign Funnel Linking Modal State
+  const [isLinkModalOpen, setIsLinkModalOpen] = useState(false);
+  const [linkCampaignId, setLinkCampaignId] = useState<string>("");
+  const [linkedStageIds, setLinkedStageIds] = useState<string[]>([]);
+  const [loadingLinkedStages, setLoadingLinkedStages] = useState(false);
+  const [savingLinkedStages, setSavingLinkedStages] = useState(false);
+
   useEffect(() => {
     function handleOutside(e: MouseEvent) {
       if (packsMenuRef.current && !packsMenuRef.current.contains(e.target as Node)) {
@@ -198,6 +207,77 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const fetchCampaignFunnelStages = useCallback(async (campaignId: string) => {
+    if (!campaignId) {
+      setLinkedStageIds([]);
+      return;
+    }
+    setLoadingLinkedStages(true);
+    try {
+      const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignId)}/funnel-stages`);
+      if (res.ok) {
+        const data = await res.json();
+        setLinkedStageIds(Array.isArray(data?.stage_ids) ? data.stage_ids : []);
+      } else {
+        setLinkedStageIds([]);
+      }
+    } catch {
+      setLinkedStageIds([]);
+    } finally {
+      setLoadingLinkedStages(false);
+    }
+  }, []);
+
+  const openCampaignLinkModal = () => {
+    const initialId = linkCampaignId || campaigns[0]?.id || "";
+    setLinkCampaignId(initialId);
+    setIsLinkModalOpen(true);
+    if (initialId) {
+      fetchCampaignFunnelStages(initialId);
+    }
+  };
+
+  const handleToggleLinkedStage = (stageId: string) => {
+    setLinkedStageIds((prev) =>
+      prev.includes(stageId) ? prev.filter((id) => id !== stageId) : [...prev, stageId]
+    );
+  };
+
+  const handleMoveLinkedStage = (stageId: string, dir: -1 | 1) => {
+    setLinkedStageIds((prev) => {
+      const idx = prev.indexOf(stageId);
+      if (idx === -1) return prev;
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(target, 0, item);
+      return next;
+    });
+  };
+
+  const handleSaveCampaignFunnelStages = async () => {
+    if (!linkCampaignId) return;
+    setSavingLinkedStages(true);
+    try {
+      const res = await fetch(`/api/campaigns/${encodeURIComponent(linkCampaignId)}/funnel-stages`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stage_ids: linkedStageIds }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err?.error || "Failed to save campaign funnel stages");
+      }
+      appToast.success("Campaign funnel stages updated");
+      setIsLinkModalOpen(false);
+    } catch (err: any) {
+      appToast.error(err?.message || "Failed to save campaign funnel stages");
+    } finally {
+      setSavingLinkedStages(false);
+    }
+  };
 
   // Default to first stage once loaded if "all" wasn't explicitly chosen and stages exist
   const funnelStages = useMemo(
@@ -623,25 +703,39 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
         <div className="flex flex-col lg:flex-row gap-3.5 items-start">
           {/* LEFT RAIL: PIPELINE STAGES & EXIT BUCKETS */}
           <aside className="w-full lg:w-80 xl:w-[340px] shrink-0 bg-card border border-border rounded-lg overflow-hidden">
-            <div className="px-3 py-2.5 border-b border-border flex items-center justify-between bg-muted/30">
-              <div>
+            <div className="px-3 py-2.5 border-b border-border flex items-center justify-between gap-2 bg-muted/30">
+              <div className="min-w-0">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-foreground">
                   Pipeline Stages
                 </h2>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-[11px] text-muted-foreground truncate">
                   Click a stage to view or add outcomes
                 </p>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => openAddStageModal(true)}
-                className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
-              >
-                <Plus className="w-3 h-3" />
-                Stage
-              </Button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={openCampaignLinkModal}
+                  disabled={campaigns.length === 0}
+                  title="Link & order Funnel Stages per Campaign"
+                  className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span className="hidden sm:inline">Campaigns</span>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openAddStageModal(true)}
+                  className="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3 h-3" />
+                  Stage
+                </Button>
+              </div>
             </div>
 
             <div className="p-2 space-y-1">
@@ -1223,6 +1317,176 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* CAMPAIGN FUNNEL LINKING MODAL */}
+      <Dialog open={isLinkModalOpen} onOpenChange={setIsLinkModalOpen}>
+        <DialogContent className="sm:max-w-lg p-0 overflow-hidden">
+          <DialogHeader className="px-5 py-3.5 border-b border-border/70 bg-muted/30">
+            <DialogTitle className="text-sm font-bold flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-primary" />
+              <span>Campaign Funnel Linking</span>
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Select a campaign and choose which Funnel Stages appear in its Assignment Reports &amp; order them.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="p-5 space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <Megaphone className="w-3.5 h-3.5 text-primary" />
+                <span>Campaign</span>
+              </label>
+              <select
+                value={linkCampaignId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setLinkCampaignId(nextId);
+                  fetchCampaignFunnelStages(nextId);
+                }}
+                className="w-full h-9 rounded-md border border-border bg-background px-3 text-xs font-medium cursor-pointer"
+              >
+                {campaigns.length === 0 && <option value="">No campaigns available</option>}
+                {campaigns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.channel})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-foreground">
+                  Funnel Stages ({linkedStageIds.length} selected)
+                </span>
+                {linkedStageIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setLinkedStageIds([])}
+                    className="text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    Clear (use default all)
+                  </button>
+                )}
+              </div>
+
+              {loadingLinkedStages ? (
+                <div className="py-8 text-center text-xs text-muted-foreground">
+                  Loading campaign funnel stages...
+                </div>
+              ) : (
+                <div className="border border-border rounded-lg divide-y divide-border/60 max-h-64 overflow-y-auto bg-card">
+                  {/* Selected stages in custom order */}
+                  {linkedStageIds
+                    .map((id) => funnelStages.find((s) => s.id === id) || categories.find((s) => s.id === id))
+                    .filter((s): s is DispositionCategory => Boolean(s))
+                    .map((stage, idx) => {
+                      const Icon = getFunnelIcon(stage.icon);
+                      const styles = getFunnelColorClasses(stage.color);
+                      return (
+                        <div
+                          key={stage.id}
+                          className="flex items-center justify-between gap-2 px-3 py-2 bg-primary/5"
+                        >
+                          <label className="flex items-center gap-2.5 min-w-0 flex-1 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={true}
+                              onChange={() => handleToggleLinkedStage(stage.id)}
+                              className="rounded border-border"
+                            />
+                            <span className="text-[11px] font-mono text-muted-foreground w-4 tabular-nums">
+                              {idx + 1}.
+                            </span>
+                            <span className={`w-5 h-5 rounded flex items-center justify-center shrink-0 border ${styles.badge}`}>
+                              <Icon className="w-3 h-3" />
+                            </span>
+                            <span className="text-xs font-semibold text-foreground truncate">
+                              {stage.label}
+                            </span>
+                          </label>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleMoveLinkedStage(stage.id, -1)}
+                              disabled={idx === 0}
+                              className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                              title="Move up"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleMoveLinkedStage(stage.id, 1)}
+                              disabled={idx === linkedStageIds.length - 1}
+                              className="h-6 w-6 rounded inline-flex items-center justify-center text-muted-foreground hover:text-foreground disabled:opacity-30 cursor-pointer"
+                              title="Move down"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                  {/* Unselected active funnel stages */}
+                  {funnelStages
+                    .filter((s) => !linkedStageIds.includes(s.id))
+                    .map((stage) => {
+                      const Icon = getFunnelIcon(stage.icon);
+                      const styles = getFunnelColorClasses(stage.color);
+                      return (
+                        <label
+                          key={stage.id}
+                          className="flex items-center gap-2.5 px-3 py-2 hover:bg-muted/40 cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={false}
+                            onChange={() => handleToggleLinkedStage(stage.id)}
+                            className="rounded border-border"
+                          />
+                          <span className={`w-5 h-5 rounded flex items-center justify-center shrink-0 border ${styles.badge}`}>
+                            <Icon className="w-3 h-3" />
+                          </span>
+                          <span className="text-xs font-medium text-foreground truncate">
+                            {stage.label}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              )}
+
+              <p className="text-[11px] text-muted-foreground">
+                When no stages are selected, Assignment Reports for this campaign fall back to all active Funnel Stages.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-border/60 bg-muted/20">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsLinkModalOpen(false)}
+              className="h-8 text-xs cursor-pointer"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleSaveCampaignFunnelStages}
+              disabled={!linkCampaignId || savingLinkedStages || loadingLinkedStages}
+              className="h-8 text-xs font-semibold cursor-pointer"
+            >
+              {savingLinkedStages ? "Saving..." : "Save Campaign Funnel"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

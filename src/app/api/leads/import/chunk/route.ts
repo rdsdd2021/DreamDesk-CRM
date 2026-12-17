@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
+import zlib from "zlib";
+import { pipeline } from "stream/promises";
 import Papa from "papaparse";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
@@ -32,6 +34,7 @@ export async function POST(request: NextRequest) {
     const uploadId = request.headers.get("x-upload-id")?.replace(/[^a-zA-Z0-9_-]/g, "");
     const chunkIndex = Number(request.headers.get("x-chunk-index") || "0");
     const isLast = request.headers.get("x-chunk-last") === "true";
+    const uploadEncoding = (request.headers.get("x-upload-encoding") || "raw").toLowerCase();
 
     if (!uploadId) {
       return NextResponse.json({ error: "Missing x-upload-id header" }, { status: 400 });
@@ -42,18 +45,28 @@ export async function POST(request: NextRequest) {
       fs.mkdirSync(uploadDir, { recursive: true });
     }
     const tempPath = path.join(uploadDir, `${uploadId}.csv`);
+    const writePath = uploadEncoding === "gzip" ? `${tempPath}.gz` : tempPath;
 
     const arrayBuf = await request.arrayBuffer();
     const buffer = Buffer.from(arrayBuf);
 
     if (chunkIndex === 0) {
-      fs.writeFileSync(tempPath, buffer);
+      await fs.promises.writeFile(writePath, buffer);
     } else {
-      fs.appendFileSync(tempPath, buffer);
+      await fs.promises.appendFile(writePath, buffer);
     }
 
     if (!isLast) {
       return NextResponse.json({ success: true, chunkIndex, receivedBytes: buffer.length });
+    }
+
+    if (uploadEncoding === "gzip") {
+      await pipeline(
+        fs.createReadStream(writePath),
+        zlib.createGunzip(),
+        fs.createWriteStream(tempPath)
+      );
+      await fs.promises.unlink(writePath).catch(() => {});
     }
 
     // Final chunk received — enqueue background ingestion job on the server

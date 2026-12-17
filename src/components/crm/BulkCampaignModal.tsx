@@ -23,6 +23,10 @@ import {
 } from "@/components/ui/select";
 import { Target, Loader2, Sparkles, CheckCircle2, AlertCircle } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
+import {
+  ChangeImpactWarningModal,
+  LeadImpactPreview,
+} from "@/components/crm/ChangeImpactWarningModal";
 
 interface BulkCampaignModalProps {
   isOpen: boolean;
@@ -47,6 +51,9 @@ export function BulkCampaignModal({
 }: BulkCampaignModalProps) {
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>("none");
   const [submitting, setSubmitting] = useState(false);
+  const [checkingImpact, setCheckingImpact] = useState(false);
+  const [impactPreview, setImpactPreview] = useState<LeadImpactPreview | null>(null);
+  const [showImpactWarning, setShowImpactWarning] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   // Task & Caller Notification Engine State
@@ -62,7 +69,7 @@ export function BulkCampaignModal({
       ? "None / Unassigned"
       : campaigns.find((c) => c.id === selectedCampaignId)?.name || "Selected Campaign";
 
-  const handleSubmit = async () => {
+  const executeBulkCampaign = async () => {
     setSubmitting(true);
     setErrorMessage(null);
     const taskConfigPayload: BulkTaskConfig | undefined = createFollowupTask
@@ -90,17 +97,56 @@ export function BulkCampaignModal({
         throw new Error(res.error?.message || "Failed to update campaign");
       }
 
+      setShowImpactWarning(false);
+      setImpactPreview(null);
       onCampaignApplied(res.data.message || "Campaign updated successfully!");
       onClose();
     } catch (err: any) {
+      setShowImpactWarning(false);
+      setImpactPreview(null);
       setErrorMessage(err.message || "Failed to update campaign");
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleSubmit = async () => {
+    setCheckingImpact(true);
+    setErrorMessage(null);
+
+    try {
+      const previewRes = await ApiClient.fetchJson<LeadImpactPreview>("/api/leads/impact-preview", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "campaign_change",
+          lead_ids: isAllFilteredSelected ? undefined : selectedLeadIds,
+          apply_to_all_filtered: isAllFilteredSelected,
+          filter_params: currentFilterParams,
+          target_campaign_id: selectedCampaignId === "none" ? null : selectedCampaignId,
+        }),
+      });
+
+      if (previewRes.error || !previewRes.data) {
+        throw new Error(previewRes.error?.message || "Failed to preview campaign impact");
+      }
+
+      if (previewRes.data.has_clashes) {
+        setImpactPreview(previewRes.data);
+        setShowImpactWarning(true);
+        return;
+      }
+
+      await executeBulkCampaign();
+    } catch (err: any) {
+      setErrorMessage(err.message || "Failed to update campaign");
+    } finally {
+      setCheckingImpact(false);
+    }
+  };
+
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !submitting && !open && onClose()}>
+    <>
+    <Dialog open={isOpen} onOpenChange={(open) => !submitting && !checkingImpact && !open && onClose()}>
       <DialogContent className="sm:max-w-md rounded-xl p-4 sm:p-4.5 gap-3">
         <DialogHeader className="space-y-1">
           <div className="flex items-center gap-2">
@@ -248,7 +294,7 @@ export function BulkCampaignModal({
             variant="ghost"
             size="sm"
             onClick={onClose}
-            disabled={submitting}
+            disabled={submitting || checkingImpact}
             className="text-xs h-8 rounded-lg cursor-pointer"
           >
             Cancel
@@ -257,10 +303,15 @@ export function BulkCampaignModal({
             type="button"
             size="sm"
             onClick={handleSubmit}
-            disabled={submitting}
+            disabled={submitting || checkingImpact}
             className="text-xs font-bold h-8 px-3 rounded-lg gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs cursor-pointer"
           >
-            {submitting ? (
+            {checkingImpact ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Checking impact...</span>
+              </>
+            ) : submitting ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 <span>Updating...</span>
@@ -275,5 +326,22 @@ export function BulkCampaignModal({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <ChangeImpactWarningModal
+      isOpen={showImpactWarning}
+      onClose={() => {
+        if (!submitting) {
+          setShowImpactWarning(false);
+          setImpactPreview(null);
+        }
+      }}
+      onConfirm={executeBulkCampaign}
+      loading={submitting}
+      action="campaign_change"
+      targetLabel={selectedCampaignName}
+      sourceContext="bulk_campaign"
+      preview={impactPreview}
+    />
+    </>
   );
 }

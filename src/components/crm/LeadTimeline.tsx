@@ -93,7 +93,7 @@ type SessionEntry =
       timestamp: string;
     };
 
-const ATTACHABLE_TYPES = new Set(["call", "whatsapp", "communication", "voice_broadcast"]);
+const ATTACHABLE_TYPES = new Set(["call", "voice_broadcast"]);
 
 function parseMeta(raw: any): Record<string, any> | null {
   if (!raw) return null;
@@ -653,219 +653,6 @@ function getSingleNodeStyle(act: LeadActivity, meta: Record<string, any> | null)
   return { Icon: Layers, iconClass: "text-muted-foreground" };
 }
 
-interface ScoreDeltaResult {
-  delta: number;
-  parts: string[];
-}
-
-interface ActivityScoreDeltaOpts {
-  scoringConfig?: LeadScoringPolicyConfig | null;
-  kind: "call_session" | "outcome_session" | "single";
-  callAct?: LeadActivity;
-  dispAct?: LeadActivity;
-  act?: LeadActivity;
-  dispositions?: Disposition[];
-}
-
-function getActivityScoreDelta(opts: ActivityScoreDeltaOpts): ScoreDeltaResult {
-  const { scoringConfig, kind, callAct, dispAct, act, dispositions } = opts;
-
-  let delta = 0;
-  const parts: string[] = [];
-
-  const getMetaScoreDelta = (m?: Record<string, any> | null): number | null => {
-    if (!m || m.score_delta === undefined || m.score_delta === null) return null;
-    const n = Number(m.score_delta);
-    return Number.isFinite(n) && n !== 0 ? n : null;
-  };
-
-  const getDispScore = (dAct?: LeadActivity): { name: string; score: number } | null => {
-    if (!dAct || !dispositions || dispositions.length === 0) return null;
-    const dMeta = parseMeta(dAct.metadata);
-    const dId = dMeta?.disposition_id ? String(dMeta.disposition_id) : null;
-    const dCode = dMeta?.disposition_code ? String(dMeta.disposition_code).toLowerCase() : null;
-    const dName = dAct.new_value ? String(dAct.new_value).trim().toLowerCase() : null;
-    const matched = dispositions.find(
-      (d) =>
-        (dId && d.id === dId) ||
-        (dCode && d.code?.toLowerCase() === dCode) ||
-        (dName && d.name.trim().toLowerCase() === dName)
-    );
-    if (!matched) return null;
-    const score = Number(matched.score || 0);
-    return score !== 0 ? { name: matched.name, score } : null;
-  };
-
-  if (kind === "call_session" && callAct) {
-    const cMeta = parseMeta(callAct.metadata) || {};
-    const dur = Number(cMeta.duration_sec || 0);
-    const ct = String(cMeta.call_type || "outgoing").trim().toLowerCase();
-    const isInbound =
-      ct === "incoming" ||
-      ct === "inbound" ||
-      ct === "in" ||
-      ct.includes("incoming") ||
-      ct.includes("inbound");
-
-    if (scoringConfig) {
-      if (dur >= 5) {
-        const connPts = Number(scoringConfig.points_per_connected_call || 0);
-        if (connPts !== 0) {
-          delta += connPts;
-          parts.push(`${connPts > 0 ? "+" : ""}${connPts} connected call`);
-        }
-
-        const talkMins = Math.floor(dur / 60);
-        const talkRate = Number(scoringConfig.points_per_talk_minute || 0);
-        const talkPts = talkMins * talkRate;
-        if (talkPts !== 0) {
-          delta += talkPts;
-          parts.push(`${talkPts > 0 ? "+" : ""}${talkPts} talk time (${talkMins}m)`);
-        }
-
-        const inbPts = isInbound ? Number(scoringConfig.points_per_inbound_callback || 0) : 0;
-        if (inbPts !== 0) {
-          delta += inbPts;
-          parts.push(`${inbPts > 0 ? "+" : ""}${inbPts} inbound callback`);
-        }
-      } else {
-        const notRecPen = Number(scoringConfig.penalty_per_not_received || 0);
-        if (notRecPen > 0) {
-          delta -= notRecPen;
-          parts.push(`-${notRecPen} not received`);
-        }
-      }
-    }
-
-    const dispInfo = getDispScore(dispAct);
-    if (dispInfo) {
-      delta += dispInfo.score;
-      parts.push(`${dispInfo.score > 0 ? "+" : ""}${dispInfo.score} ${dispInfo.name}`);
-    }
-
-    if (delta === 0) {
-      const cExplicit = getMetaScoreDelta(cMeta);
-      if (cExplicit !== null) {
-        delta += cExplicit;
-        parts.push(`${cExplicit > 0 ? "+" : ""}${cExplicit} call`);
-      } else {
-        const dExplicit = getMetaScoreDelta(parseMeta(dispAct?.metadata));
-        if (dExplicit !== null) {
-          delta += dExplicit;
-          parts.push(`${dExplicit > 0 ? "+" : ""}${dExplicit} outcome`);
-        }
-      }
-    }
-    return { delta, parts };
-  }
-
-  if (kind === "outcome_session" && dispAct) {
-    const dMeta = parseMeta(dispAct.metadata);
-    const isUnreach = isUnreachableOutcome(dispAct, dMeta);
-    if (isUnreach) {
-      const attemptPen = scoringConfig ? Number(scoringConfig.attempt_penalty || 0) : 0;
-      if (attemptPen > 0) {
-        delta -= attemptPen;
-        parts.push(`-${attemptPen} unreachable attempt`);
-      }
-    } else {
-      const dispInfo = getDispScore(dispAct);
-      if (dispInfo) {
-        delta += dispInfo.score;
-        parts.push(`${dispInfo.score > 0 ? "+" : ""}${dispInfo.score} ${dispInfo.name}`);
-      }
-    }
-    if (delta === 0) {
-      const dExplicit = getMetaScoreDelta(dMeta);
-      if (dExplicit !== null) {
-        delta += dExplicit;
-        parts.push(`${dExplicit > 0 ? "+" : ""}${dExplicit} outcome`);
-      }
-    }
-    return { delta, parts };
-  }
-
-  if (kind === "single" && act) {
-    const t = String(act.activity_type || "").toLowerCase();
-    const meta = parseMeta(act.metadata);
-    const explicitDelta = getMetaScoreDelta(meta);
-
-    if (t === "whatsapp" || t === "communication") {
-      if (explicitDelta !== null) {
-        delta += explicitDelta;
-        parts.push(`${explicitDelta > 0 ? "+" : ""}${explicitDelta} WhatsApp`);
-      } else if (scoringConfig) {
-        const dir = String(
-          meta?.direction || meta?.msg_direction || meta?.message_direction || ""
-        ).toLowerCase();
-        const isInboundWa =
-          dir === "inbound" ||
-          dir === "incoming" ||
-          dir === "reply" ||
-          meta?.is_reply === true ||
-          meta?.inbound === true ||
-          Number(meta?.message_count_in || 0) > 0;
-        if (isInboundWa) {
-          const waPts = Number(scoringConfig.points_per_whatsapp_reply || 0);
-          if (waPts !== 0) {
-            delta += waPts;
-            parts.push(`${waPts > 0 ? "+" : ""}${waPts} WhatsApp reply`);
-          }
-        }
-      }
-    } else if (explicitDelta !== null) {
-      delta += explicitDelta;
-      parts.push(`${explicitDelta > 0 ? "+" : ""}${explicitDelta} ${act.title || "activity"}`);
-    }
-
-    const dispInfo = getDispScore(dispAct);
-    if (dispInfo) {
-      delta += dispInfo.score;
-      parts.push(`${dispInfo.score > 0 ? "+" : ""}${dispInfo.score} ${dispInfo.name}`);
-    } else {
-      const dExplicit = getMetaScoreDelta(parseMeta(dispAct?.metadata));
-      if (dExplicit !== null) {
-        delta += dExplicit;
-        parts.push(`${dExplicit > 0 ? "+" : ""}${dExplicit} outcome`);
-      }
-    }
-    return { delta, parts };
-  }
-
-  return { delta: 0, parts: [] };
-}
-
-function ScoreDeltaPill({
-  result,
-  compact = false,
-}: {
-  result: ScoreDeltaResult;
-  compact?: boolean;
-}) {
-  if (result.delta === 0) return null;
-  const isPositive = result.delta > 0;
-  const label = `${isPositive ? "+" : ""}${result.delta} pts`;
-  const tooltip =
-    result.parts.length > 0
-      ? `Score impact: ${result.parts.join(", ")}`
-      : `Score impact: ${label}`;
-
-  return (
-    <span
-      title={tooltip}
-      className={cn(
-        "inline-flex items-center rounded-md border font-semibold tabular-nums shrink-0",
-        compact ? "h-4 px-1.5 text-[10px]" : "h-5 px-1.5 text-[11px]",
-        isPositive
-          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25"
-          : "bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/25"
-      )}
-    >
-      {label}
-    </span>
-  );
-}
-
 function isUnansweredSession(entry: SessionEntry): boolean {
   if (entry.kind === "call_session") {
     const cMeta = parseMeta(entry.callAct.metadata);
@@ -892,7 +679,6 @@ export function LeadTimeline({
   onAddNote,
   dispositions,
   onDispositionAttached,
-  scoringConfig,
 }: LeadTimelineProps) {
   const [filter, setFilter] = useState<TabFilter>("all");
   const [search, setSearch] = useState("");
@@ -1464,35 +1250,6 @@ export function LeadTimeline({
                     const latestAttemptNum = latestDisp ? extractAttemptCount(latestDisp, latestDispMeta) : null;
                     const latestRing = Number(latestMeta?.ring_sec || 0);
 
-                    const allDispositions =
-                      dispositions && dispositions.length > 0 ? dispositions : localDispositions;
-                    const groupDelta = entry.items.reduce(
-                      (acc, sub) => {
-                        const r =
-                          sub.kind === "call_session"
-                            ? getActivityScoreDelta({
-                                scoringConfig,
-                                kind: "call_session",
-                                callAct: sub.callAct,
-                                dispAct: sub.dispAct,
-                                dispositions: allDispositions,
-                              })
-                            : sub.kind === "outcome_session"
-                            ? getActivityScoreDelta({
-                                scoringConfig,
-                                kind: "outcome_session",
-                                dispAct: sub.dispAct,
-                                dispositions: allDispositions,
-                              })
-                            : { delta: 0, parts: [] };
-                        return {
-                          delta: acc.delta + r.delta,
-                          parts: acc.parts.concat(r.parts),
-                        };
-                      },
-                      { delta: 0, parts: [] as string[] }
-                    );
-
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
                         <div className="w-9 shrink-0 flex justify-center pt-1.5 relative z-10">
@@ -1522,7 +1279,6 @@ export function LeadTimeline({
                                   Latest Ring {latestRing}s
                                 </span>
                               )}
-                              <ScoreDeltaPill result={groupDelta} />
                             </div>
                             <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums shrink-0">
                               <span>{timeRange}</span>
@@ -1540,13 +1296,6 @@ export function LeadTimeline({
                                   const sRing = Number(scMeta.ring_sec || 0);
                                   const sCallVisual = getCallTypeVisual(String(scMeta.call_type || "outgoing"), sDur);
                                   const sCallLogId = scMeta.call_log_id ? Number(scMeta.call_log_id) : null;
-                                  const sScoreDelta = getActivityScoreDelta({
-                                    scoringConfig,
-                                    kind: "call_session",
-                                    callAct: sub.callAct,
-                                    dispAct: sub.dispAct,
-                                    dispositions: allDispositions,
-                                  });
                                   return (
                                     <div key={sub.key} className="rounded-md border border-border/60 bg-muted/15 px-3 py-2 space-y-1.5">
                                       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1561,7 +1310,6 @@ export function LeadTimeline({
                                             </Badge>
                                           )}
                                           {sdMeta && <VerificationPill status={sdMeta.call_verified} meta={sdMeta} />}
-                                          <ScoreDeltaPill result={sScoreDelta} compact />
                                         </div>
                                         <div className="flex items-center gap-1.5 shrink-0">
                                           {!sub.dispAct && (
@@ -1590,19 +1338,12 @@ export function LeadTimeline({
                                 }
                                 if (sub.kind === "outcome_session") {
                                   const sdMeta = parseMeta(sub.dispAct.metadata);
-                                  const sScoreDelta = getActivityScoreDelta({
-                                    scoringConfig,
-                                    kind: "outcome_session",
-                                    dispAct: sub.dispAct,
-                                    dispositions: allDispositions,
-                                  });
                                   return (
                                     <div key={sub.key} className="rounded-md border border-border/60 bg-muted/15 px-3 py-2 space-y-1">
                                       <div className="flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <span className="text-xs font-medium text-foreground">{sub.dispAct.title}</span>
                                           {sdMeta && <VerificationPill status={sdMeta.call_verified} meta={sdMeta} />}
-                                          <ScoreDeltaPill result={sScoreDelta} compact />
                                         </div>
                                         <span className="text-[11px] text-muted-foreground tabular-nums">
                                           {formatClock(sub.timestamp)}
@@ -1642,15 +1383,6 @@ export function LeadTimeline({
                     const iconClass = isUnreachDisp ? "text-muted-foreground" : callVisual.iconClass;
 
                     const isCrossCaller = Boolean(cMeta.cross_caller || dMeta?.cross_caller);
-                    const allDispositions =
-                      dispositions && dispositions.length > 0 ? dispositions : localDispositions;
-                    const scoreDelta = getActivityScoreDelta({
-                      scoringConfig,
-                      kind: "call_session",
-                      callAct,
-                      dispAct,
-                      dispositions: allDispositions,
-                    });
 
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
@@ -1723,7 +1455,6 @@ export function LeadTimeline({
                                   Never Attended
                                 </Badge>
                               )}
-                              <ScoreDeltaPill result={scoreDelta} />
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -1905,14 +1636,6 @@ export function LeadTimeline({
 
                     const NodeIcon = isUnreach ? PhoneOff : Sparkles;
                     const iconClass = isUnreach ? "text-muted-foreground" : "text-emerald-600 dark:text-emerald-400";
-                    const allDispositions =
-                      dispositions && dispositions.length > 0 ? dispositions : localDispositions;
-                    const scoreDelta = getActivityScoreDelta({
-                      scoringConfig,
-                      kind: "outcome_session",
-                      dispAct,
-                      dispositions: allDispositions,
-                    });
 
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
@@ -1947,7 +1670,6 @@ export function LeadTimeline({
                                 </Badge>
                               )}
                               {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
-                              <ScoreDeltaPill result={scoreDelta} />
                             </div>
                             <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
                               {formatClock(entry.timestamp)}
@@ -2057,15 +1779,6 @@ export function LeadTimeline({
                   const waSentCount = Number(meta?.message_count_out ?? 0);
                   const waRecvCount = Number(meta?.message_count_in ?? 0);
                   const waActionKey = Number(meta?.session_id) || Number(meta?.conversation_id) || act.id;
-                  const allDispositions =
-                    dispositions && dispositions.length > 0 ? dispositions : localDispositions;
-                  const scoreDelta = getActivityScoreDelta({
-                    scoringConfig,
-                    kind: "single",
-                    act,
-                    dispAct,
-                    dispositions: allDispositions,
-                  });
 
                   return (
                     <div key={entry.key} className="relative flex items-start gap-3">
@@ -2138,7 +1851,6 @@ export function LeadTimeline({
                             {(act.activity_type === "disposition" || String(act.activity_type) === "call_attempt") && meta && (
                               <VerificationPill status={meta.call_verified} meta={meta} />
                             )}
-                            <ScoreDeltaPill result={scoreDelta} />
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {isWaSession && waStatusRaw === "active" && meta?.conversation_id && (

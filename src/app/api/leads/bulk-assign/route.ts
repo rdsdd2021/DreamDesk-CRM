@@ -21,6 +21,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const effectiveCampaignId = body.campaign_id || body.filter_params?.campaign_id?.[0] || null;
+    if (!effectiveCampaignId) {
+      return NextResponse.json(
+        { error: "Please select a Campaign before creating an assignment." },
+        { status: 400 }
+      );
+    }
+    body.campaign_id = effectiveCampaignId;
+
     if (body.async) {
       const targetIds = body.lead_ids && body.lead_ids.length > 0 && !body.apply_to_all_filtered
         ? body.lead_ids

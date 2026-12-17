@@ -37,6 +37,7 @@ import {
   BulkTaskConfig,
   AssignmentBatchSummary,
   AssignmentBatchCallerStat,
+  AssignmentReportStageColumn,
 } from "@/types/crm";
 import {
   MIN_CONNECTED_SEC,
@@ -73,6 +74,22 @@ export function normalizePhoneNumber(phone?: string | null): string {
 }
 
 const PHONE_KEY_REGEX = /phone|mobile|contact|whatsapp|tel|father|mother|guardian|cell|number/i;
+
+export interface LeadImpactPreview {
+  total_leads: number;
+  assigned_count: number;
+  reassign_from_others_count: number;
+  prior_work_count: number;
+  active_batch_count: number;
+  different_campaign_count: number;
+  no_campaign_count: number;
+  same_campaign_count: number;
+  other_campaigns_total_count: number;
+  affected_callers: Array<{ id: string; name: string; count: number }>;
+  affected_batches: Array<{ id: string; name: string; count: number }>;
+  affected_campaigns: Array<{ id: string; name: string; count: number }>;
+  has_clashes: boolean;
+}
 
 export class LeadsService {
   private static _facetCacheMap = new Map<string, { data: FacetGroup[]; timestamp: number }>();
@@ -943,7 +960,7 @@ export class LeadsService {
    * so the new caller's uncalled queue and Smart Claim remain accurate.
    */
   private static applyReassignmentHandoff(db: any, leadId: number, newUserId: string | null) {
-    if (!newUserId) return;
+    const nextAssignee = newUserId || null;
     const prev = db.prepare(`
       SELECT l.assigned_to, l.status, l.disposition_id, l.attempt_count, l.notes,
              u.name as prev_user_name, d.name as prev_disp_name
@@ -954,7 +971,27 @@ export class LeadsService {
     `).get(leadId) as any;
 
     if (!prev) return;
-    if (prev.assigned_to === newUserId) return;
+    if ((prev.assigned_to || null) === nextAssignee) return;
+
+    // Snapshot current lead state onto any open assignment_batch_members rows for the previous assignee
+    db.prepare(`
+      UPDATE assignment_batch_members
+      SET handed_off_at = CURRENT_TIMESTAMP,
+          handoff_status = ?,
+          handoff_disposition_id = ?,
+          handoff_attempt_count = ?
+      WHERE lead_id = ?
+        AND handed_off_at IS NULL
+        AND assigned_to != COALESCE(?, '')
+    `).run(
+      prev.status ?? null,
+      prev.disposition_id ?? null,
+      prev.attempt_count ?? 0,
+      leadId,
+      nextAssignee ?? ""
+    );
+
+    if (!nextAssignee) return;
 
     const hadPriorWork = Boolean(
       prev.disposition_id ||
@@ -1017,6 +1054,30 @@ export class LeadsService {
       targetLeadIds = rows.map((r) => r.id);
     }
 
+    const campaignId = request.campaign_id || request.filter_params?.campaign_id?.[0] || null;
+
+    if (request.skip_other_campaigns && campaignId && targetLeadIds.length > 0) {
+      const allowedSet = new Set<number>();
+      const chunkSize = 500;
+      const checkStmtCache = new Map<number, any>();
+      for (let i = 0; i < targetLeadIds.length; i += chunkSize) {
+        const chunk = targetLeadIds.slice(i, i + chunkSize);
+        let stmt = checkStmtCache.get(chunk.length);
+        if (!stmt) {
+          const placeholders = chunk.map(() => "?").join(",");
+          stmt = db.prepare(`
+            SELECT id FROM leads
+            WHERE id IN (${placeholders})
+              AND (campaign_id IS NULL OR TRIM(campaign_id) = '' OR campaign_id = ?)
+          `);
+          checkStmtCache.set(chunk.length, stmt);
+        }
+        const rows = stmt.all(...chunk, campaignId) as { id: number }[];
+        for (const r of rows) allowedSet.add(r.id);
+      }
+      targetLeadIds = targetLeadIds.filter((id) => allowedSet.has(id));
+    }
+
     if (targetLeadIds.length === 0) {
       return { affectedCount: 0, counselorTally: {}, message: "No matching leads found for assignment." };
     }
@@ -1053,7 +1114,11 @@ export class LeadsService {
 
     const updateLead = db.prepare(`
       UPDATE leads 
-      SET assigned_to = @userId, assignment_batch_id = @batchId, assigned_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP 
+      SET assigned_to = @userId,
+          assignment_batch_id = @batchId,
+          campaign_id = COALESCE(@campaignId, campaign_id),
+          assigned_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP 
       WHERE id = @id
     `);
 
@@ -1086,14 +1151,15 @@ export class LeadsService {
     withDbRetry(() => {
       const assignTransaction = db.transaction(() => {
         db.prepare(`
-          INSERT OR IGNORE INTO assignment_batches (id, name, filter_params, filter_summary, mode, created_by, created_by_name)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
+          INSERT OR IGNORE INTO assignment_batches (id, name, filter_params, filter_summary, mode, campaign_id, created_by, created_by_name)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           batchId,
           batchName,
           JSON.stringify(filterObj),
           filterSummary,
           request.mode,
+          campaignId,
           currentUser?.id || null,
           performerName
         );
@@ -1104,7 +1170,7 @@ export class LeadsService {
           for (const id of finalLeadIds) {
             const isOverride = lockedSet.has(id);
             this.applyReassignmentHandoff(db, id, userId);
-            updateLead.run({ id, userId, batchId: userId ? batchId : null });
+            updateLead.run({ id, userId, batchId: userId ? batchId : null, campaignId });
             if (userId) {
               insertBatchMember.run({ batchId, leadId: id, userId });
             }
@@ -1133,7 +1199,7 @@ export class LeadsService {
             const cName = counselorMap.get(userId) || "Counselor";
             const isOverride = lockedSet.has(id);
             this.applyReassignmentHandoff(db, id, userId);
-            updateLead.run({ id, userId, batchId });
+            updateLead.run({ id, userId, batchId, campaignId });
             insertBatchMember.run({ batchId, leadId: id, userId });
             insertAssignActivity.run({
               lead_id: id,
@@ -1159,7 +1225,7 @@ export class LeadsService {
               const id = finalLeadIds[currentIndex++];
               const isOverride = lockedSet.has(id);
               this.applyReassignmentHandoff(db, id, userId);
-              updateLead.run({ id, userId, batchId });
+              updateLead.run({ id, userId, batchId, campaignId });
               insertBatchMember.run({ batchId, leadId: id, userId });
               insertAssignActivity.run({
                 lead_id: id,
@@ -1498,29 +1564,64 @@ export class LeadsService {
       .prepare("SELECT * FROM assignment_batches ORDER BY created_at DESC LIMIT 100")
       .all() as any[];
 
-    const callerStmt = db.prepare(`
+    const campaignRows = db.prepare("SELECT id, name FROM campaigns").all() as { id: string; name: string }[];
+    const campaignMap = new Map<string, string>(campaignRows.map((c) => [c.id, c.name]));
+
+    const defaultStagesStmt = db.prepare(
+      "SELECT * FROM disposition_categories WHERE is_funnel_stage = 1 ORDER BY display_order ASC"
+    );
+    const campaignStagesStmt = db.prepare(`
+      SELECT dc.*
+      FROM campaign_funnel_stages cfs
+      JOIN disposition_categories dc ON cfs.stage_id = dc.id
+      WHERE cfs.campaign_id = ?
+      ORDER BY cfs.display_order ASC, dc.display_order ASC
+    `);
+    const stagesCache = new Map<string, any[]>();
+    const getFunnelStagesForCampaign = (campaignId: string | null): any[] => {
+      const cacheKey = campaignId || "__default__";
+      const cached = stagesCache.get(cacheKey);
+      if (cached) return cached;
+
+      let stages: any[] = [];
+      if (campaignId) {
+        stages = campaignStagesStmt.all(campaignId) as any[];
+      }
+      if (stages.length === 0) {
+        stages = defaultStagesStmt.all() as any[];
+      }
+      stagesCache.set(cacheKey, stages);
+      return stages;
+    };
+
+    const memberStmt = db.prepare(`
       SELECT
         abm.assigned_to as user_id,
         COALESCE(u.name, 'Unknown') as user_name,
         u.avatar_color as avatar_color,
-        COUNT(DISTINCT abm.lead_id) as assigned_count,
-        COUNT(DISTINCT CASE WHEN abm.source = 'initial' THEN abm.lead_id END) as initial_count,
-        COUNT(DISTINCT CASE WHEN abm.source = 'claimed' THEN abm.lead_id END) as claimed_count,
-        COUNT(DISTINCT CASE WHEN l.status != 'New' OR l.attempt_count > 0 THEN abm.lead_id END) as dialled_count,
-        COUNT(DISTINCT CASE WHEN l.status = 'New' THEN abm.lead_id END) as pending_new_count,
-        COUNT(DISTINCT CASE WHEN l.status = 'Follow-up' THEN abm.lead_id END) as followup_count,
-        COUNT(DISTINCT CASE WHEN l.status IN ('Interested', 'Admitted') THEN abm.lead_id END) as positive_count,
-        COUNT(DISTINCT CASE WHEN l.status = 'Admitted' THEN abm.lead_id END) as admitted_count
+        abm.lead_id,
+        abm.source,
+        abm.handed_off_at,
+        abm.handoff_status,
+        abm.handoff_disposition_id,
+        abm.handoff_attempt_count,
+        l.assigned_to as current_assigned_to,
+        l.status as lead_status,
+        l.attempt_count as lead_attempt_count,
+        d.category as disp_category
       FROM assignment_batch_members abm
       JOIN leads l ON abm.lead_id = l.id
       LEFT JOIN users u ON abm.assigned_to = u.id
+      LEFT JOIN dispositions d ON COALESCE(abm.handoff_disposition_id, l.disposition_id) = d.id
       WHERE abm.batch_id = ?
-      GROUP BY abm.assigned_to
-      ORDER BY assigned_count DESC
     `);
 
     return batches.map((b) => {
       const filterObj: FilterParams = this.safeParseJson(b.filter_params) as FilterParams;
+      const effectiveCampaignId: string | null = b.campaign_id || filterObj.campaign_id?.[0] || null;
+      const campaignName = effectiveCampaignId ? campaignMap.get(effectiveCampaignId) || null : null;
+      const funnelStages = getFunnelStagesForCampaign(effectiveCampaignId);
+
       const poolFilter: FilterParams = { ...filterObj, assigned_to: ["unassigned"] };
       const { whereClause, queryParams } = this.buildWhereClause(poolFilter);
       const remRow = db.prepare(`
@@ -1533,25 +1634,147 @@ export class LeadsService {
         AND (leads.cooldown_until IS NULL OR datetime(leads.cooldown_until) <= datetime('now'))
       `).get(queryParams) as { cnt: number };
 
-      const rawCallers = callerStmt.all(b.id) as any[];
-      const callers: AssignmentBatchCallerStat[] = rawCallers.map((c) => {
-        const assigned = Number(c.assigned_count || 0);
-        const positive = Number(c.positive_count || 0);
-        return {
-          user_id: String(c.user_id),
-          user_name: String(c.user_name || "Unknown"),
-          avatar_color: c.avatar_color || undefined,
-          assigned_count: assigned,
-          initial_count: Number(c.initial_count || 0),
-          claimed_count: Number(c.claimed_count || 0),
-          dialled_count: Number(c.dialled_count || 0),
-          pending_new_count: Number(c.pending_new_count || 0),
-          followup_count: Number(c.followup_count || 0),
-          positive_count: positive,
-          admitted_count: Number(c.admitted_count || 0),
-          conversion_rate: assigned > 0 ? Math.round((positive / assigned) * 1000) / 10 : 0,
-        };
-      });
+      const memberRows = memberStmt.all(b.id) as any[];
+      let hasOther = false;
+
+      type CallerAccumulator = {
+        user_id: string;
+        user_name: string;
+        avatar_color?: string;
+        seenLeads: Set<number>;
+        initial_count: number;
+        claimed_count: number;
+        reassigned_out_count: number;
+        dialled_count: number;
+        pending_new_count: number;
+        followup_count: number;
+        positive_count: number;
+        admitted_count: number;
+        stage_counts: Record<string, number>;
+      };
+
+      const callerAccMap = new Map<string, CallerAccumulator>();
+
+      for (const row of memberRows) {
+        const userId = String(row.user_id);
+        let acc = callerAccMap.get(userId);
+        if (!acc) {
+          acc = {
+            user_id: userId,
+            user_name: String(row.user_name || "Unknown"),
+            avatar_color: row.avatar_color || undefined,
+            seenLeads: new Set<number>(),
+            initial_count: 0,
+            claimed_count: 0,
+            reassigned_out_count: 0,
+            dialled_count: 0,
+            pending_new_count: 0,
+            followup_count: 0,
+            positive_count: 0,
+            admitted_count: 0,
+            stage_counts: {},
+          };
+          callerAccMap.set(userId, acc);
+        }
+
+        const leadId = Number(row.lead_id);
+        if (acc.seenLeads.has(leadId)) continue;
+        acc.seenLeads.add(leadId);
+
+        if (row.source === "initial") acc.initial_count++;
+        else if (row.source === "claimed") acc.claimed_count++;
+
+        if (row.handed_off_at !== null || (row.current_assigned_to || "") !== userId) {
+          acc.reassigned_out_count++;
+        }
+
+        const effStatus = String(row.handoff_status ?? row.lead_status ?? "New");
+        const effDispCat = row.disp_category ? String(row.disp_category) : null;
+        const effAttempts = Number(row.handoff_attempt_count ?? row.lead_attempt_count ?? 0);
+
+        if (effStatus !== "New" || effAttempts > 0) {
+          acc.dialled_count++;
+        }
+
+        if (effStatus === "New") {
+          acc.pending_new_count++;
+          continue;
+        }
+
+        const matchedStage = funnelStages.find(
+          (st) =>
+            (effDispCat && st.id === effDispCat) ||
+            (st.target_status && st.target_status === effStatus) ||
+            (st.label && st.label === effStatus)
+        );
+
+        if (matchedStage) {
+          const stageKey = String(matchedStage.id);
+          acc.stage_counts[stageKey] = (acc.stage_counts[stageKey] || 0) + 1;
+          if (matchedStage.is_won === 1 || matchedStage.behavior === "positive") {
+            acc.positive_count++;
+          }
+          if (
+            matchedStage.is_won === 1 ||
+            effStatus === "Admitted" ||
+            matchedStage.target_status === "Admitted" ||
+            matchedStage.label === "Admitted"
+          ) {
+            acc.admitted_count++;
+          }
+          if (
+            effStatus === "Follow-up" ||
+            matchedStage.target_status === "Follow-up" ||
+            matchedStage.label === "Follow-up"
+          ) {
+            acc.followup_count++;
+          }
+        } else {
+          acc.stage_counts["__other__"] = (acc.stage_counts["__other__"] || 0) + 1;
+          hasOther = true;
+          if (effStatus === "Follow-up") acc.followup_count++;
+          if (effStatus === "Interested" || effStatus === "Admitted") acc.positive_count++;
+          if (effStatus === "Admitted") acc.admitted_count++;
+        }
+      }
+
+      const stage_columns: AssignmentReportStageColumn[] = funnelStages.map((st) => ({
+        key: String(st.id),
+        label: String(st.label),
+        color: st.color || undefined,
+        is_positive: st.is_won === 1 || st.behavior === "positive",
+      }));
+      if (hasOther) {
+        stage_columns.push({
+          key: "__other__",
+          label: "Other / Legacy",
+          color: "slate",
+          is_positive: false,
+        });
+      }
+
+      const callers: AssignmentBatchCallerStat[] = Array.from(callerAccMap.values())
+        .map((acc) => {
+          const assigned = acc.seenLeads.size;
+          const positive = acc.positive_count;
+          return {
+            user_id: acc.user_id,
+            user_name: acc.user_name,
+            avatar_color: acc.avatar_color,
+            assigned_count: assigned,
+            initial_count: acc.initial_count,
+            claimed_count: acc.claimed_count,
+            reassigned_out_count: acc.reassigned_out_count,
+            dialled_count: acc.dialled_count,
+            pending_new_count: acc.pending_new_count,
+            followup_count: acc.followup_count,
+            positive_count: positive,
+            admitted_count: acc.admitted_count,
+            conversion_rate: assigned > 0 ? Math.round((positive / assigned) * 1000) / 10 : 0,
+            stage_counts: acc.stage_counts,
+          };
+        })
+        .sort((a, b) => b.assigned_count - a.assigned_count);
 
       const totalAssigned = callers.reduce((acc, c) => acc + c.assigned_count, 0);
       const initialAssigned = callers.reduce((acc, c) => acc + c.initial_count, 0);
@@ -1563,6 +1786,8 @@ export class LeadsService {
         filter_params: filterObj,
         filter_summary: b.filter_summary || this.buildFilterSummary(filterObj),
         mode: b.mode || "auto",
+        campaign_id: effectiveCampaignId,
+        campaign_name: campaignName,
         created_by: b.created_by,
         created_by_name: b.created_by_name,
         created_at: b.created_at,
@@ -1570,6 +1795,7 @@ export class LeadsService {
         initial_assigned: initialAssigned,
         claimed_assigned: claimedAssigned,
         remaining_unassigned_in_filter: Number(remRow?.cnt || 0),
+        stage_columns,
         callers,
       };
     });
@@ -7811,6 +8037,237 @@ export class LeadsService {
     db.prepare("DELETE FROM leads WHERE id = ?").run(leadId);
     WebhookService.dispatch("lead.deleted", { id: existing.id, lead_code: existing.lead_code, name: existing.name });
     return true;
+  }
+
+  static previewImpact(params: {
+    action: "campaign_change" | "assign_change";
+    lead_ids?: number[];
+    apply_to_all_filtered?: boolean;
+    filter_params?: FilterParams;
+    target_campaign_id?: string | null;
+    target_user_id?: string | null;
+    skip_other_campaigns?: boolean;
+  }): LeadImpactPreview {
+    const emptyPreview: LeadImpactPreview = {
+      total_leads: 0,
+      assigned_count: 0,
+      reassign_from_others_count: 0,
+      prior_work_count: 0,
+      active_batch_count: 0,
+      different_campaign_count: 0,
+      no_campaign_count: 0,
+      same_campaign_count: 0,
+      other_campaigns_total_count: 0,
+      affected_callers: [],
+      affected_batches: [],
+      affected_campaigns: [],
+      has_clashes: false,
+    };
+
+    const {
+      action,
+      lead_ids,
+      apply_to_all_filtered,
+      filter_params,
+      target_campaign_id,
+      target_user_id,
+      skip_other_campaigns,
+    } = params;
+
+    const cleanLeadIds = Array.isArray(lead_ids)
+      ? Array.from(new Set(lead_ids.map((id) => Number(id)).filter((id) => Number.isFinite(id) && id > 0)))
+      : [];
+
+    if (!(apply_to_all_filtered && filter_params) && cleanLeadIds.length === 0) {
+      return emptyPreview;
+    }
+
+    const db = getDatabase();
+    const targetCampaignId =
+      target_campaign_id && String(target_campaign_id).trim() !== "" ? String(target_campaign_id).trim() : null;
+    const targetUserId =
+      target_user_id && String(target_user_id).trim() !== "" ? String(target_user_id).trim() : null;
+
+    const runQueries = (): LeadImpactPreview => {
+      const conditions: string[] = [];
+      const queryParams: Record<string, any> = {
+        target_campaign_id: targetCampaignId,
+        target_user_id: targetUserId,
+      };
+      let extraJoin = "";
+
+      if (apply_to_all_filtered && filter_params) {
+        const built = this.buildWhereClause(filter_params);
+        if (built.whereClause) {
+          conditions.push(built.whereClause.replace(/^WHERE\s+/i, ""));
+        }
+        Object.assign(queryParams, built.queryParams);
+      } else if (cleanLeadIds.length <= 500) {
+        const placeholders = cleanLeadIds.map((id, idx) => {
+          const key = `impact_id_${idx}`;
+          queryParams[key] = id;
+          return `@${key}`;
+        });
+        conditions.push(`leads.id IN (${placeholders.join(", ")})`);
+      } else {
+        extraJoin = " INNER JOIN temp._impact_preview_ids ipi ON ipi.id = leads.id";
+      }
+
+      if (skip_other_campaigns && targetCampaignId) {
+        conditions.push(`(leads.campaign_id IS NULL OR leads.campaign_id = @target_campaign_id)`);
+      }
+
+      const buildWhere = (extraCond?: string) => {
+        const all = extraCond ? [...conditions, extraCond] : conditions;
+        return all.length > 0 ? `WHERE ${all.join(" AND ")}` : "";
+      };
+
+      const baseJoins = `
+        ${extraJoin}
+        LEFT JOIN users ON leads.assigned_to = users.id
+        LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
+        LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
+      `;
+
+      const diffCampExpr =
+        action === "campaign_change"
+          ? `COALESCE(leads.campaign_id, '') != COALESCE(@target_campaign_id, '')`
+          : `leads.campaign_id IS NOT NULL AND leads.campaign_id != COALESCE(@target_campaign_id, '')`;
+
+      const summaryRow = db
+        .prepare(
+          `
+          SELECT
+            COUNT(*) AS total_leads,
+            SUM(CASE WHEN leads.assigned_to IS NOT NULL THEN 1 ELSE 0 END) AS assigned_count,
+            SUM(CASE WHEN leads.assigned_to IS NOT NULL AND leads.assigned_to != COALESCE(@target_user_id, '') THEN 1 ELSE 0 END) AS reassign_from_others_count,
+            SUM(CASE WHEN leads.disposition_id IS NOT NULL OR (leads.status IS NOT NULL AND leads.status != 'New') OR COALESCE(leads.attempt_count, 0) > 0 THEN 1 ELSE 0 END) AS prior_work_count,
+            SUM(CASE WHEN EXISTS (SELECT 1 FROM assignment_batch_members abm WHERE abm.lead_id = leads.id AND abm.handed_off_at IS NULL) THEN 1 ELSE 0 END) AS active_batch_count,
+            SUM(CASE WHEN ${diffCampExpr} THEN 1 ELSE 0 END) AS different_campaign_count,
+            SUM(CASE WHEN leads.campaign_id IS NULL THEN 1 ELSE 0 END) AS no_campaign_count,
+            SUM(CASE WHEN @target_campaign_id IS NOT NULL AND leads.campaign_id = @target_campaign_id THEN 1 ELSE 0 END) AS same_campaign_count,
+            COUNT(DISTINCT CASE WHEN ${diffCampExpr} THEN COALESCE(leads.campaign_id, '__unassigned__') END) AS other_campaigns_total_count
+          FROM leads
+          ${baseJoins}
+          ${buildWhere()}
+        `
+        )
+        .get(queryParams) as Record<string, number | null> | undefined;
+
+      const total_leads = Number(summaryRow?.total_leads || 0);
+      if (total_leads === 0) {
+        return emptyPreview;
+      }
+
+      const assigned_count = Number(summaryRow?.assigned_count || 0);
+      const reassign_from_others_count = Number(summaryRow?.reassign_from_others_count || 0);
+      const prior_work_count = Number(summaryRow?.prior_work_count || 0);
+      const active_batch_count = Number(summaryRow?.active_batch_count || 0);
+      const different_campaign_count = Number(summaryRow?.different_campaign_count || 0);
+      const no_campaign_count = Number(summaryRow?.no_campaign_count || 0);
+      const same_campaign_count = Number(summaryRow?.same_campaign_count || 0);
+      const other_campaigns_total_count = Number(summaryRow?.other_campaigns_total_count || 0);
+
+      const callerExtraCond =
+        action === "assign_change" && targetUserId
+          ? `leads.assigned_to IS NOT NULL AND leads.assigned_to != @target_user_id`
+          : `leads.assigned_to IS NOT NULL`;
+
+      const affected_callers = db
+        .prepare(
+          `
+          SELECT
+            leads.assigned_to AS id,
+            COALESCE(users.name, leads.assigned_to) AS name,
+            COUNT(*) AS count
+          FROM leads
+          ${baseJoins}
+          ${buildWhere(callerExtraCond)}
+          GROUP BY leads.assigned_to
+          ORDER BY count DESC
+          LIMIT 5
+        `
+        )
+        .all(queryParams) as Array<{ id: string; name: string; count: number }>;
+
+      const affected_batches = db
+        .prepare(
+          `
+          SELECT
+            ab.id AS id,
+            ab.name AS name,
+            COUNT(DISTINCT leads.id) AS count
+          FROM leads
+          ${baseJoins}
+          INNER JOIN assignment_batch_members abm ON abm.lead_id = leads.id AND abm.handed_off_at IS NULL
+          INNER JOIN assignment_batches ab ON ab.id = abm.batch_id
+          ${buildWhere()}
+          GROUP BY ab.id
+          ORDER BY count DESC
+          LIMIT 5
+        `
+        )
+        .all(queryParams) as Array<{ id: string; name: string; count: number }>;
+
+      const affected_campaigns = db
+        .prepare(
+          `
+          SELECT
+            COALESCE(leads.campaign_id, 'unassigned') AS id,
+            COALESCE(campaigns.name, 'Unassigned Campaign') AS name,
+            COUNT(*) AS count
+          FROM leads
+          ${baseJoins}
+          ${buildWhere(diffCampExpr)}
+          GROUP BY COALESCE(leads.campaign_id, 'unassigned')
+          ORDER BY count DESC
+          LIMIT 25
+        `
+        )
+        .all(queryParams) as Array<{ id: string; name: string; count: number }>;
+
+      const has_clashes =
+        action === "campaign_change"
+          ? assigned_count > 0 || active_batch_count > 0 || different_campaign_count > 0
+          : reassign_from_others_count > 0 ||
+            prior_work_count > 0 ||
+            active_batch_count > 0 ||
+            different_campaign_count > 0;
+
+      return {
+        total_leads,
+        assigned_count,
+        reassign_from_others_count,
+        prior_work_count,
+        active_batch_count,
+        different_campaign_count,
+        no_campaign_count,
+        same_campaign_count,
+        other_campaigns_total_count,
+        affected_callers,
+        affected_batches,
+        affected_campaigns,
+        has_clashes,
+      };
+    };
+
+    if (!(apply_to_all_filtered && filter_params) && cleanLeadIds.length > 500) {
+      const tx = db.transaction(() => {
+        db.exec(`CREATE TEMP TABLE IF NOT EXISTS _impact_preview_ids (id INTEGER PRIMARY KEY); DELETE FROM _impact_preview_ids;`);
+        const insertStmt = db.prepare(`INSERT OR IGNORE INTO temp._impact_preview_ids (id) VALUES (?)`);
+        for (const id of cleanLeadIds) {
+          insertStmt.run(id);
+        }
+        try {
+          return runQueries();
+        } finally {
+          db.exec(`DROP TABLE IF EXISTS temp._impact_preview_ids;`);
+        }
+      });
+      return tx();
+    }
+
+    return runQueries();
   }
 }
 

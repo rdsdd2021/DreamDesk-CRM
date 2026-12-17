@@ -2,7 +2,7 @@
 
 import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useRef, useEffect } from "react";
-import { User, BulkAssignRequest, FilterParams, TaskPriority } from "@/types/crm";
+import { User, BulkAssignRequest, FilterParams, TaskPriority, Campaign } from "@/types/crm";
 import {
   Dialog,
   DialogContent,
@@ -33,9 +33,15 @@ import {
   Clock,
   ArrowRight,
   XCircle,
+  Megaphone,
 } from "lucide-react";
 import { BatchController, runBatchOperation, BatchProgress } from "@/lib/utils/batchRunner";
 import { ApiClient } from "@/lib/api/apiClient";
+import {
+  ChangeImpactWarningModal,
+  LeadImpactPreview,
+} from "@/components/crm/ChangeImpactWarningModal";
+import { CampaignDistributionCard } from "@/components/crm/CampaignDistributionCard";
 
 interface BulkAssignModalProps {
   isOpen: boolean;
@@ -67,10 +73,20 @@ export function BulkAssignModal({
   const [loading, setLoading] = useState(false);
   const [loadingStatusText, setLoadingStatusText] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [impactPreview, setImpactPreview] = useState<LeadImpactPreview | null>(null);
+  const [showImpactWarning, setShowImpactWarning] = useState(false);
 
   // Policy Override State
   const isPrivileged = currentUser?.role === "admin" || currentUser?.role === "team_lead";
   const [overridePolicy, setOverridePolicy] = useState<boolean>(true);
+
+  // Campaign Selection State
+  const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [loadingCampaigns, setLoadingCampaigns] = useState(false);
+  const [selectedCampaignId, setSelectedCampaignId] = useState<string>("");
+  const [skipOtherCampaigns, setSkipOtherCampaigns] = useState<boolean>(false);
+  const [campaignPreview, setCampaignPreview] = useState<LeadImpactPreview | null>(null);
+  const [loadingCampaignPreview, setLoadingCampaignPreview] = useState(false);
 
   // Named Assignment Batch State
   const [assignmentName, setAssignmentName] = useState<string>("");
@@ -103,10 +119,14 @@ export function BulkAssignModal({
     Math.min(1000, availableCount)
   );
 
-  // Synchronize counselor selection whenever modal opens or users list loads
+  // Synchronize counselor selection & fetch campaigns whenever modal opens
   useEffect(() => {
     if (isOpen) {
       setErrorMessage(null);
+      setImpactPreview(null);
+      setShowImpactWarning(false);
+      setSkipOtherCampaigns(false);
+      setSelectedCampaignId(currentFilterParams.campaign_id?.[0] || "");
       setAssignmentName(
         `Batch — ${new Date().toLocaleString("en-IN", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}`
       );
@@ -118,8 +138,69 @@ export function BulkAssignModal({
           return valid.length > 0 ? valid : users.map((u) => u.id);
         });
       }
+
+      setLoadingCampaigns(true);
+      ApiClient.fetchJson<Campaign[]>("/api/campaigns")
+        .then((res) => {
+          if (Array.isArray(res.data)) {
+            setCampaigns(res.data);
+            if (res.data.length > 0 && !currentFilterParams.campaign_id?.[0]) {
+              const defaultCampaignId =
+                res.data.find((c) => c.status === "active")?.id || res.data[0].id;
+              setSelectedCampaignId((prev) => prev || defaultCampaignId);
+            }
+          }
+        })
+        .catch(() => {})
+        .finally(() => setLoadingCampaigns(false));
     }
-  }, [isOpen, users]);
+  }, [isOpen, users, currentFilterParams.campaign_id]);
+
+  // Fetch live campaign distribution preview when modal is open and campaign is selected
+  useEffect(() => {
+    if (!isOpen || !selectedCampaignId) {
+      setCampaignPreview(null);
+      setLoadingCampaignPreview(false);
+      return;
+    }
+
+    let cancelled = false;
+    const controller = new AbortController();
+    setLoadingCampaignPreview(true);
+
+    ApiClient.fetchJson<LeadImpactPreview>(
+      "/api/leads/impact-preview",
+      {
+        method: "POST",
+        signal: controller.signal,
+        body: JSON.stringify({
+          action: "assign_change",
+          lead_ids: isAllFilteredSelected ? undefined : selectedLeadIds,
+          apply_to_all_filtered: isAllFilteredSelected,
+          filter_params: currentFilterParams,
+          target_campaign_id: selectedCampaignId,
+          skip_other_campaigns: false,
+        }),
+      },
+      0
+    )
+      .then((res) => {
+        if (!cancelled && !res.error && res.data) {
+          setCampaignPreview(res.data);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingCampaignPreview(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [isOpen, selectedCampaignId, isAllFilteredSelected, selectedLeadIds, currentFilterParams]);
 
   // Live Batch Processing State
   const batchControllerRef = useRef<BatchController | null>(null);
@@ -187,39 +268,25 @@ export function BulkAssignModal({
     }
     setViewMode("config");
     setErrorMessage(null);
+    setImpactPreview(null);
+    setShowImpactWarning(false);
     onClose();
   };
 
-  // Launch Chunked Lead Allocation
-  const handleStartAllocation = async () => {
-    setErrorMessage(null);
+  const selectedCampaignName =
+    campaigns.find((c) => c.id === selectedCampaignId)?.name ||
+    selectedCampaignId ||
+    "Selected Campaign";
 
-    // Validation
-    if (activeTab === "auto" && selectedCounselorIds.length === 0) {
-      if (users.length > 0) {
-        setSelectedCounselorIds(users.map((u) => u.id));
-      } else {
-        setErrorMessage("Please select at least one counselor to distribute leads.");
-        return;
-      }
-    }
-    if (activeTab === "quota" && totalQuotaAllocated === 0) {
-      setErrorMessage("Please specify a quota greater than 0 for at least one counselor.");
-      return;
-    }
+  const assignTargetLabel =
+    activeTab === "single"
+      ? `${users.find((u) => u.id === (singleUserId || users[0]?.id))?.name || "Counselor"} (${selectedCampaignName})`
+      : activeTab === "auto"
+      ? `Auto-Balance (${selectedCounselorIds.length} counselors) • ${selectedCampaignName}`
+      : `Quota Allocation (${totalQuotaAllocated.toLocaleString()} leads) • ${selectedCampaignName}`;
 
-    let effectiveSingleUserId = singleUserId;
-    if (activeTab === "single") {
-      if (!effectiveSingleUserId && users.length > 0) {
-        effectiveSingleUserId = users[0].id;
-        setSingleUserId(users[0].id);
-      }
-      if (!effectiveSingleUserId) {
-        setErrorMessage("Please select a counselor to assign leads to.");
-        return;
-      }
-    }
-
+  const executeAssignment = async (overrideSingleUserId?: string) => {
+    const effectiveSingleUserId = overrideSingleUserId || singleUserId || users[0]?.id || "";
     setLoading(true);
     setLoadingStatusText("Submitting background assignment job...");
 
@@ -251,6 +318,8 @@ export function BulkAssignModal({
         lead_ids: !isAllFilteredSelected ? selectedLeadIds : undefined,
         apply_to_all_filtered: isAllFilteredSelected,
         override_policy: overridePolicy,
+        campaign_id: selectedCampaignId,
+        skip_other_campaigns: skipOtherCampaigns,
         task_config: createFollowupTask
           ? {
               create_task: true,
@@ -271,12 +340,87 @@ export function BulkAssignModal({
       }
 
       window.dispatchEvent(new CustomEvent("background-job-queued"));
+      setShowImpactWarning(false);
+      setImpactPreview(null);
       setLoading(false);
       onAssignComplete(availableCount, res.data.message || `Queued "${finalAssignmentName}" in background.`);
       onClose();
     } catch (err: any) {
+      setShowImpactWarning(false);
+      setImpactPreview(null);
       setErrorMessage(err.message || "Failed to start bulk assignment");
       setLoading(false);
+    }
+  };
+
+  // Launch Chunked Lead Allocation
+  const handleStartAllocation = async () => {
+    setErrorMessage(null);
+
+    // Validation
+    if (!selectedCampaignId) {
+      setErrorMessage("Please select a Campaign before starting lead allocation.");
+      return;
+    }
+    if (activeTab === "auto" && selectedCounselorIds.length === 0) {
+      if (users.length > 0) {
+        setSelectedCounselorIds(users.map((u) => u.id));
+      } else {
+        setErrorMessage("Please select at least one counselor to distribute leads.");
+        return;
+      }
+    }
+    if (activeTab === "quota" && totalQuotaAllocated === 0) {
+      setErrorMessage("Please specify a quota greater than 0 for at least one counselor.");
+      return;
+    }
+
+    let effectiveSingleUserId = singleUserId;
+    if (activeTab === "single") {
+      if (!effectiveSingleUserId && users.length > 0) {
+        effectiveSingleUserId = users[0].id;
+        setSingleUserId(users[0].id);
+      }
+      if (!effectiveSingleUserId) {
+        setErrorMessage("Please select a counselor to assign leads to.");
+        return;
+      }
+    }
+
+    setLoading(true);
+    setLoadingStatusText("Checking impact...");
+
+    try {
+      const previewRes = await ApiClient.fetchJson<LeadImpactPreview>("/api/leads/impact-preview", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "assign_change",
+          lead_ids: isAllFilteredSelected ? undefined : selectedLeadIds,
+          apply_to_all_filtered: isAllFilteredSelected,
+          filter_params: currentFilterParams,
+          target_campaign_id: selectedCampaignId || null,
+          target_user_id: activeTab === "single" ? (effectiveSingleUserId || null) : null,
+          skip_other_campaigns: skipOtherCampaigns,
+        }),
+      });
+
+      if (previewRes.error || !previewRes.data) {
+        throw new Error(previewRes.error?.message || "Failed to preview assignment impact.");
+      }
+
+      if (previewRes.data.has_clashes) {
+        setImpactPreview(previewRes.data);
+        setShowImpactWarning(true);
+        setLoading(false);
+        setLoadingStatusText("");
+        return;
+      }
+
+      await executeAssignment(effectiveSingleUserId);
+    } catch (err: any) {
+      setErrorMessage(err.message || "Failed to start bulk assignment");
+      setLoading(false);
+      setLoadingStatusText("");
     }
   };
 
@@ -307,6 +451,7 @@ export function BulkAssignModal({
   };
 
   return (
+    <>
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleModalClose()}>
       <DialogContent className="sm:max-w-xl p-0 overflow-hidden border border-border/80 shadow-2xl rounded-xl">
         {/* ========================================================================= */}
@@ -579,6 +724,43 @@ export function BulkAssignModal({
                   className="h-9 text-xs bg-background border-border/80 font-medium"
                 />
               </div>
+
+              {/* Campaign Selector (Required) */}
+              <div className="space-y-1 pt-0.5">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Megaphone className="w-3.5 h-3.5 text-primary" />
+                  <span>Target Campaign <span className="text-destructive">*</span></span>
+                </label>
+                <select
+                  value={selectedCampaignId}
+                  onChange={(e) => {
+                    setSelectedCampaignId(e.target.value);
+                    setErrorMessage(null);
+                  }}
+                  disabled={loadingCampaigns}
+                  className="w-full h-9 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  <option value="">
+                    {loadingCampaigns ? "Loading campaigns..." : "Select a Campaign (required)..."}
+                  </option>
+                  {campaigns.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.channel})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {selectedCampaignId && (
+                <CampaignDistributionCard
+                  preview={campaignPreview}
+                  targetCampaignName={campaigns.find((c) => c.id === selectedCampaignId)?.name || "Selected Campaign"}
+                  loading={loadingCampaignPreview}
+                  skipOtherCampaigns={skipOtherCampaigns}
+                  onToggleSkipOtherCampaigns={(checked) => setSkipOtherCampaigns(checked)}
+                />
+              )}
+
               <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1.5">
                 <span className="font-semibold text-foreground">Saved Filter:</span>
                 {currentFilterParams.search && (
@@ -910,7 +1092,7 @@ export function BulkAssignModal({
               <Button
                 size="sm"
                 onClick={handleStartAllocation}
-                disabled={loading}
+                disabled={loading || !selectedCampaignId}
                 className="text-xs gap-2 font-semibold h-9 px-5 rounded-lg shadow-2xs bg-primary text-primary-foreground"
               >
                 {loading ? (
@@ -930,5 +1112,22 @@ export function BulkAssignModal({
         )}
       </DialogContent>
     </Dialog>
+
+    <ChangeImpactWarningModal
+      isOpen={showImpactWarning}
+      onClose={() => {
+        if (!loading) {
+          setShowImpactWarning(false);
+          setImpactPreview(null);
+        }
+      }}
+      onConfirm={() => executeAssignment()}
+      loading={loading}
+      action="assign_change"
+      targetLabel={assignTargetLabel}
+      sourceContext="bulk_assign"
+      preview={impactPreview}
+    />
+    </>
   );
 }

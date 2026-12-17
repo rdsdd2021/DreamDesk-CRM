@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Campaign, Disposition } from "@/types/crm";
+import { Campaign, Disposition, DispositionCategory } from "@/types/crm";
 import {
   Dialog,
   DialogContent,
@@ -64,10 +64,48 @@ export function CampaignModal({
   const [targetAudience, setTargetAudience] = useState("");
   const [status, setStatus] = useState<"active" | "paused" | "completed">("active");
   const [linkedDispositions, setLinkedDispositions] = useState<string[]>([]);
+  const [allStages, setAllStages] = useState<DispositionCategory[]>([]);
+  const [linkedStageIds, setLinkedStageIds] = useState<string[]>([]);
+  const [loadingStages, setLoadingStages] = useState(false);
   const [loading, setLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setLoadingStages(true);
+
+    const loadStages = async () => {
+      try {
+        const catRes = await fetch("/api/dispositions/categories");
+        const catData = catRes.ok ? await catRes.json() : { categories: [] };
+        const cats: DispositionCategory[] = Array.isArray(catData.categories) ? catData.categories : [];
+        if (cancelled) return;
+        setAllStages(cats);
+
+        if (campaign?.id) {
+          const linkRes = await fetch(`/api/campaigns/${encodeURIComponent(campaign.id)}/funnel-stages`);
+          const linkData = linkRes.ok ? await linkRes.json() : { stage_ids: [] };
+          if (cancelled) return;
+          const ids = Array.isArray(linkData.stage_ids) ? linkData.stage_ids : [];
+          setLinkedStageIds(ids.length > 0 ? ids : cats.filter((c) => c.is_funnel_stage !== 0).map((c) => c.id));
+        } else {
+          setLinkedStageIds(cats.filter((c) => c.is_funnel_stage !== 0).map((c) => c.id));
+        }
+      } catch {
+        // ignore stage load error
+      } finally {
+        if (!cancelled) setLoadingStages(false);
+      }
+    };
+
+    loadStages();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, campaign?.id]);
 
   useEffect(() => {
     if (campaign) {
@@ -90,6 +128,22 @@ export function CampaignModal({
     setError(null);
   }, [campaign, allDispositions, isOpen]);
 
+  const handleToggleStage = (id: string) => {
+    setLinkedStageIds((prev) => {
+      const removing = prev.includes(id);
+      if (removing) {
+        const stageDispIds = new Set(allDispositions.filter((d) => d.category === id).map((d) => d.id));
+        setLinkedDispositions((dPrev) => dPrev.filter((did) => !stageDispIds.has(did)));
+        return prev.filter((item) => item !== id);
+      }
+      return [...prev, id];
+    });
+  };
+
+  const visibleDispositions = allDispositions.filter((d) => linkedStageIds.includes(d.category));
+  const visibleDispIdsSet = new Set(visibleDispositions.map((d) => d.id));
+  const effectiveLinkedDispositions = linkedDispositions.filter((id) => visibleDispIdsSet.has(id));
+
   const handleToggleDisposition = (id: string) => {
     setLinkedDispositions((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -97,7 +151,7 @@ export function CampaignModal({
   };
 
   const handleSelectAllDispositions = () => {
-    setLinkedDispositions(allDispositions.map((d) => d.id));
+    setLinkedDispositions(visibleDispositions.map((d) => d.id));
   };
 
   const handleDeselectAllDispositions = () => {
@@ -119,6 +173,7 @@ export function CampaignModal({
     setError(null);
 
     try {
+      let savedCampaignId = campaign?.id || "";
       if (isEditing && campaign) {
         const res = await fetch("/api/campaigns", {
           method: "PATCH",
@@ -130,7 +185,7 @@ export function CampaignModal({
             description: description.trim(),
             target_audience: targetAudience.trim(),
             status,
-            linked_disposition_ids: linkedDispositions,
+            linked_disposition_ids: effectiveLinkedDispositions,
           }),
         });
         if (!res.ok) {
@@ -147,13 +202,26 @@ export function CampaignModal({
             description: description.trim(),
             target_audience: targetAudience.trim(),
             status,
-            linked_disposition_ids: linkedDispositions,
+            linked_disposition_ids: effectiveLinkedDispositions,
           }),
         });
         if (!res.ok) {
           const err = await res.json();
           throw new Error(err.error || "Failed to create campaign");
         }
+        const created = await res.json();
+        savedCampaignId = created?.id || "";
+      }
+
+      if (savedCampaignId) {
+        const orderedStageIds = allStages
+          .filter((s) => linkedStageIds.includes(s.id))
+          .map((s) => s.id);
+        await fetch(`/api/campaigns/${encodeURIComponent(savedCampaignId)}/funnel-stages`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stage_ids: orderedStageIds }),
+        });
       }
 
       onSaved();
@@ -191,13 +259,13 @@ export function CampaignModal({
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-2xl p-0 overflow-hidden">
         <DialogHeader className="p-5 pb-3 bg-muted/40 border-b">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 pr-8">
             <div className="flex items-center gap-2 text-primary font-semibold text-xs tracking-wider uppercase">
               <Target className="w-4 h-4" />
               <span>{isEditing ? "Configure Campaign" : "New Campaign"}</span>
             </div>
             {isEditing && (
-              <Badge variant="outline" className="text-[10px] uppercase font-mono">
+              <Badge variant="outline" className="text-[10px] uppercase font-mono max-w-[220px] truncate">
                 ID: {campaign?.id}
               </Badge>
             )}
@@ -259,7 +327,7 @@ export function CampaignModal({
                 Target Demographics / Audience
               </label>
               <Input
-                placeholder="e.g. Class 12 Science Students, Kolkata & WB"
+                placeholder="e.g. Inbound Leads, Metro Region"
                 value={targetAudience}
                 onChange={(e) => setTargetAudience(e.target.value)}
                 className="h-9 text-xs"
@@ -300,16 +368,16 @@ export function CampaignModal({
             />
           </div>
 
-          {/* Disposition Linking Matrix */}
+          {/* Linked Funnel Stages */}
           <div className="space-y-2 pt-2 border-t">
             <div className="flex items-center justify-between">
               <div>
                 <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-primary" />
-                  <span>Allowed Dispositions for this Campaign ({linkedDispositions.length}/{allDispositions.length})</span>
+                  <Sparkles className="w-3.5 h-3.5 text-primary" />
+                  <span>Linked Funnel Stages ({linkedStageIds.length}/{allStages.length})</span>
                 </label>
                 <p className="text-[11px] text-muted-foreground">
-                  Counselors working on leads from this campaign can only choose from linked dispositions.
+                  Assignment reports for this campaign will use these funnel stages as dynamic columns.
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -317,7 +385,7 @@ export function CampaignModal({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={handleSelectAllDispositions}
+                  onClick={() => setLinkedStageIds(allStages.map((s) => s.id))}
                   className="h-6 text-[11px] px-2"
                 >
                   Select All
@@ -327,7 +395,7 @@ export function CampaignModal({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={handleDeselectAllDispositions}
+                  onClick={() => setLinkedStageIds([])}
                   className="h-6 text-[11px] px-2 text-muted-foreground"
                 >
                   Clear All
@@ -335,32 +403,112 @@ export function CampaignModal({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-muted/20 border rounded-lg max-h-48 overflow-y-auto">
-              {allDispositions.map((disp) => {
-                const isChecked = linkedDispositions.includes(disp.id);
-                return (
-                  <label
-                    key={disp.id}
-                    className={`flex items-center gap-2 p-2 rounded-md border text-xs cursor-pointer transition-colors ${
-                      isChecked
-                        ? "bg-primary/5 border-primary/40 font-medium"
-                        : "bg-background border-border/60 hover:bg-muted/40"
-                    }`}
-                  >
-                    <Checkbox
-                      checked={isChecked}
-                      onCheckedChange={() => handleToggleDisposition(disp.id)}
-                    />
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: disp.color }}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-muted/20 border rounded-lg max-h-40 overflow-y-auto">
+              {loadingStages ? (
+                <div className="col-span-full text-[11px] text-muted-foreground py-2 text-center">
+                  Loading funnel stages...
+                </div>
+              ) : allStages.length === 0 ? (
+                <div className="col-span-full text-[11px] text-muted-foreground py-2 text-center">
+                  No funnel stages configured in Playbook Studio yet.
+                </div>
+              ) : (
+                allStages.map((stage) => {
+                  const isChecked = linkedStageIds.includes(stage.id);
+                  return (
+                    <label
+                      key={stage.id}
+                      className={`flex items-center gap-2 p-2 rounded-md border text-xs cursor-pointer transition-colors ${
+                        isChecked
+                          ? "bg-primary/5 border-primary/40 font-medium"
+                          : "bg-background border-border/60 hover:bg-muted/40"
+                      }`}
+                    >
+                      <Checkbox
+                        checked={isChecked}
+                        onCheckedChange={() => handleToggleStage(stage.id)}
                       />
-                      <span className="truncate text-[11px]">{disp.name}</span>
-                    </div>
-                  </label>
-                );
-              })}
+                      <span className="truncate text-[11px]">{stage.label}</span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
+          {/* Disposition Linking Matrix (scoped to selected Funnel Stages) */}
+          <div className="space-y-2 pt-2 border-t">
+            <div className="flex items-center justify-between">
+              <div>
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-primary" />
+                  <span>Allowed Dispositions for this Campaign ({effectiveLinkedDispositions.length}/{visibleDispositions.length})</span>
+                </label>
+                <p className="text-[11px] text-muted-foreground">
+                  Only dispositions belonging to your selected Funnel Stages are shown.
+                </p>
+              </div>
+              {visibleDispositions.length > 0 && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleSelectAllDispositions}
+                    className="h-6 text-[11px] px-2"
+                  >
+                    Select All
+                  </Button>
+                  <span className="text-muted-foreground text-xs">•</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleDeselectAllDispositions}
+                    className="h-6 text-[11px] px-2 text-muted-foreground"
+                  >
+                    Clear All
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 bg-muted/20 border rounded-lg max-h-48 overflow-y-auto">
+              {linkedStageIds.length === 0 ? (
+                <div className="col-span-full text-[11px] text-muted-foreground py-3 text-center">
+                  Select at least one Funnel Stage above to view and link its dispositions.
+                </div>
+              ) : visibleDispositions.length === 0 ? (
+                <div className="col-span-full text-[11px] text-muted-foreground py-3 text-center">
+                  No active dispositions found in the selected Funnel Stages.
+                </div>
+              ) : (
+                visibleDispositions.map((disp) => {
+                  const isChecked = linkedDispositions.includes(disp.id);
+                  return (
+                    <label
+                      key={disp.id}
+                      className={`flex items-center gap-2 p-2 rounded-md border text-xs cursor-pointer transition-colors ${
+                        isChecked
+                          ? "bg-primary/5 border-primary/40 font-medium"
+                          : "bg-background border-border/60 hover:bg-muted/40"
+                      }`}
+                    >
+                      <Checkbox
+                        checked={isChecked}
+                        onCheckedChange={() => handleToggleDisposition(disp.id)}
+                      />
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: disp.color }}
+                        />
+                        <span className="truncate text-[11px]">{disp.name}</span>
+                      </div>
+                    </label>
+                  );
+                })
+              )}
             </div>
           </div>
 

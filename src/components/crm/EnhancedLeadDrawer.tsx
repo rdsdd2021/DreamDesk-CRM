@@ -36,6 +36,7 @@ import { WhatsAppChatPanel } from "@/components/crm/WhatsAppChatPanel";
 import { LeadTimeline } from "@/components/crm/LeadTimeline";
 import { LeadProfileHealthCard } from "@/components/crm/LeadProfileHealthCard";
 import { LeadAiCopilotBar } from "@/components/crm/LeadAiCopilotBar";
+import { ChangeImpactWarningModal, LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -64,7 +65,6 @@ import {
   AlertCircle,
   Save,
   Square,
-  Timer,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -246,6 +246,13 @@ export function EnhancedLeadDrawer({
   const [customTagInput, setCustomTagInput] = useState("");
   const [savingTags, setSavingTags] = useState(false);
   const [updatingCampaign, setUpdatingCampaign] = useState(false);
+  const [pendingImpact, setPendingImpact] = useState<{
+    action: "campaign_change" | "assign_change";
+    targetLabel: string;
+    preview: LeadImpactPreview;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [impactConfirmLoading, setImpactConfirmLoading] = useState(false);
 
   // Call & Disposition Logging State
   const [campaignDispositions, setCampaignDispositions] = useState<Disposition[]>([]);
@@ -289,99 +296,6 @@ export function EnhancedLeadDrawer({
   const [scoringConfig, setScoringConfig] = useState<LeadScoringPolicyConfig | null>(null);
   const activeLeadIdRef = useRef<number | null>(lead?.id ?? null);
   const fetchAbortRef = useRef<AbortController | null>(null);
-  const [callWatch, setCallWatch] = useState<{
-    id: string;
-    status: string;
-    expires_at: string;
-    watched_phones?: string;
-  } | null>(null);
-  const [watchDurationMins, setWatchDurationMins] = useState<5 | 10>(10);
-  const [togglingWatch, setTogglingWatch] = useState(false);
-  const [watchNowMs, setWatchNowMs] = useState<number>(() => Date.now());
-
-  useEffect(() => {
-    if (!lead?.id) {
-      setCallWatch(null);
-      return;
-    }
-    let cancelled = false;
-    fetch(`/api/leads/${lead.id}/await-call`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled) setCallWatch(d?.watch || null);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [lead?.id]);
-
-  useEffect(() => {
-    if (!callWatch || callWatch.status !== "waiting" || !lead?.id) return;
-    const tickTimer = setInterval(() => setWatchNowMs(Date.now()), 1000);
-    const pollTimer = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/leads/${lead.id}/await-call`, { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (!data.watch) {
-          setCallWatch(null);
-          const resolvedStatus = data?.lastResolvedWatch?.status;
-          if (resolvedStatus === "matched_unreachable") {
-            appToast.info("CallSync synced an unanswered call — RNR attempt auto-logged.");
-          } else if (resolvedStatus === "matched_connected") {
-            appToast.success("Connected call synced! Please select the final disposition.");
-          } else if (resolvedStatus === "expired") {
-            appToast.info("Call log wait expired without a matching call.");
-          }
-          fetchActivities(lead.id);
-          fetchRecentCalls(lead.id);
-          fetchScoreBundle(lead.id);
-        } else {
-          setCallWatch(data.watch);
-        }
-      } catch {}
-    }, 15_000);
-    return () => {
-      clearInterval(tickTimer);
-      clearInterval(pollTimer);
-    };
-  }, [callWatch, lead?.id]);
-
-  const handleStartCallWatch = async () => {
-    if (!lead?.id) return;
-    setTogglingWatch(true);
-    try {
-      const res = await fetch(`/api/leads/${lead.id}/await-call`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ durationMinutes: watchDurationMins }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "Failed to start call log watch");
-      setCallWatch(data.watch || null);
-      setWatchNowMs(Date.now());
-      appToast.success(`Waiting ${watchDurationMins}m for CallSync log on linked numbers`);
-    } catch (err: unknown) {
-      appToast.error(err instanceof Error ? err.message : "Failed to start call log watch");
-    } finally {
-      setTogglingWatch(false);
-    }
-  };
-
-  const handleCancelCallWatch = async () => {
-    if (!lead?.id) return;
-    setTogglingWatch(true);
-    try {
-      await fetch(`/api/leads/${lead.id}/await-call`, { method: "DELETE" });
-      setCallWatch(null);
-      appToast.info("Cancelled call log watch");
-    } catch {
-      appToast.error("Failed to cancel watch");
-    } finally {
-      setTogglingWatch(false);
-    }
-  };
 
   const fetchActivities = async (leadId: number, signal?: AbortSignal) => {
     setLoadingActivities(true);
@@ -903,9 +817,8 @@ export function EnhancedLeadDrawer({
   }, [lead?.id, lead?.campaign_id, nextLeadId, prevLeadId]);
 
   // Campaign Attribution Handler
-  const handleCampaignChange = async (newCampId: string) => {
+  const executeCampaignChange = async (targetVal: string | null) => {
     if (!lead) return;
-    const targetVal = newCampId === "unassigned" ? null : newCampId;
     setUpdatingCampaign(true);
     try {
       const res = await fetch(`/api/leads/${lead.id}/field`, {
@@ -924,6 +837,43 @@ export function EnhancedLeadDrawer({
     } finally {
       setUpdatingCampaign(false);
     }
+  };
+
+  const handleCampaignChange = async (newCampId: string) => {
+    if (!lead) return;
+    const targetVal = newCampId === "unassigned" ? null : newCampId;
+    const targetLabel = targetVal
+      ? campaigns.find((c) => c.id === targetVal)?.name || "Selected Campaign"
+      : "Unassigned / No Campaign";
+
+    setUpdatingCampaign(true);
+    try {
+      const res = await fetch("/api/leads/impact-preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "campaign_change",
+          lead_ids: [lead.id],
+          target_campaign_id: targetVal,
+        }),
+      });
+      if (res.ok) {
+        const preview: LeadImpactPreview = await res.json();
+        if (preview.has_clashes) {
+          setUpdatingCampaign(false);
+          setPendingImpact({
+            action: "campaign_change",
+            targetLabel,
+            preview,
+            onConfirm: () => executeCampaignChange(targetVal),
+          });
+          return;
+        }
+      }
+    } catch (err) {
+      console.error("Impact preview failed, proceeding:", err);
+    }
+    await executeCampaignChange(targetVal);
   };
 
   // Lead Tags Management Handlers
@@ -1977,13 +1927,50 @@ export function EnhancedLeadDrawer({
                 <Select
                   value={lead.assigned_to || "unassigned"}
                   disabled={!isExemptRole && Boolean(leadLockInfo?.isLocked)}
-                  onValueChange={(val) => {
+                  onValueChange={async (val) => {
                     if (val !== null && isExemptRole) {
-                      onAssignLead(lead.id, val === "unassigned" ? "" : val);
-                      setTimeout(() => {
-                        fetchActivities(lead.id);
-                        fetchLockStatus();
-                      }, 400);
+                      const targetUserId = val === "unassigned" ? null : val;
+                      const assignArg = val === "unassigned" ? "" : val;
+                      const targetLabel =
+                        val === "unassigned"
+                          ? "Unassigned Pool"
+                          : users.find((u) => u.id === val)?.name || "Selected Counselor";
+
+                      const applyAssign = async () => {
+                        onAssignLead(lead.id, assignArg);
+                        setTimeout(() => {
+                          fetchActivities(lead.id);
+                          fetchLockStatus();
+                        }, 400);
+                      };
+
+                      try {
+                        const res = await fetch("/api/leads/impact-preview", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "assign_change",
+                            lead_ids: [lead.id],
+                            target_user_id: targetUserId,
+                          }),
+                        });
+                        if (res.ok) {
+                          const preview: LeadImpactPreview = await res.json();
+                          if (preview.has_clashes) {
+                            setPendingImpact({
+                              action: "assign_change",
+                              targetLabel,
+                              preview,
+                              onConfirm: applyAssign,
+                            });
+                            return;
+                          }
+                        }
+                      } catch (err) {
+                        console.error("Impact preview failed, proceeding:", err);
+                      }
+
+                      await applyAssign();
                     }
                   }}
                 >
@@ -2754,81 +2741,6 @@ export function EnhancedLeadDrawer({
                     callSource === "callsync" && effectiveDurationTier === "connected" && "opacity-75"
                   )}
                 >
-                  {/* Await Call Log (Auto-Disposition Watch) */}
-                  <div className="rounded-md border border-border bg-muted/20 p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
-                        <Timer className="w-3.5 h-3.5 text-primary" />
-                        <span>Auto-Log from Phone Call</span>
-                      </span>
-                      {callWatch?.status === "waiting" ? (
-                        (() => {
-                          const remSec = Math.max(
-                            0,
-                            Math.floor((new Date(callWatch.expires_at).getTime() - watchNowMs) / 1000)
-                          );
-                          const mm = String(Math.floor(remSec / 60)).padStart(2, "0");
-                          const ss = String(remSec % 60).padStart(2, "0");
-                          return (
-                            <div className="flex items-center gap-2">
-                              <StatusDotBadge tone="info" className="text-[11px] tabular-nums">
-                                Waiting for log · {mm}:{ss}
-                              </StatusDotBadge>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="ghost"
-                                disabled={togglingWatch}
-                                onClick={handleCancelCallWatch}
-                                className="h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive cursor-pointer"
-                              >
-                                Cancel
-                              </Button>
-                            </div>
-                          );
-                        })()
-                      ) : (
-                        <div className="flex items-center gap-1.5">
-                          <div className="inline-flex items-center rounded-md border border-border bg-background p-0.5">
-                            {([5, 10] as const).map((m) => (
-                              <button
-                                key={m}
-                                type="button"
-                                onClick={() => setWatchDurationMins(m)}
-                                className={cn(
-                                  "px-1.5 py-0.5 text-[11px] font-medium rounded-sm cursor-pointer transition-colors",
-                                  watchDurationMins === m
-                                    ? "bg-muted text-foreground"
-                                    : "text-muted-foreground hover:text-foreground"
-                                )}
-                              >
-                                {m}m
-                              </button>
-                            ))}
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={togglingWatch}
-                            onClick={handleStartCallWatch}
-                            className="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
-                          >
-                            {togglingWatch ? (
-                              <Loader2 className="w-3 h-3 animate-spin" />
-                            ) : (
-                              <PhoneCall className="w-3 h-3 text-primary" />
-                            )}
-                            <span>Await Call Log ({watchDurationMins}m)</span>
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-snug">
-                      Watches all numbers linked to this lead for {watchDurationMins} minutes. When CallSync receives the call, unanswered calls auto-log RNR and connected calls mark Contacted.
-                    </p>
-                  </div>
-
                   {(() => {
                     const isManagerUser = currentUser?.role === "admin" || currentUser?.role === "team_lead";
                     if (!isManagerUser) return null;
@@ -3836,6 +3748,28 @@ export function EnhancedLeadDrawer({
         </div>
       </DialogContent>
     </Dialog>
+
+    <ChangeImpactWarningModal
+      isOpen={Boolean(pendingImpact)}
+      onClose={() => {
+        if (!impactConfirmLoading) setPendingImpact(null);
+      }}
+      onConfirm={async () => {
+        if (!pendingImpact) return;
+        setImpactConfirmLoading(true);
+        try {
+          await pendingImpact.onConfirm();
+          setPendingImpact(null);
+        } finally {
+          setImpactConfirmLoading(false);
+        }
+      }}
+      loading={impactConfirmLoading}
+      action={pendingImpact?.action || "assign_change"}
+      targetLabel={pendingImpact?.targetLabel || ""}
+      sourceContext="drawer"
+      preview={pendingImpact?.preview || null}
+    />
 
     </>
   );
