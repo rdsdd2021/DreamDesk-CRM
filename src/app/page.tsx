@@ -1481,9 +1481,15 @@ export default function CRMPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
 
-      showToast(data.message, "success");
-      handleClearSelection();
-      fetchLeads(true);
+      if (data?.async) {
+        window.dispatchEvent(new CustomEvent("background-job-queued", { detail: data?.job }));
+        showToast(data.message || "Queued stage update in background.", "success");
+        handleClearSelection();
+      } else {
+        showToast(data.message, "success");
+        handleClearSelection();
+        fetchLeads(true);
+      }
     } catch (err: any) {
       showToast(err.message || "Failed to update status", "error");
     }
@@ -1541,9 +1547,15 @@ export default function CRMPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
 
-      showToast(data.message, "success");
-      handleClearSelection();
-      fetchLeads(true);
+      if (data?.async) {
+        window.dispatchEvent(new CustomEvent("background-job-queued", { detail: data?.job }));
+        showToast(data.message || "Queued bulk delete in background.", "success");
+        handleClearSelection();
+      } else {
+        showToast(data.message, "success");
+        handleClearSelection();
+        fetchLeads(true);
+      }
     } catch (err: any) {
       showToast(err.message || "Failed to delete leads", "error");
     }

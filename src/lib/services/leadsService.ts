@@ -861,7 +861,7 @@ export class LeadsService {
           AND TRIM(CAST(${jsonExpr} AS TEXT)) != ''
         GROUP BY value
         ORDER BY count DESC
-        LIMIT 500
+        LIMIT 20000
       `;
       const emptyQuery = `
         SELECT COUNT(*) as count

@@ -13,20 +13,43 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { lead_ids, apply_to_all_filtered, filter_params } = body;
 
-    const total = apply_to_all_filtered ? 0 : (lead_ids?.length || 0);
+    const targetIds: number[] = apply_to_all_filtered
+      ? LeadsService.getTargetLeadIds(filter_params || {})
+      : Array.isArray(lead_ids)
+      ? lead_ids.map(Number).filter((id) => Number.isFinite(id) && id > 0)
+      : [];
+
+    if (targetIds.length === 0) {
+      return NextResponse.json({ error: "No matching leads selected to delete." }, { status: 400 });
+    }
+
+    const total = targetIds.length;
     const job = JobsService.enqueueJob({
       jobType: "bulk_delete",
-      title: `Bulk Delete Leads`,
+      title: `Delete ${total.toLocaleString()} Leads`,
       totalItems: total,
       createdBy: session.user,
-      run: async ({ updateProgress }) => {
-        const affected = LeadsService.bulkDelete(
-          lead_ids || [],
-          apply_to_all_filtered,
-          filter_params
-        );
-        updateProgress(affected, affected, 0, affected);
-        return { affectedCount: affected };
+      run: async ({ updateProgress, appendLog, isCancelled, yieldLoop }) => {
+        const CHUNK_SIZE = 350;
+        let affectedTotal = 0;
+
+        for (let i = 0; i < targetIds.length; i += CHUNK_SIZE) {
+          if (isCancelled()) {
+            appendLog("warn", `Bulk delete cancelled after deleting ${affectedTotal.toLocaleString()} of ${total.toLocaleString()} leads.`);
+            break;
+          }
+
+          const chunkIds = targetIds.slice(i, i + CHUNK_SIZE);
+          const affected = LeadsService.bulkDelete(chunkIds, false);
+          affectedTotal += affected;
+
+          const processed = Math.min(i + chunkIds.length, total);
+          updateProgress(processed, affectedTotal, 0, total);
+          await yieldLoop();
+        }
+
+        appendLog("info", `Deleted ${affectedTotal.toLocaleString()} lead(s).`);
+        return { affectedCount: affectedTotal };
       },
     });
 
@@ -35,7 +58,7 @@ export async function POST(request: NextRequest) {
         success: true,
         async: true,
         job,
-        message: "Queued bulk delete in background.",
+        message: `Queued deletion of ${total.toLocaleString()} lead(s) in background.`,
       },
       { status: 202 }
     );
