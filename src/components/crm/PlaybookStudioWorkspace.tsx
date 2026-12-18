@@ -1407,6 +1407,11 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
                             <span className="text-xs font-semibold text-foreground truncate">
                               {stage.label}
                             </span>
+                            {stage.is_funnel_stage === 0 && (
+                              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border/60 shrink-0">
+                                Exit
+                              </span>
+                            )}
                           </label>
                           <div className="flex items-center gap-0.5 shrink-0">
                             <button
@@ -1432,8 +1437,8 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
                       );
                     })}
 
-                  {/* Unselected active funnel stages */}
-                  {funnelStages
+                  {/* Unselected funnel stages & exit buckets */}
+                  {categories
                     .filter((s) => !linkedStageIds.includes(s.id))
                     .map((stage) => {
                       const Icon = getFunnelIcon(stage.icon);
@@ -1455,6 +1460,11 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
                           <span className="text-xs font-medium text-foreground truncate">
                             {stage.label}
                           </span>
+                          {stage.is_funnel_stage === 0 && (
+                            <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground border border-border/60 shrink-0">
+                              Exit
+                            </span>
+                          )}
                         </label>
                       );
                     })}

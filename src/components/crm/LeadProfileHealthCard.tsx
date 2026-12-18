@@ -136,10 +136,20 @@ export function LeadProfileHealthCard({
   const attemptPenalty =
     breakdown?.attempt_penalty ?? attempts * attemptPenaltyPerTry;
   const notReceivedPenalty = actDetails?.not_received_penalty ?? 0;
-  const reachabilityScore = clampScore(
-    100 - attemptPenalty - notReceivedPenalty
-  );
-  const reachabilitySubtitle = `${attempts}/${maxAttempts} attempts`;
+  const totalCalls =
+    (actDetails as { total_calls?: number } | undefined)?.total_calls ?? 0;
+  const hasDialActivity =
+    attempts > 0 ||
+    totalCalls > 0 ||
+    (actDetails?.connected_calls ?? 0) > 0 ||
+    (actDetails?.not_received_calls ?? 0) > 0;
+  const reachabilityScore = hasDialActivity
+    ? clampScore(100 - attemptPenalty - notReceivedPenalty)
+    : 0;
+  const reachabilityDisplayValue = hasDialActivity ? undefined : "—";
+  const reachabilitySubtitle = hasDialActivity
+    ? `${attempts}/${maxAttempts} attempts`
+    : `Untested · 0/${maxAttempts} attempts`;
 
   // Pillar 5: Custom Rules (breakdown.matched_rules / enabled rules)
   const enabledRules = (config?.rules ?? []).filter((r) => r.enabled);
@@ -171,6 +181,7 @@ export function LeadProfileHealthCard({
     {
       defaultLabel: string;
       value: number;
+      displayValue?: string;
       subtitle: string;
       icon: React.ComponentType<{ className?: string }>;
       hasWeight: boolean;
@@ -200,6 +211,7 @@ export function LeadProfileHealthCard({
     reachability: {
       defaultLabel: "Reachability",
       value: reachabilityScore,
+      displayValue: reachabilityDisplayValue,
       subtitle: reachabilitySubtitle,
       icon: PhoneCall,
       hasWeight: attemptPenaltyPerTry > 0 || notReceivedPenaltyPerCall > 0,
@@ -232,6 +244,7 @@ export function LeadProfileHealthCard({
         key: p.id,
         label: p.label?.trim() || metric.defaultLabel,
         value: metric.value,
+        displayValue: metric.displayValue,
         subtitle: metric.subtitle,
         icon: metric.icon,
       };
@@ -353,7 +366,7 @@ export function LeadProfileHealthCard({
                         <span className="truncate">{item.label}</span>
                       </span>
                       <span className="text-xs font-semibold text-foreground tabular-nums shrink-0">
-                        {item.value}
+                        {item.displayValue ?? item.value}
                       </span>
                     </div>
                     <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">

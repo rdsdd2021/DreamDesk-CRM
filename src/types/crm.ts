@@ -590,7 +590,8 @@ export type BackgroundJobType =
   | 'bulk_tags'
   | 'bulk_field'
   | 'bulk_delete'
-  | 'auto_distribute';
+  | 'auto_distribute'
+  | 'recalculate_scores';
 
 export type BackgroundJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
@@ -1094,6 +1095,7 @@ export interface ScoreBreakdown {
   rules_part: number;
   activity_part?: number;
   activity_details?: {
+    total_calls?: number;
     connected_calls: number;
     connected_pts: number;
     talk_minutes: number;

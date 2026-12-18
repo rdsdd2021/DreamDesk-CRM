@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ScoringService } from "@/lib/services/scoringService";
 import { AuthService } from "@/lib/services/authService";
+import { JobsService } from "@/lib/services/jobsService";
 import { getDatabase } from "@/lib/db/database";
 
 export async function GET(request: NextRequest) {
@@ -170,13 +171,30 @@ export async function PATCH(request: NextRequest) {
       updatedConfig = ScoringService.updateScoringConfig(updates, actor, campaignId);
     }
 
-    let batchResult = null;
+    let job = null;
     if (recalculateAll) {
-      batchResult = ScoringService.recalculateAllLeads(
-        campaignId ? updatedConfig : undefined,
-        actor,
+      const db = getDatabase();
+      const countRow = (
         campaignId
-      );
+          ? db.prepare("SELECT COUNT(*) as cnt FROM leads WHERE campaign_id = ?").get(campaignId)
+          : db.prepare("SELECT COUNT(*) as cnt FROM leads").get()
+      ) as { cnt: number };
+      const totalCount = Number(countRow?.cnt || 0);
+
+      job = JobsService.enqueueJob({
+        jobType: "recalculate_scores",
+        title: campaignId ? "Recalculate Campaign Lead Scores" : "Recalculate All Lead Scores",
+        totalItems: totalCount,
+        createdBy: session.user,
+        run: async (helpers) => {
+          return ScoringService.recalculateAllLeadsBackground({
+            config: campaignId ? updatedConfig : undefined,
+            performedBy: actor,
+            campaignId,
+            helpers,
+          });
+        },
+      });
     }
 
     return NextResponse.json({
@@ -185,7 +203,8 @@ export async function PATCH(request: NextRequest) {
       campaign_id: campaignId,
       isOverride: ScoringService.hasCampaignOverride(campaignId),
       campaignOverrides: ScoringService.listCampaignOverrides(),
-      batchResult,
+      ...(job ? { job } : {}),
+      batchResult: null,
     });
   } catch (error: any) {
     console.error("Failed to update scoring policy config:", error);

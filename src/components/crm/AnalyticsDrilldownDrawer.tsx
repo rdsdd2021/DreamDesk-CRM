@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
   X,
   Search,
@@ -302,7 +303,16 @@ export function AnalyticsDrilldownDrawer({
     return () => controller.abort();
   }, [fetchDrilldown, open, drilldownType]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open || typeof document === "undefined") return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
+  if (!open || typeof document === "undefined") return null;
 
   const total = data?.total ?? 0;
   const pageSize = data?.pageSize || 25;
@@ -319,7 +329,7 @@ export function AnalyticsDrilldownDrawer({
     onClose();
   };
 
-  return (
+  return createPortal(
     <>
       {/* Backdrop */}
       <div
@@ -333,10 +343,10 @@ export function AnalyticsDrilldownDrawer({
         role="dialog"
         aria-modal="true"
         aria-label={resolvedTitle}
-        className="fixed inset-y-0 right-0 z-50 w-full max-w-4xl bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right duration-250 ease-out"
+        className="fixed inset-y-0 right-0 z-50 h-dvh max-h-dvh w-full max-w-4xl bg-card border-l border-border shadow-2xl flex flex-col overflow-hidden animate-in slide-in-from-right duration-250 ease-out"
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-border bg-muted/30 flex items-start justify-between gap-4">
+        <div className="shrink-0 px-6 py-4 border-b border-border bg-muted/30 flex items-start justify-between gap-4">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-primary">
@@ -368,7 +378,7 @@ export function AnalyticsDrilldownDrawer({
         </div>
 
         {/* Search & Filter Bar */}
-        <div className="px-6 py-3 border-b border-border/70 bg-background/50 flex items-center justify-between gap-3">
+        <div className="shrink-0 px-6 py-3 border-b border-border/70 bg-background/50 flex items-center justify-between gap-3">
           <div className="relative flex-1 max-w-md">
             <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <Input
@@ -402,7 +412,7 @@ export function AnalyticsDrilldownDrawer({
         </div>
 
         {/* Table Body */}
-        <div className="flex-1 overflow-auto">
+        <div className="flex-1 min-h-0 overflow-auto overscroll-contain">
           {error ? (
             <div className="h-full flex flex-col items-center justify-center p-8 text-center gap-3 animate-in fade-in duration-150">
               <div className="w-10 h-10 rounded-full bg-rose-500/10 flex items-center justify-center text-rose-500">
@@ -600,7 +610,7 @@ export function AnalyticsDrilldownDrawer({
         </div>
 
         {/* Pagination Footer */}
-        <div className="px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between gap-4">
+        <div className="shrink-0 px-6 py-3 border-t border-border bg-muted/20 flex items-center justify-between gap-4">
           <div className="text-xs text-muted-foreground">
             Page <span className="font-medium text-foreground">{currentPage}</span> of{" "}
             <span className="font-medium text-foreground">{totalPages}</span>
@@ -630,6 +640,7 @@ export function AnalyticsDrilldownDrawer({
           </div>
         </div>
       </aside>
-    </>
+    </>,
+    document.body
   );
 }

@@ -463,6 +463,7 @@ export function EnhancedLeadDrawer({
     setMakeNewContactPrimary(true);
     setDuplicateContactNotice(null);
     setWaOverridePhone(null);
+    setCallOutcomePending(false);
   }, [lead?.id]);
 
   const handleStartCall = async (contactId?: string) => {
@@ -605,9 +606,10 @@ export function EnhancedLeadDrawer({
   };
 
   // Navigation Gatekeeper Lock:
-  // Blocks stepper navigation if call outcome is pending, a disposition is selected, or call notes have been typed.
+  // Blocks stepper navigation only when the user has unsaved outcome input (a disposition selected or call notes typed).
+  // Call initiation alone does not lock navigation so callers can swipe freely while CallSync + Auto-RNR logs unanswered calls.
   const isNavigationLocked = Boolean(
-    callOutcomePending || selectedDispId || (callNotes.trim().length > 0)
+    selectedDispId || (callNotes.trim().length > 0)
   );
 
   const handleAttemptClose = async () => {
@@ -1356,14 +1358,14 @@ export function EnhancedLeadDrawer({
       setCallOutcomePending(false);
       setCallSource("callsync");
 
-      if (lead.id) {
+      const willAdvance = Boolean(autoAdvanceOnSave && hasNextLead && onNextLead);
+
+      if (!willAdvance && lead.id) {
         fetchActivities(lead.id);
         fetchLockStatus(lead.id);
         fetchRecentCalls(lead.id);
         fetchScoreBundle(lead.id);
       }
-
-      const willAdvance = Boolean(autoAdvanceOnSave && hasNextLead && onNextLead);
 
       if (willAdvance) {
         setSlideDirection("next");
@@ -2418,12 +2420,16 @@ export function EnhancedLeadDrawer({
                       <Sparkles className="w-3.5 h-3.5 text-muted-foreground" />
                       <span>Call Outcome</span>
                     </span>
-                    {isNavigationLocked && (
+                    {isNavigationLocked ? (
                       <StatusDotBadge tone="warning" className="h-5 px-1.5 text-[11px]">
                         <Lock className="w-2.5 h-2.5" />
-                        <span>Outcome Required</span>
+                        <span>Unsaved Outcome</span>
                       </StatusDotBadge>
-                    )}
+                    ) : callOutcomePending ? (
+                      <StatusDotBadge tone="info" className="h-5 px-1.5 text-[11px]">
+                        <span>Call initiated · auto-syncing</span>
+                      </StatusDotBadge>
+                    ) : null}
                   </div>
 
                   <label className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer select-none">
@@ -2733,82 +2739,6 @@ export function EnhancedLeadDrawer({
                   </div>
                 )}
 
-                {/* Instant 1-Click Unreachable Attempts (lucide icons, no emojis) */}
-                <div
-                  className={cn(
-                    "space-y-1.5 pt-2 border-t border-border transition-opacity",
-                    callSource === "callsync" && effectiveDurationTier === "unanswered" && "rounded-md border bg-muted/30 p-2.5",
-                    callSource === "callsync" && effectiveDurationTier === "connected" && "opacity-75"
-                  )}
-                >
-                  {(() => {
-                    const isManagerUser = currentUser?.role === "admin" || currentUser?.role === "team_lead";
-                    if (!isManagerUser) return null;
-                    const cooldownMs = lead.cooldown_until ? new Date(lead.cooldown_until).getTime() : NaN;
-                    const isCooldownActive = !Number.isNaN(cooldownMs) && cooldownMs > Date.now();
-                    const isCooldownLocked = isCooldownActive && !isManagerUser;
-                    const hasConnectedHistory =
-                      lead.call_outcome === "answered" ||
-                      recentCalls.some((c) => Number(c.duration_sec || 0) >= 5);
-
-                    return (
-                      <>
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5 flex-wrap">
-                            <PhoneOff className="w-3 h-3" />
-                            <span>Quick Unreachable</span>
-                            {callSource === "callsync" && effectiveDurationTier === "unanswered" && (
-                              <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
-                                Suggested for 0s call
-                              </StatusDotBadge>
-                            )}
-                            {hasConnectedHistory && (
-                              <StatusDotBadge tone="info" className="text-[10px] h-4 px-1.5">
-                                Protected (connected history)
-                              </StatusDotBadge>
-                            )}
-                            {isCooldownActive && (
-                              <StatusDotBadge tone="warning" className="text-[10px] h-4 px-1.5 tabular-nums">
-                                Cooldown until {new Date(cooldownMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                              </StatusDotBadge>
-                            )}
-                          </span>
-                          <span className="text-[11px] text-muted-foreground tabular-nums">
-                            Attempt {lead.attempt_count || 0}/3 · 3h cooldown
-                          </span>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          {unreachableOptions.map((opt) => (
-                            <Button
-                              key={opt.code}
-                              variant="outline"
-                              size="sm"
-                              disabled={loggingUnreachableId !== null || savingDisp || isCooldownLocked}
-                              onClick={() => handleInstantUnreachable(opt)}
-                              className={cn(
-                                "h-7 px-2.5 text-xs font-medium border-border hover:bg-muted text-foreground rounded-md gap-1.5 cursor-pointer shadow-none select-none transition-all duration-150 active:scale-[0.97]",
-                                loggingUnreachableId === opt.id && "bg-muted border-foreground/40"
-                              )}
-                              title={
-                                isCooldownLocked
-                                  ? `Cooldown active until ${new Date(cooldownMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-                                  : `Log ${opt.label} and apply 3h retry cooldown`
-                              }
-                            >
-                              {loggingUnreachableId === opt.id ? (
-                                <RotateCw className="w-3 h-3 animate-spin text-muted-foreground shrink-0" />
-                              ) : (
-                                renderUnreachableIcon(opt.code)
-                              )}
-                              <span>{opt.label}</span>
-                            </Button>
-                          ))}
-                        </div>
-                      </>
-                    );
-                  })()}
-                </div>
               </div>
 
             </div>

@@ -1,4 +1,5 @@
-import { getDatabase } from "@/lib/db/database";
+import { getDatabase, withDbRetry } from "@/lib/db/database";
+import type { JobProgressHelpers } from "@/lib/services/jobsService";
 import {
   LeadScoringPolicyConfig,
   Disposition,
@@ -463,6 +464,7 @@ export class ScoringService {
 
     // 2. Disposition engagement points
     let dispRow: Disposition | undefined;
+    let sdRow: SubDisposition | undefined;
     let dispScore = 0;
     if (lead.disposition_id) {
       if (caches?.dispCache?.has(lead.disposition_id)) {
@@ -477,7 +479,6 @@ export class ScoringService {
     }
 
     if (lead.sub_disposition_id) {
-      let sdRow: SubDisposition | undefined;
       if (caches?.subDispCache?.has(lead.sub_disposition_id)) {
         sdRow = caches.subDispCache.get(lead.sub_disposition_id);
       } else {
@@ -489,7 +490,10 @@ export class ScoringService {
       if (sdRow) dispScore += Number(sdRow.score || 0);
     }
 
-    const normalizedDispPoints = Math.max(0, Math.min(100, 50 + dispScore));
+    const hasDispOutcome = Boolean(dispRow || sdRow);
+    const normalizedDispPoints = hasDispOutcome
+      ? Math.max(0, Math.min(100, 50 + dispScore))
+      : defaultBaseline;
     const dispPart = (normalizedDispPoints / 100) * cfg.disposition_weight;
 
     // 3. Dynamic Rules & Activity Signals (schema, disposition, status, call_sync, whatsapp)
@@ -635,6 +639,7 @@ export class ScoringService {
         rules_part: Math.round(rulesPart * 10) / 10,
         activity_part: Math.round(activityPart * 10) / 10,
         activity_details: {
+          total_calls: csSafe.total_calls,
           connected_calls: csSafe.connected_calls,
           connected_pts: connectedPts,
           talk_minutes: talkMinutes,
@@ -764,6 +769,99 @@ export class ScoringService {
   }
 
   /**
+   * Preloads dispositions, sub-dispositions, call sync stats, WhatsApp replies, and campaign configs
+   * for high-speed batch scoring.
+   */
+  private static preloadBatchContext(
+    config?: LeadScoringPolicyConfig,
+    campaignId?: string | null
+  ): {
+    globalCfg: LeadScoringPolicyConfig;
+    campaignConfigMap: Map<string, LeadScoringPolicyConfig>;
+    caches: ScoringCaches;
+  } {
+    const db = getDatabase();
+    const globalCfg = config || this.getScoringConfig(campaignId);
+
+    const campaignConfigMap = new Map<string, LeadScoringPolicyConfig>();
+    if (!config && !campaignId) {
+      for (const ov of this.listCampaignOverrides()) {
+        campaignConfigMap.set(ov.campaign_id, ov.config);
+      }
+    }
+
+    const disps = db.prepare("SELECT * FROM dispositions").all() as Disposition[];
+    const subDisps = db.prepare("SELECT * FROM sub_dispositions").all() as SubDisposition[];
+    const dispMap = new Map<string, Disposition>(disps.map((d) => [d.id, d]));
+    const subDispMap = new Map<string, SubDisposition>(subDisps.map((s) => [s.id, s]));
+
+    const callSyncMap = new Map<number, CallSyncStats>();
+    const csRows = db
+      .prepare(
+        `SELECT
+           lead_id,
+           COUNT(*) as total_calls,
+           SUM(CASE WHEN duration_sec >= 5 THEN 1 ELSE 0 END) as connected_calls,
+           SUM(CASE WHEN duration_sec = 0 OR LOWER(COALESCE(call_type,'')) IN ('missed','rejected') THEN 1 ELSE 0 END) as not_received_calls,
+           SUM(CASE WHEN duration_sec BETWEEN 1 AND 4 THEN 1 ELSE 0 END) as short_drop_calls,
+           SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('incoming','inbound','in') AND duration_sec >= 5 THEN 1 ELSE 0 END) as inbound_connected,
+           COALESCE(SUM(duration_sec), 0) as total_duration_sec
+         FROM callsync_logs
+         WHERE lead_id IS NOT NULL
+         GROUP BY lead_id`
+      )
+      .all() as any[];
+
+    const waRows = db
+      .prepare(
+        `SELECT wc.lead_id, COUNT(*) as cnt
+         FROM whatsapp_messages wm
+         JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
+         WHERE wc.lead_id IS NOT NULL AND wm.direction = 'inbound'
+         GROUP BY wc.lead_id`
+      )
+      .all() as Array<{ lead_id: number; cnt: number }>;
+    const waMap = new Map(waRows.map((w) => [Number(w.lead_id), Number(w.cnt || 0)]));
+
+    for (const row of csRows) {
+      const lid = Number(row.lead_id);
+      callSyncMap.set(lid, {
+        total_calls: Number(row.total_calls || 0),
+        connected_calls: Number(row.connected_calls || 0),
+        not_received_calls: Number(row.not_received_calls || 0),
+        short_drop_calls: Number(row.short_drop_calls || 0),
+        inbound_connected: Number(row.inbound_connected || 0),
+        total_duration_sec: Number(row.total_duration_sec || 0),
+        whatsapp_replies: waMap.get(lid) || 0,
+      });
+    }
+    for (const [lid, cnt] of waMap.entries()) {
+      if (!callSyncMap.has(lid)) {
+        callSyncMap.set(lid, {
+          total_calls: 0,
+          connected_calls: 0,
+          not_received_calls: 0,
+          short_drop_calls: 0,
+          inbound_connected: 0,
+          total_duration_sec: 0,
+          whatsapp_replies: cnt,
+        });
+      }
+    }
+
+    return {
+      globalCfg,
+      campaignConfigMap,
+      caches: {
+        dispCache: dispMap,
+        subDispCache: subDispMap,
+        callSyncCache: callSyncMap,
+        maxAttempts: this.getActiveMaxAttempts(),
+      },
+    };
+  }
+
+  /**
    * High-speed batch recalculation of all leads (or a specific campaign's leads).
    */
   static recalculateAllLeads(
@@ -772,77 +870,7 @@ export class ScoringService {
     campaignId?: string | null
   ): { affectedCount: number; avgScore: number } {
     const db = getDatabase();
-    const globalCfg = config || this.getScoringConfig(campaignId);
-
-    // Preload campaign overrides if doing a global recalculation without an explicit override config
-    const campaignConfigMap = new Map<string, LeadScoringPolicyConfig>();
-    if (!config && !campaignId) {
-      for (const ov of this.listCampaignOverrides()) {
-        campaignConfigMap.set(ov.campaign_id, ov.config);
-      }
-    }
-
-    // Cache dispositions for rapid calculation in memory
-    const disps = db.prepare("SELECT * FROM dispositions").all() as Disposition[];
-    const subDisps = db.prepare("SELECT * FROM sub_dispositions").all() as SubDisposition[];
-    const dispMap = new Map<string, Disposition>(disps.map((d) => [d.id, d]));
-    const subDispMap = new Map<string, SubDisposition>(subDisps.map((s) => [s.id, s]));
-
-    const callSyncMap = new Map<number, CallSyncStats>();
-    {
-      const csRows = db
-        .prepare(
-          `SELECT
-             lead_id,
-             COUNT(*) as total_calls,
-             SUM(CASE WHEN duration_sec >= 5 THEN 1 ELSE 0 END) as connected_calls,
-             SUM(CASE WHEN duration_sec = 0 OR LOWER(COALESCE(call_type,'')) IN ('missed','rejected') THEN 1 ELSE 0 END) as not_received_calls,
-             SUM(CASE WHEN duration_sec BETWEEN 1 AND 4 THEN 1 ELSE 0 END) as short_drop_calls,
-             SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('incoming','inbound','in') AND duration_sec >= 5 THEN 1 ELSE 0 END) as inbound_connected,
-             COALESCE(SUM(duration_sec), 0) as total_duration_sec
-           FROM callsync_logs
-           WHERE lead_id IS NOT NULL
-           GROUP BY lead_id`
-        )
-        .all() as any[];
-
-      const waRows = db
-        .prepare(
-          `SELECT wc.lead_id, COUNT(*) as cnt
-           FROM whatsapp_messages wm
-           JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
-           WHERE wc.lead_id IS NOT NULL AND wm.direction = 'inbound'
-           GROUP BY wc.lead_id`
-        )
-        .all() as Array<{ lead_id: number; cnt: number }>;
-      const waMap = new Map(waRows.map((w) => [Number(w.lead_id), Number(w.cnt || 0)]));
-
-      for (const row of csRows) {
-        const lid = Number(row.lead_id);
-        callSyncMap.set(lid, {
-          total_calls: Number(row.total_calls || 0),
-          connected_calls: Number(row.connected_calls || 0),
-          not_received_calls: Number(row.not_received_calls || 0),
-          short_drop_calls: Number(row.short_drop_calls || 0),
-          inbound_connected: Number(row.inbound_connected || 0),
-          total_duration_sec: Number(row.total_duration_sec || 0),
-          whatsapp_replies: waMap.get(lid) || 0,
-        });
-      }
-      for (const [lid, cnt] of waMap.entries()) {
-        if (!callSyncMap.has(lid)) {
-          callSyncMap.set(lid, {
-            total_calls: 0,
-            connected_calls: 0,
-            not_received_calls: 0,
-            short_drop_calls: 0,
-            inbound_connected: 0,
-            total_duration_sec: 0,
-            whatsapp_replies: cnt,
-          });
-        }
-      }
-    }
+    const { globalCfg, campaignConfigMap, caches } = this.preloadBatchContext(config, campaignId);
 
     const leads = (
       campaignId
@@ -872,13 +900,6 @@ export class ScoringService {
            updated_at = CURRENT_TIMESTAMP
        WHERE id = @id`
     );
-
-    const caches: ScoringCaches = {
-      dispCache: dispMap,
-      subDispCache: subDispMap,
-      callSyncCache: callSyncMap,
-      maxAttempts: this.getActiveMaxAttempts(),
-    };
 
     let totalScoreSum = 0;
     const batchTx = db.transaction(() => {
@@ -918,5 +939,136 @@ export class ScoringService {
 
     const avgScore = Math.round(totalScoreSum / leads.length);
     return { affectedCount: leads.length, avgScore };
+  }
+
+  /**
+   * Chunked background recalculation of all leads (1,000 leads per transaction)
+   * with progress updates, cancellation checks, and event-loop yielding.
+   */
+  static async recalculateAllLeadsBackground(params: {
+    config?: LeadScoringPolicyConfig;
+    performedBy?: string;
+    campaignId?: string | null;
+    helpers: JobProgressHelpers;
+  }): Promise<{ affectedCount: number; avgScore: number }> {
+    const { config, performedBy = "Admin", campaignId = null, helpers } = params;
+    const db = getDatabase();
+
+    helpers.appendLog("info", "Preloading scoring caches (dispositions, call logs, WhatsApp replies)...");
+    const { globalCfg, campaignConfigMap, caches } = this.preloadBatchContext(config, campaignId);
+
+    const countRow = (
+      campaignId
+        ? db.prepare("SELECT COUNT(*) as cnt FROM leads WHERE campaign_id = ?").get(campaignId)
+        : db.prepare("SELECT COUNT(*) as cnt FROM leads").get()
+    ) as { cnt: number };
+    const total = Number(countRow?.cnt || 0);
+
+    if (total === 0) {
+      helpers.updateProgress(0, 0, 0, 0);
+      helpers.appendLog("info", "No leads found to recalculate.");
+      return { affectedCount: 0, avgScore: 0 };
+    }
+
+    helpers.updateProgress(0, 0, 0, total);
+    helpers.appendLog("info", `Recalculating scores for ${total.toLocaleString()} leads in batches of 1,000...`);
+
+    const batchSelectStmt = campaignId
+      ? db.prepare(
+          `SELECT id, raw_attributes, disposition_id, sub_disposition_id, status, campaign_id, attempt_count
+           FROM leads
+           WHERE campaign_id = ? AND id > ?
+           ORDER BY id ASC
+           LIMIT 1000`
+        )
+      : db.prepare(
+          `SELECT id, raw_attributes, disposition_id, sub_disposition_id, status, campaign_id, attempt_count
+           FROM leads
+           WHERE id > ?
+           ORDER BY id ASC
+           LIMIT 1000`
+        );
+
+    const updateStmt = db.prepare(
+      `UPDATE leads
+       SET priority_score = @priorityScore,
+           raw_attributes = @rawAttrs,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = @id`
+    );
+
+    let lastId = 0;
+    let processed = 0;
+    let totalScoreSum = 0;
+    let cancelled = false;
+
+    while (true) {
+      if (helpers.isCancelled()) {
+        cancelled = true;
+        helpers.appendLog("warn", `Recalculation cancelled after ${processed.toLocaleString()} leads.`);
+        break;
+      }
+
+      const batch = (
+        campaignId ? batchSelectStmt.all(campaignId, lastId) : batchSelectStmt.all(lastId)
+      ) as any[];
+
+      if (batch.length === 0) {
+        break;
+      }
+
+      lastId = Number(batch[batch.length - 1].id);
+
+      let batchScoreSum = 0;
+      withDbRetry(() => {
+        const tx = db.transaction(() => {
+          for (const lead of batch) {
+            const leadCfg =
+              !config && !campaignId && lead.campaign_id && campaignConfigMap.has(lead.campaign_id)
+                ? campaignConfigMap.get(lead.campaign_id)!
+                : globalCfg;
+
+            const { score: calculated } = this.calculateScoreWithBreakdown(lead, leadCfg, caches);
+            batchScoreSum += calculated;
+
+            const rawAttrs = parseRawAttributes(lead.raw_attributes);
+            rawAttrs.score = calculated;
+
+            updateStmt.run({
+              id: lead.id,
+              priorityScore: calculated,
+              rawAttrs: JSON.stringify(rawAttrs),
+            });
+          }
+        });
+        tx();
+      });
+
+      processed += batch.length;
+      totalScoreSum += batchScoreSum;
+      helpers.updateProgress(processed, processed, 0, total);
+
+      await helpers.yieldLoop();
+    }
+
+    const avgScore = processed > 0 ? Math.round(totalScoreSum / processed) : 0;
+
+    if (!cancelled && processed > 0) {
+      withDbRetry(() => {
+        db.prepare(
+          `INSERT INTO activity_logs (action_type, description, affected_count, metadata, performed_by)
+           VALUES ('batch_score_recalculate', @desc, @count, @meta, @by)`
+        ).run({
+          desc: campaignId
+            ? `Batch recalculated Lead Ranking Scores for ${processed} leads in campaign ${campaignId}.`
+            : `Batch recalculated Lead Ranking Scores for ${processed} leads.`,
+          count: processed,
+          meta: JSON.stringify({ campaign_id: campaignId || null, avgScore, ...globalCfg }),
+          by: performedBy,
+        });
+      });
+    }
+
+    return { affectedCount: processed, avgScore };
   }
 }

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
+  BackgroundJob,
   Campaign,
   HealthPillarConfig,
   HealthPillarId,
@@ -17,18 +18,22 @@ import { appToast } from "@/components/ui/FeedbackProvider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
 import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
   Check,
+  CheckCircle2,
   Eye,
   Flame,
+  Loader2,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
   Sparkles,
+  StopCircle,
   Trash2,
   X,
 } from "lucide-react";
@@ -161,6 +166,8 @@ export function ScoringEnginePanel({
   const [saving, setSaving] = useState(false);
   const [recalculating, setRecalculating] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [activeRerankJob, setActiveRerankJob] = useState<BackgroundJob | null>(null);
+  const [cancellingJob, setCancellingJob] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   const [customBaselineInput, setCustomBaselineInput] = useState("");
@@ -396,11 +403,27 @@ export function ScoringEnginePanel({
         setCampaignOverrides(data.campaignOverrides);
       }
 
-      if (recalculateAll && data.batchResult) {
+      if (recalculateAll && data.job) {
+        setActiveRerankJob(data.job);
+        setRecalculating(false);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("dreamdesk-job-started", { detail: data.job }));
+          window.dispatchEvent(new CustomEvent("background-job-queued", { detail: data.job }));
+        }
+        onConfigSaved?.(data.config || config, {
+          campaignId: selectedCampaignId || null,
+          recalculated: false,
+        });
+      } else if (recalculateAll && data.batchResult) {
         notify(
           `Re-ranked ${data.batchResult.affectedCount.toLocaleString()} leads (Mean: ${data.batchResult.avgScore} pts).`,
           "success"
         );
+        onConfigSaved?.(data.config || config, {
+          campaignId: selectedCampaignId || null,
+          recalculated: recalculateAll,
+          affectedCount: data.batchResult?.affectedCount,
+        });
       } else {
         notify(
           selectedCampaignId
@@ -408,13 +431,12 @@ export function ScoringEnginePanel({
             : "Global scoring policy saved!",
           "success"
         );
+        onConfigSaved?.(data.config || config, {
+          campaignId: selectedCampaignId || null,
+          recalculated: recalculateAll,
+          affectedCount: data.batchResult?.affectedCount,
+        });
       }
-
-      onConfigSaved?.(data.config || config, {
-        campaignId: selectedCampaignId || null,
-        recalculated: recalculateAll,
-        affectedCount: data.batchResult?.affectedCount,
-      });
     } catch (err: any) {
       notify(err.message || "Failed to save scoring policy", "error");
     } finally {
@@ -483,6 +505,103 @@ export function ScoringEnginePanel({
       setPreviewError(err.message || "Preview failed");
     } finally {
       setPreviewing(false);
+    }
+  };
+
+  const rerankCallbacksRef = useRef({
+    handlePreviewLead,
+    notify,
+    onConfigSaved,
+    config,
+    selectedCampaignId,
+    previewLeadIdInput,
+  });
+  rerankCallbacksRef.current = {
+    handlePreviewLead,
+    notify,
+    onConfigSaved,
+    config,
+    selectedCampaignId,
+    previewLeadIdInput,
+  };
+
+  const activeRerankJobId = activeRerankJob?.id ?? null;
+  const isActiveRerankJobRunning =
+    activeRerankJob?.status === "queued" || activeRerankJob?.status === "running";
+
+  useEffect(() => {
+    if (!activeRerankJobId || !isActiveRerankJobRunning) return;
+
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const res = await fetch(`/api/jobs?id=${encodeURIComponent(activeRerankJobId)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        const latest: BackgroundJob | undefined =
+          data.job ||
+          (Array.isArray(data.jobs)
+            ? data.jobs.find((j: BackgroundJob) => j.id === activeRerankJobId)
+            : undefined);
+        if (!latest || cancelled) return;
+
+        setActiveRerankJob(latest);
+
+        const statusStr = latest.status as string;
+        if (statusStr === "completed") {
+          const affectedCount =
+            latest.result_summary?.affectedCount ??
+            latest.success_count ??
+            latest.processed_items ??
+            0;
+          const avgScore = latest.result_summary?.avgScore;
+          const msg =
+            avgScore !== undefined
+              ? `Re-ranked ${Number(affectedCount).toLocaleString()} leads (Mean: ${avgScore} pts).`
+              : `Re-ranked ${Number(affectedCount).toLocaleString()} leads.`;
+          rerankCallbacksRef.current.notify(msg, "success");
+          if (rerankCallbacksRef.current.previewLeadIdInput.trim()) {
+            rerankCallbacksRef.current.handlePreviewLead();
+          }
+          rerankCallbacksRef.current.onConfigSaved?.(rerankCallbacksRef.current.config, {
+            campaignId: rerankCallbacksRef.current.selectedCampaignId || null,
+            recalculated: true,
+            affectedCount: Number(affectedCount),
+          });
+        } else if (statusStr === "failed" || statusStr === "cancelled") {
+          rerankCallbacksRef.current.notify(
+            latest.error_message || `Lead re-ranking ${statusStr}.`,
+            "error"
+          );
+        }
+      } catch {
+        // Ignore transient polling errors
+      }
+    };
+
+    const timer = setInterval(poll, 1000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [activeRerankJobId, isActiveRerankJobRunning]);
+
+  const handleCancelRerankJob = async () => {
+    if (!activeRerankJob || cancellingJob) return;
+    setCancellingJob(true);
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(activeRerankJob.id)}/cancel`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to cancel job");
+      if (data.job) {
+        setActiveRerankJob(data.job);
+      }
+    } catch (err: any) {
+      notify(err.message || "Failed to cancel job", "error");
+    } finally {
+      setCancellingJob(false);
     }
   };
 
@@ -1361,6 +1480,78 @@ export function ScoringEnginePanel({
           </div>
         )}
       </div>
+
+      {/* Inline Background Re-rank Progress */}
+      {activeRerankJob && (() => {
+        const isRunning = activeRerankJob.status === "queued" || activeRerankJob.status === "running";
+        const processed = activeRerankJob.processed_items ?? 0;
+        const total = activeRerankJob.total_items ?? 0;
+        const percent =
+          total > 0
+            ? Math.min(100, Math.round((processed / total) * 100))
+            : activeRerankJob.status === "completed"
+              ? 100
+              : 0;
+        const statusStr = activeRerankJob.status as string;
+        const badgeVariant =
+          statusStr === "completed"
+            ? "default"
+            : statusStr === "failed" || statusStr === "cancelled"
+              ? "destructive"
+              : "secondary";
+
+        return (
+          <div className="rounded-lg border border-border bg-muted/30 p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                {isRunning ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-primary shrink-0" />
+                ) : statusStr === "completed" ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-3.5 h-3.5 text-destructive shrink-0" />
+                )}
+                <span className="text-xs font-medium truncate">
+                  {activeRerankJob.title || "Re-ranking Leads"}
+                </span>
+                <Badge variant={badgeVariant} className="text-[10px] capitalize shrink-0">
+                  {statusStr}
+                </Badge>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[11px] font-mono text-muted-foreground">
+                  {processed.toLocaleString()} / {total.toLocaleString()} leads ({percent}%)
+                </span>
+                {isRunning ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={cancellingJob}
+                    onClick={handleCancelRerankJob}
+                    className="h-6 px-2 text-[11px] gap-1 text-destructive hover:text-destructive cursor-pointer"
+                  >
+                    <StopCircle className="w-3 h-3" />
+                    <span>{cancellingJob ? "Cancelling..." : "Cancel"}</span>
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => setActiveRerankJob(null)}
+                    aria-label="Dismiss progress"
+                    className="h-6 w-6 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </Button>
+                )}
+              </div>
+            </div>
+            <Progress value={percent} className="w-full" />
+          </div>
+        );
+      })()}
 
       {/* Footer Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">

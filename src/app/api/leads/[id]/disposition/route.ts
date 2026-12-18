@@ -283,7 +283,8 @@ export async function POST(
         }
       }
 
-      // 2. If CallSync is configured & enabled and no match was found yet, run a bounded (3s) sync then re-check
+      // 2. If CallSync is configured & enabled and no match was found yet, trigger a non-blocking background sync
+      // instead of stalling the Save & Next response for up to 3s on an external API call.
       if (resolvedCallLogId === null && csCfg.is_enabled && csCfg.company_key) {
         const lastSyncedMs = csCfg.last_synced_at
           ? new Date(
@@ -294,34 +295,20 @@ export async function POST(
           : 0;
         const syncedRecently = !Number.isNaN(lastSyncedMs) && Date.now() - lastSyncedMs < 15_000;
         if (!syncedRecently) {
-          await Promise.race([
-            CallSyncService.syncNow({
+          setImmediate(() => {
+            void CallSyncService.syncNow({
               onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
-            }).catch(() => {}),
-            new Promise((resolve) => setTimeout(resolve, 3000)),
-          ]);
+            }).catch(() => {});
+          });
         }
 
-        const freshAutoCall = findAutoCallMatch();
-        if (freshAutoCall) {
-          resolvedCallLogId = freshAutoCall.id;
-          callVerified = true;
-          const dur = Number(freshAutoCall.duration_sec || 0);
-          if (!isUnreachableOutcome) {
-            if (dur === 0) verificationFlag = "mismatch_unanswered";
-            else if (dur < CallSyncService.MIN_CONNECTED_SEC) verificationFlag = "mismatch_short_call";
-          } else if (dur >= CallSyncService.MIN_CONNECTED_SEC) {
-            verificationFlag = "mismatch_connected_rnr";
-          }
-        } else {
-          if (requireCallLogStrict && isUnreachableOutcome && !isManager) {
-            return NextResponse.json(
-              { error: "No matching CallSync call found yet. Please dial the number first or click Sync CallSync." },
-              { status: 400 }
-            );
-          }
-          callVerified = "pending";
+        if (requireCallLogStrict && isUnreachableOutcome && !isManager) {
+          return NextResponse.json(
+            { error: "No matching CallSync call found yet. Please dial the number first or click Sync CallSync." },
+            { status: 400 }
+          );
         }
+        callVerified = "pending";
       } else if (resolvedCallLogId === null) {
         // CallSync auto-sync is off: check if there's a recent Voice Broadcast call for this lead; otherwise mark exempt
         try {
