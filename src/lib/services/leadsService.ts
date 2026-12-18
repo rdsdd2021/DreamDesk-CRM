@@ -647,7 +647,7 @@ export class LeadsService {
         if (excludeKey === keyName || !values || values.length === 0) continue;
         const cleanKey = keyName.replace(/[^a-zA-Z0-9_]/g, "");
         if (!cleanKey) continue;
-        const jsonExpr = `json_extract(leads.raw_attributes, '$.' || '${cleanKey}')`;
+        const jsonExpr = `json_extract(leads.raw_attributes, '$.${cleanKey}')`;
         const { condition, nextIndex } = CallAnalyticsReportService.buildJsonFacetCondition(
           jsonExpr,
           values,
@@ -976,21 +976,30 @@ export class LeadsService {
       if (!cleanKey) continue;
       const { whereClause: metaWhere, queryParams: metaParams } = this.buildWhereClause(params, meta.key_name, userScope);
       const metaJoins = getJoinClause(metaWhere);
-      const jsonExpr = `json_extract(leads.raw_attributes, '$.' || '${cleanKey}')`;
+      const jsonExpr = `json_extract(leads.raw_attributes, '$.${cleanKey}')`;
       const facetQuery = `
         SELECT 
-          COALESCE(NULLIF(TRIM(CAST(${jsonExpr} AS TEXT)), ''), '__empty__') as value,
+          ${jsonExpr} as value,
           COUNT(*) as count
         FROM leads
         ${metaJoins}
         ${metaWhere}
-        GROUP BY value
+        GROUP BY ${jsonExpr}
         ORDER BY count DESC
         LIMIT 20000
       `;
       try {
-        const rows = db.prepare(facetQuery).all(metaParams) as { value: any; count: number }[];
-        if (rows.length > 0) {
+        const rawRows = db.prepare(facetQuery).all(metaParams) as { value: any; count: number }[];
+        if (rawRows.length > 0) {
+          const merged = new Map<string, number>();
+          for (const r of rawRows) {
+            const rawStr = r.value === null || r.value === undefined ? "" : String(r.value).trim();
+            const keyVal = rawStr === "" ? "__empty__" : rawStr;
+            merged.set(keyVal, (merged.get(keyVal) || 0) + (r.count || 0));
+          }
+          const rows = Array.from(merged.entries())
+            .map(([value, count]) => ({ value, count }))
+            .sort((a, b) => b.count - a.count);
           const options = rows.map((r) => {
             const val = String(r.value);
             return val === "__empty__"

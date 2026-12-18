@@ -537,11 +537,12 @@ export function AnalyticsDashboard({
   };
 
   useEffect(() => {
+    if (isFilterDrawerOpen) return;
     fetchReport(false);
     return () => {
       reportAbortRef.current?.abort();
     };
-  }, [fetchReport]);
+  }, [fetchReport, isFilterDrawerOpen]);
 
   useEffect(() => {
     if (!hasMountedNumbersRef.current) {
@@ -577,7 +578,7 @@ export function AnalyticsDashboard({
       setLocalFacets(facets);
       return;
     }
-    fetch("/api/leads?page=1&limit=1")
+    fetch("/api/leads?facets_only=1")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (Array.isArray(d?.facets) && d.facets.length > 0) {
@@ -586,6 +587,46 @@ export function AnalyticsDashboard({
       })
       .catch(() => {});
   }, [facets]);
+
+  // Refresh live contextual faceted counts whenever the Analytics filter drawer is open and filters change
+  useEffect(() => {
+    if (!isFilterDrawerOpen) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      const p = buildReportParams(false);
+      p.set("facets_only", "1");
+      p.delete("date_preset");
+      p.delete("date_mode");
+      p.delete("date_from");
+      p.delete("date_to");
+      p.delete("breakdown_field");
+      p.delete("breakdown_split");
+      p.delete("numbers_search");
+      p.delete("numbers_direction");
+      p.delete("numbers_connected");
+      p.delete("numbers_sort");
+      const streamVal = p.get("stream");
+      if (streamVal) {
+        p.delete("stream");
+        if (!p.has("facet_stream")) p.set("facet_stream", streamVal);
+      }
+
+      fetch(`/api/leads?${p.toString()}`, { signal: controller.signal })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (controller.signal.aborted) return;
+          if (Array.isArray(d?.facets) && d.facets.length > 0) {
+            setLocalFacets(d.facets);
+          }
+        })
+        .catch(() => {});
+    }, 120);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [isFilterDrawerOpen, buildReportParams]);
 
   // Extract unique academic streams from facets
   const streamOptions = useMemo(() => {

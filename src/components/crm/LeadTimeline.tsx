@@ -16,6 +16,9 @@ import {
   FileText,
   CalendarClock,
   ArrowRight,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Phone,
   CheckCircle2,
   Clock,
   AlertTriangle,
@@ -160,6 +163,38 @@ function formatDur(sec: number): string {
   return r > 0 ? `${m}m ${r}s` : `${m}m`;
 }
 
+function CallDirectionNodeIcon({
+  direction,
+  tone,
+}: {
+  direction: "in" | "out";
+  tone: "emerald" | "amber" | "rose" | "muted";
+}) {
+  const arrowColor =
+    tone === "emerald"
+      ? "text-emerald-600 dark:text-emerald-400"
+      : tone === "rose"
+        ? "text-rose-600 dark:text-rose-400"
+        : tone === "amber"
+          ? "text-amber-600 dark:text-amber-400"
+          : "text-muted-foreground";
+  const ArrowIcon = direction === "in" ? ArrowDownLeft : ArrowUpRight;
+
+  return (
+    <div className="relative w-9 h-9 rounded-xl border border-border/80 bg-card flex items-center justify-center shadow-2xs">
+      <div className="relative flex items-center justify-center">
+        <Phone className="w-[17px] h-[17px] text-foreground/75" />
+        <ArrowIcon
+          className={cn(
+            "absolute -top-[3px] -right-[3px] w-[11px] h-[11px] stroke-[2.75]",
+            arrowColor
+          )}
+        />
+      </div>
+    </div>
+  );
+}
+
 function getCallTypeVisual(callTypeRaw: string, durationSec: number, isVoiceBroadcast = false) {
   if (isVoiceBroadcast) {
     return {
@@ -172,57 +207,57 @@ function getCallTypeVisual(callTypeRaw: string, durationSec: number, isVoiceBroa
   const ct = String(callTypeRaw || "outgoing").trim().toLowerCase();
   if (ct.includes("reject")) {
     return {
-      Icon: PhoneMissed,
+      Icon: ArrowDownLeft,
       label: "Rejected",
-      pillClass: "bg-muted/50 text-muted-foreground border-border/80",
-      iconClass: "text-muted-foreground",
+      pillClass: "bg-rose-500/[0.08] text-rose-700 dark:text-rose-400 border-rose-500/25",
+      iconClass: "text-rose-600 dark:text-rose-400",
     };
   }
   if (ct.includes("miss")) {
     return {
-      Icon: PhoneMissed,
+      Icon: ArrowDownLeft,
       label: "Missed",
-      pillClass: "bg-muted/50 text-muted-foreground border-border/80",
-      iconClass: "text-muted-foreground",
+      pillClass: "bg-rose-500/[0.08] text-rose-700 dark:text-rose-400 border-rose-500/25",
+      iconClass: "text-rose-600 dark:text-rose-400",
     };
   }
   if (ct === "incoming" || ct === "inbound" || ct === "in" || ct.includes("incoming") || ct.includes("inbound")) {
     if (durationSec >= 5) {
       return {
-        Icon: PhoneIncoming,
+        Icon: ArrowDownLeft,
         label: "Incoming",
-        pillClass: "bg-emerald-500/[0.06] text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
+        pillClass: "bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
         iconClass: "text-emerald-600 dark:text-emerald-400",
       };
     }
     return {
-      Icon: PhoneIncoming,
+      Icon: ArrowDownLeft,
       label: "Incoming",
-      pillClass: "bg-muted/50 text-muted-foreground border-border/80",
-      iconClass: "text-muted-foreground",
+      pillClass: "bg-amber-500/[0.08] text-amber-700 dark:text-amber-400 border-amber-500/25",
+      iconClass: "text-amber-600 dark:text-amber-400",
     };
   }
   if (durationSec >= 5) {
     return {
-      Icon: PhoneOutgoing,
+      Icon: ArrowUpRight,
       label: "Outgoing",
-      pillClass: "bg-emerald-500/[0.06] text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
+      pillClass: "bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-400 border-emerald-500/25",
       iconClass: "text-emerald-600 dark:text-emerald-400",
     };
   }
   if (durationSec >= 1 && durationSec < 5) {
     return {
-      Icon: PhoneOutgoing,
+      Icon: ArrowUpRight,
       label: "Short Drop",
-      pillClass: "bg-muted/50 text-foreground/80 border-border/80",
-      iconClass: "text-amber-600/80 dark:text-amber-400/80",
+      pillClass: "bg-amber-500/[0.08] text-amber-700 dark:text-amber-400 border-amber-500/25",
+      iconClass: "text-amber-600 dark:text-amber-400",
     };
   }
   return {
-    Icon: PhoneOutgoing,
+    Icon: ArrowUpRight,
     label: "Not Picked",
-    pillClass: "bg-muted/50 text-muted-foreground border-border/80",
-    iconClass: "text-muted-foreground",
+    pillClass: "bg-amber-500/[0.08] text-amber-700 dark:text-amber-400 border-amber-500/25",
+    iconClass: "text-amber-600 dark:text-amber-400",
   };
 }
 
@@ -1306,9 +1341,7 @@ export function LeadTimeline({
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
                         <div className="w-9 shrink-0 flex justify-center pt-1.5 relative z-10">
-                          <div className="w-9 h-9 rounded-xl border border-border/80 bg-card text-muted-foreground flex items-center justify-center shadow-2xs">
-                            <PhoneOff className="w-[18px] h-[18px]" />
-                          </div>
+                          <CallDirectionNodeIcon direction="out" tone="amber" />
                         </div>
 
                         <div className="flex-1 min-w-0 rounded-lg border border-border/80 bg-card px-4 py-3 space-y-2 transition-colors hover:border-border">
@@ -1460,8 +1493,8 @@ export function LeadTimeline({
                     const isUnreachDisp = dispAct ? isUnreachableOutcome(dispAct, dMeta) : false;
                     const attemptNum = dispAct ? extractAttemptCount(dispAct, dMeta) : null;
 
-                    const CallIcon = isUnreachDisp ? PhoneOff : callVisual.Icon;
-                    const iconClass = isUnreachDisp ? "text-muted-foreground" : callVisual.iconClass;
+                    const CallIcon = callVisual.Icon;
+                    const iconClass = callVisual.iconClass;
 
                     const isCrossCaller = Boolean(cMeta.cross_caller || dMeta?.cross_caller);
                     const isInboundCall =
@@ -1486,11 +1519,24 @@ export function LeadTimeline({
 
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
-                        {/* Clean Larger Left Rail Node */}
+                        {/* Clean Neutral Phone Node with Colored Direction Arrow */}
                         <div className="w-9 shrink-0 flex justify-center pt-1.5 relative z-10">
-                          <div className="w-9 h-9 rounded-xl border border-border/80 bg-card flex items-center justify-center shadow-2xs">
-                            <CallIcon className={cn("w-[18px] h-[18px]", iconClass)} />
-                          </div>
+                          {isVoiceBroadcast ? (
+                            <div className="w-9 h-9 rounded-xl border border-border/80 bg-card flex items-center justify-center shadow-2xs">
+                              <CallIcon className={cn("w-[18px] h-[18px]", iconClass)} />
+                            </div>
+                          ) : (
+                            <CallDirectionNodeIcon
+                              direction={isInboundCall || isMissedOrRejected ? "in" : "out"}
+                              tone={
+                                isMissedOrRejected
+                                  ? "rose"
+                                  : dur >= 5
+                                    ? "emerald"
+                                    : "amber"
+                              }
+                            />
+                          )}
                         </div>
 
                         {/* Clean Neutral Event Card */}
