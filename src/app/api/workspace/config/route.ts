@@ -22,12 +22,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageSchema");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Only Admins can update workspace settings." }, { status: 403 });
   }
 
   try {

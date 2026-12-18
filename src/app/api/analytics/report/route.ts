@@ -3,6 +3,7 @@ import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
 import { AnalyticsReportParams, UserScope } from "@/types/crm";
 import { escapeCsv } from "@/lib/utils/formatters";
+import { parseAnalyticsSearchParams } from "@/lib/utils/callAnalytics";
 
 export const dynamic = "force-dynamic";
 
@@ -25,28 +26,7 @@ export async function GET(request: NextRequest) {
       name: session.user.name,
     };
 
-    const date_preset = searchParams.get("date_preset") || undefined;
-    const date_from = searchParams.get("date_from") || undefined;
-    const date_to = searchParams.get("date_to") || undefined;
-    const assigned_to = !userScope.canViewAllLeads
-      ? userScope.userId
-      : searchParams.get("assigned_to") || undefined;
-    const campaign_id = searchParams.get("campaign_id") || undefined;
-    const status = searchParams.get("status") || undefined;
-    const stream = searchParams.get("stream") || undefined;
-    const disposition_id = searchParams.get("disposition_id") || undefined;
-    const min_score = searchParams.get("min_score") ? parseInt(searchParams.get("min_score")!, 10) : undefined;
-
-    const facets: Record<string, string[]> = {};
-    for (const [key, value] of searchParams.entries()) {
-      if (key.startsWith("facet_") && value) {
-        const fieldName = key.slice("facet_".length).replace(/[^a-zA-Z0-9_]/g, "");
-        const vals = value.split(",").map((v) => v.trim()).filter(Boolean);
-        if (fieldName && vals.length > 0) {
-          facets[fieldName] = facets[fieldName] ? [...facets[fieldName], ...vals] : vals;
-        }
-      }
-    }
+    const baseParams = parseAnalyticsSearchParams(searchParams, userScope);
 
     const numbers_search = searchParams.get("numbers_search") || undefined;
     const numbers_page = searchParams.get("numbers_page") ? parseInt(searchParams.get("numbers_page")!, 10) : undefined;
@@ -63,16 +43,7 @@ export async function GET(request: NextRequest) {
     const breakdownOnly = searchParams.get("breakdown_only") === "1" || searchParams.get("breakdown_only") === "true";
 
     const params: AnalyticsReportParams = {
-      date_preset,
-      date_from,
-      date_to,
-      assigned_to,
-      campaign_id,
-      status,
-      stream,
-      disposition_id,
-      min_score,
-      facets: Object.keys(facets).length > 0 ? facets : undefined,
+      ...baseParams,
       numbers_search,
       numbers_page: exportMode === "numbers_csv" ? 1 : numbers_page,
       numbers_page_size: exportMode === "numbers_csv" ? 100000 : numbers_page_size_raw,

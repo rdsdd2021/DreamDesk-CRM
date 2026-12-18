@@ -1,6 +1,7 @@
 import { getDatabase } from "@/lib/db/database";
 import { SyncService } from "@/lib/services/syncService";
 import { PushNotificationService } from "@/lib/services/pushNotificationService";
+import { getIstDateString } from "@/lib/utils/callAnalytics";
 import {
   WorkTask,
   WorkTaskChecklistItem,
@@ -10,14 +11,6 @@ import {
   WorkTaskType,
   TaskPriority,
 } from "@/types/crm";
-
-function getTodayDateStr(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 
 function getStartOfWeekStr(d: Date): string {
   const copy = new Date(d);
@@ -246,7 +239,7 @@ export class WorkTasksService {
     template_id?: number | null;
   }): WorkTask {
     const db = getDatabase();
-    const todayStr = getTodayDateStr();
+    const todayStr = getIstDateString();
 
     const tx = db.transaction(() => {
       const info = db
@@ -364,7 +357,7 @@ export class WorkTasksService {
     const existing = db.prepare(`SELECT * FROM work_tasks WHERE id = ?`).get(taskId) as any;
     if (!existing) return null;
 
-    const todayStr = getTodayDateStr();
+    const todayStr = getIstDateString();
 
     // 1-Tap Remind Upstream Task Owner
     if (patch.remind_dependency && existing.depends_on_task_id) {
@@ -715,7 +708,7 @@ export class WorkTasksService {
     }
 
     const now = new Date().toISOString();
-    const todayStr = getTodayDateStr();
+    const todayStr = getIstDateString();
 
     db.transaction(() => {
       if (decision === "approved") {
@@ -770,7 +763,7 @@ export class WorkTasksService {
     if (!existing) return null;
 
     const now = new Date().toISOString();
-    const todayStr = getTodayDateStr();
+    const todayStr = getIstDateString();
 
     db.transaction(() => {
       db.prepare(

@@ -17,15 +17,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (!["admin", "team_lead"].includes(session.user.role)) {
-    return NextResponse.json(
-      { error: "Only Admins and Team Leads can create WhatsApp templates." },
-      { status: 403 }
-    );
   }
 
   try {
@@ -53,12 +47,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (!["admin", "team_lead"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const id = request.nextUrl.searchParams.get("id");

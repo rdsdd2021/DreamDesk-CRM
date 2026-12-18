@@ -5,20 +5,12 @@ import { AuthService } from "@/lib/services/authService";
 export const dynamic = "force-dynamic";
 
 function requireAdmin(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
   if (errorResponse) {
     return {
       error: NextResponse.json(
         { error: errorResponse.error },
         { status: errorResponse.status }
-      ),
-    };
-  }
-  if (session.user.role !== "admin") {
-    return {
-      error: NextResponse.json(
-        { error: "Forbidden: Live Database GUI requires Administrator privileges." },
-        { status: 403 }
       ),
     };
   }

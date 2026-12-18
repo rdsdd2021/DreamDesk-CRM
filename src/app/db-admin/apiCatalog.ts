@@ -701,14 +701,6 @@ export const API_CATALOG: ApiEndpointSpec[] = [
     description: "Pull latest approved WhatsApp templates from Meta Cloud API.",
   },
   {
-    id: "whatsapp-templates-legacy",
-    group: "Tasks & Calls",
-    method: "GET",
-    path: "/api/whatsapp-templates",
-    title: "List Legacy WhatsApp Quick Templates",
-    description: "Manage quick-reply WhatsApp templates stored locally.",
-  },
-  {
     id: "whatsapp-history-sync",
     group: "Tasks & Calls",
     method: "POST",

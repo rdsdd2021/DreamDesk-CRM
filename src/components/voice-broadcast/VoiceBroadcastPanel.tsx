@@ -5,7 +5,6 @@ import { AlertCircle, Plus, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
-import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { CampaignDetailView } from "./CampaignDetailView";
 import { CampaignFormModal } from "./CampaignFormModal";
 import { CampaignListSidebar } from "./CampaignListSidebar";
@@ -132,7 +131,13 @@ export function VoiceBroadcastPanel({ currentUser, onShowToast }: VoiceBroadcast
     setDetailRefreshKey((k) => k + 1);
   }, [fetchTrunkStatus, fetchCampaigns]);
 
-  useRealtimeSync({ onVoiceBroadcast: handleRealtimeRefresh });
+  useEffect(() => {
+    const onVbSync = () => {
+      handleRealtimeRefresh();
+    };
+    window.addEventListener("dreamdesk-vb-sync", onVbSync);
+    return () => window.removeEventListener("dreamdesk-vb-sync", onVbSync);
+  }, [handleRealtimeRefresh]);
 
   const hasRunningCampaign = useMemo(
     () =>
@@ -144,7 +149,11 @@ export function VoiceBroadcastPanel({ currentUser, onShowToast }: VoiceBroadcast
 
   useEffect(() => {
     if (!hasRunningCampaign) return;
-    const interval = setInterval(handleRealtimeRefresh, 4000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        handleRealtimeRefresh();
+      }
+    }, 4000);
     return () => clearInterval(interval);
   }, [hasRunningCampaign, handleRealtimeRefresh]);
 

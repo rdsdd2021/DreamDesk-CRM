@@ -6,10 +6,12 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const sessionId = req.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
+    const { session, errorResponse } = AuthService.requireAuth(req);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+    }
 
-    if (session && !session.permissions.canManageCampaigns && !session.permissions.canAssignLeads) {
+    if (!session.permissions.canManageCampaigns && !session.permissions.canAssignLeads) {
       return NextResponse.json(
         { error: "Access denied. Insufficient permissions to preview lead impact." },
         { status: 403 }

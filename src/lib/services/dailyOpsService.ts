@@ -1,7 +1,7 @@
 import { getDatabase } from "@/lib/db/database";
 import { SyncService } from "@/lib/services/syncService";
 import { WorkTasksService } from "@/lib/services/workTasksService";
-import { MIN_CONNECTED_SEC, getIstTodayBounds } from "@/lib/utils/callAnalytics";
+import { MIN_CONNECTED_SEC, getIstDateString, getIstTodayBounds } from "@/lib/utils/callAnalytics";
 import {
   DailyAutoStats,
   DailyCheckin,
@@ -14,14 +14,6 @@ import {
   WorkTaskTemplate,
   WorkTaskType,
 } from "@/types/crm";
-
-function getTodayDateStr(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
 
 const DEFAULT_TARGET: DailyTarget = {
   user_id: null,
@@ -52,7 +44,7 @@ function getIstDayUtcBounds(dateStr: string): {
 }
 
 export class DailyOpsService {
-  static getTodayAutoStats(userId: string, dateStr = getTodayDateStr()): DailyAutoStats {
+  static getTodayAutoStats(userId: string, dateStr = getIstDateString()): DailyAutoStats {
     const db = getDatabase();
     const { startSql, endSql, startIso, endIso } = getIstDayUtcBounds(dateStr);
     const todayBounds = getIstTodayBounds();
@@ -161,7 +153,7 @@ export class DailyOpsService {
     target: DailyTarget;
   } {
     const db = getDatabase();
-    const today = getTodayDateStr();
+    const today = getIstDateString();
     const row = db
       .prepare(`SELECT * FROM daily_checkins WHERE user_id = ? AND checkin_date = ?`)
       .get(userId, today) as any;
@@ -182,7 +174,7 @@ export class DailyOpsService {
 
   static checkIn(userId: string, morningFocus: string, presence: PresenceStatus = "available"): DailyCheckin {
     const db = getDatabase();
-    const today = getTodayDateStr();
+    const today = getIstDateString();
     const now = new Date().toISOString();
 
     db.prepare(
@@ -203,7 +195,7 @@ export class DailyOpsService {
 
   static updatePresence(userId: string, presence: PresenceStatus): DailyCheckin {
     const db = getDatabase();
-    const today = getTodayDateStr();
+    const today = getIstDateString();
     const now = new Date().toISOString();
 
     db.prepare(
@@ -222,7 +214,7 @@ export class DailyOpsService {
 
   static submitEod(userId: string, notes: string, blockers: string): DailyCheckin {
     const db = getDatabase();
-    const today = getTodayDateStr();
+    const today = getIstDateString();
     const now = new Date().toISOString();
     const stats = this.getTodayAutoStats(userId, today);
 
@@ -363,7 +355,7 @@ export class DailyOpsService {
 
   static getTeamFloorSnapshot(viewer: { userId: string; role: string }, filterTeamLeadId?: string): TeamFloorMember[] {
     const db = getDatabase();
-    const today = getTodayDateStr();
+    const today = getIstDateString();
     const nowMs = Date.now();
 
     const users = db
@@ -415,11 +407,123 @@ export class DailyOpsService {
       .all() as { assigned_to: string; cnt: number }[];
     const freshMap = new Map(freshRows.map((r) => [r.assigned_to, r.cnt]));
 
+    const { startSql, endSql, startIso, endIso } = getIstDayUtcBounds(today);
+    const todayBounds = getIstTodayBounds();
+    const csStartIso = today === todayBounds.dateStr ? todayBounds.startUtcIso : startIso;
+    const csEndIso = today === todayBounds.dateStr ? todayBounds.endUtcIso : endIso;
+
+    const csRows = db
+      .prepare(
+        `
+        SELECT
+          user_id,
+          COUNT(*) AS callsMade,
+          SUM(CASE WHEN duration_sec >= ? THEN 1 ELSE 0 END) AS connectedCalls,
+          COALESCE(SUM(duration_sec), 0) AS totalDurationSec
+        FROM callsync_logs
+        WHERE user_id IS NOT NULL
+          AND call_timestamp >= ? AND call_timestamp <= ?
+        GROUP BY user_id
+      `
+      )
+      .all(MIN_CONNECTED_SEC, csStartIso, csEndIso) as {
+      user_id: string;
+      callsMade: number;
+      connectedCalls: number;
+      totalDurationSec: number;
+    }[];
+    const csMap = new Map(csRows.map((r) => [r.user_id, r]));
+
+    const waRows = db
+      .prepare(
+        `
+        SELECT performed_by_id AS user_id, COUNT(*) AS cnt
+        FROM lead_activities
+        WHERE performed_by_id IS NOT NULL
+          AND activity_type = 'whatsapp'
+          AND ((created_at >= ? AND created_at < ?) OR (created_at >= ? AND created_at < ?))
+        GROUP BY performed_by_id
+      `
+      )
+      .all(startSql, endSql, startIso, endIso) as { user_id: string; cnt: number }[];
+    const waMap = new Map(waRows.map((r) => [r.user_id, r.cnt]));
+
+    const convRows = db
+      .prepare(
+        `
+        SELECT assigned_to AS user_id, COUNT(*) AS cnt
+        FROM leads
+        WHERE assigned_to IS NOT NULL
+          AND status IN ('Admitted', 'Converted')
+          AND ((updated_at >= ? AND updated_at < ?) OR (updated_at >= ? AND updated_at < ?))
+        GROUP BY assigned_to
+      `
+      )
+      .all(startSql, endSql, startIso, endIso) as { user_id: string; cnt: number }[];
+    const convMap = new Map(convRows.map((r) => [r.user_id, r.cnt]));
+
+    const taskLogRows = db
+      .prepare(
+        `
+        SELECT user_id, COUNT(DISTINCT task_id) AS cnt
+        FROM work_task_logs
+        WHERE user_id IS NOT NULL AND action = 'completed' AND cycle_date = ?
+        GROUP BY user_id
+      `
+      )
+      .all(today) as { user_id: string; cnt: number }[];
+    const taskLogMap = new Map(taskLogRows.map((r) => [r.user_id, r.cnt]));
+
+    const targetRows = db.prepare(`SELECT * FROM daily_targets`).all() as any[];
+    const overrideTargetMap = new Map<string, DailyTarget>();
+    let teamDefaultTarget: DailyTarget = { ...DEFAULT_TARGET };
+    for (const row of targetRows) {
+      if (row.user_id) {
+        overrideTargetMap.set(row.user_id, {
+          id: row.id,
+          user_id: row.user_id,
+          calls_target: row.calls_target,
+          connected_target: row.connected_target,
+          whatsapp_target: row.whatsapp_target,
+          tasks_target: row.tasks_target,
+          conversions_target: row.conversions_target,
+          is_override: true,
+        });
+      } else {
+        teamDefaultTarget = {
+          id: row.id,
+          user_id: null,
+          calls_target: row.calls_target,
+          connected_target: row.connected_target,
+          whatsapp_target: row.whatsapp_target,
+          tasks_target: row.tasks_target,
+          conversions_target: row.conversions_target,
+          is_override: false,
+        };
+      }
+    }
+
+    const tasksByUser = new Map<string, typeof allTasks>();
+    for (const t of allTasks) {
+      if (!t.assigned_to) continue;
+      const list = tasksByUser.get(t.assigned_to);
+      if (list) list.push(t);
+      else tasksByUser.set(t.assigned_to, [t]);
+    }
+
     return scopedUsers.map((user) => {
       const checkin = checkinMap.get(user.id) || null;
-      const autoStats = this.getTodayAutoStats(user.id, today);
-      const target = this.getEffectiveTarget(user.id);
-      const userTasks = allTasks.filter((t) => t.assigned_to === user.id);
+      const cs = csMap.get(user.id);
+      const autoStats: DailyAutoStats = {
+        callsMade: cs?.callsMade || 0,
+        connectedCalls: cs?.connectedCalls || 0,
+        whatsappSent: waMap.get(user.id) || 0,
+        tasksCompleted: taskLogMap.get(user.id) || 0,
+        conversions: convMap.get(user.id) || 0,
+        totalDurationSec: cs?.totalDurationSec || 0,
+      } as DailyAutoStats;
+      const target = overrideTargetMap.get(user.id) || teamDefaultTarget;
+      const userTasks = tasksByUser.get(user.id) || [];
 
       let todo = 0;
       let inProgress = 0;
@@ -613,7 +717,7 @@ export class DailyOpsService {
     assignedBy: { id: string; name: string };
   }): { createdCount: number; skippedDuplicates: number } {
     const db = getDatabase();
-    const today = getTodayDateStr();
+    const today = getIstDateString();
     const templates = this.listTemplates().filter((t) => input.templateIds.includes(t.id));
     let createdCount = 0;
     let skippedDuplicates = 0;

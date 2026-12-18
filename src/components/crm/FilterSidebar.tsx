@@ -115,18 +115,22 @@ export function FilterSidebar({
   customRecency = null,
   onCustomRecencyChange,
 }: FilterSidebarProps) {
-  // Local state for expanded accordion sections
+  // Local state for expanded accordion sections (keep only high-frequency groups open by default)
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     calling_recency: true,
     call_volume: true,
     status: true,
-    assigned_to: true,
-    campaign_id: true,
-    disposition_id: true,
-    stream: true,
+    assigned_to: false,
+    campaign_id: false,
+    disposition_id: false,
+    stream: false,
     city: false,
     school: false,
   });
+
+  type FilterCategoryTab = "all" | "calling" | "pipeline" | "fields";
+  const [activeCategoryTab, setActiveCategoryTab] = useState<FilterCategoryTab>("all");
+  const [showEmptyByGroup, setShowEmptyByGroup] = useState<Record<string, boolean>>({});
 
   // Search query within the filter sidebar
   const [globalFacetSearch, setGlobalFacetSearch] = useState("");
@@ -223,7 +227,7 @@ export function FilterSidebar({
   const toggleSection = (key: string) => {
     setOpenSections((prev) => ({
       ...prev,
-      [key]: prev[key] === undefined ? false : !prev[key],
+      [key]: !(prev[key] ?? false),
     }));
   };
 
@@ -294,11 +298,19 @@ export function FilterSidebar({
     return map;
   }, [schemaMeta]);
 
-  // Render individual facet group
+  const formatCompactCount = (n: number): string => {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(n >= 10_000 ? 0 : 1).replace(/\.0$/, "")}k`;
+    return n.toLocaleString();
+  };
+
+  const CHIP_LAYOUT_KEYS = new Set(["calling_recency", "call_volume", "status", "campaign_id", "disposition_id"]);
+
+  // Render individual facet group (compact chip pills for short core groups, dense list for large/searchable groups)
   const renderFacetGroup = (facet: FacetGroup, icon?: React.ReactNode, extraFooter?: React.ReactNode) => {
     const key = facet.key_name;
-    const isSectionOpen = openSections[key] ?? false;
     const selectedValues = selectedFacets[key] || [];
+    const isSectionOpen = Boolean(globalFacetSearch) || (openSections[key] ?? false);
     const sectionSearch = (sectionSearches[key] || "").toLowerCase().trim();
     const isExpanded = expandedOptionLists[key] ?? false;
 
@@ -318,33 +330,54 @@ export function FilterSidebar({
       return null;
     }
 
+    const useChipLayout =
+      CHIP_LAYOUT_KEYS.has(key) &&
+      facet.options.length <= 10 &&
+      !sectionSearch &&
+      !globalFacetSearch;
+
+    const showEmpty = showEmptyByGroup[key] ?? false;
+    const nonEmptyOrSelected = useChipLayout
+      ? filteredOptions.filter((o) => o.count > 0 || selectedValues.map(String).includes(String(o.value ?? "")))
+      : filteredOptions;
+    const hiddenEmptyCount = useChipLayout ? filteredOptions.length - nonEmptyOrSelected.length : 0;
+
     const visibleLimit = visibleLimits[key] ?? 50;
-    const displayOptions = isExpanded
+    const displayOptions = useChipLayout
+      ? showEmpty
+        ? filteredOptions
+        : nonEmptyOrSelected
+      : isExpanded
       ? filteredOptions.slice(0, visibleLimit)
       : filteredOptions.slice(0, 6);
-    const hasMore = filteredOptions.length > 6;
-    const hasMoreExpanded = isExpanded && filteredOptions.length > visibleLimit;
+    const hasMore = !useChipLayout && filteredOptions.length > 6;
+    const hasMoreExpanded = !useChipLayout && isExpanded && filteredOptions.length > visibleLimit;
 
     return (
-      <div key={key} className="border-b border-border/60 pb-2.5 last:border-b-0">
+      <div key={key} className="rounded-lg border border-border/60 bg-card/60 px-2.5 py-1.5">
         {/* Accordion Header */}
         <button
           onClick={() => toggleSection(key)}
-          className="w-full flex items-center justify-between py-1.5 px-1 text-xs font-semibold text-foreground hover:text-primary transition-colors select-none group"
+          className="w-full flex items-center justify-between py-1 text-[11px] font-semibold text-foreground hover:text-primary transition-colors select-none group cursor-pointer"
         >
-          <div className="flex items-center gap-2 truncate">
+          <div className="flex items-center gap-1.5 truncate">
             {icon || <Layers className="w-3.5 h-3.5 text-muted-foreground group-hover:text-primary" />}
             <span className="truncate">{facet.display_label}</span>
             {selectedValues.length > 0 && (
               <Badge
                 variant="secondary"
-                className="h-4.5 px-1.5 text-[10px] bg-primary text-primary-foreground font-bold rounded-full"
+                className="h-4 px-1.5 text-[10px] bg-primary text-primary-foreground font-bold rounded-full"
               >
                 {selectedValues.length}
               </Badge>
             )}
           </div>
-          <div className="flex items-center gap-1 text-muted-foreground">
+          <div className="flex items-center gap-1.5 text-muted-foreground">
+            {!isSectionOpen && (
+              <span className="text-[10px] font-mono text-muted-foreground/70">
+                {facet.options.length}
+              </span>
+            )}
             <ChevronDown
               className={cn(
                 "w-3.5 h-3.5 transition-transform duration-200",
@@ -357,10 +390,10 @@ export function FilterSidebar({
         {/* Accordion Content */}
         <div className="collapsible-grid" data-open={isSectionOpen}>
           <div className="min-h-0 overflow-hidden">
-            <div className="mt-1.5 space-y-1 pl-1 pr-0.5">
-            {/* In-facet search if > 6 options */}
-            {facet.options.length > 6 && (
-              <div className="relative mb-2">
+            <div className="pt-1.5 pb-0.5 space-y-1.5">
+            {/* In-facet search if > 6 options and not chip layout */}
+            {!useChipLayout && facet.options.length > 6 && (
+              <div className="relative">
                 <Search className="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   placeholder={`Filter ${facet.display_label.toLowerCase()}...`}
@@ -376,20 +409,72 @@ export function FilterSidebar({
               </div>
             )}
 
-            {/* Options List */}
+            {/* Options List / Compact Pill Grid */}
             {key === "assigned_to" && isRestrictedCounselor ? (
-              <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs flex items-center justify-between">
+              <div className="p-2 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-xs flex items-center justify-between">
                 <div className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-400">
                   <Lock className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{displayOptions[0]?.label || "Assigned to You"}</span>
                 </div>
                 <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 shrink-0">
-                  {(displayOptions[0]?.count ?? totalCount).toLocaleString()}
+                  {formatCompactCount(displayOptions[0]?.count ?? totalCount)}
                 </span>
               </div>
             ) : filteredOptions.length === 0 ? (
-              <div className="text-[11px] text-muted-foreground py-2 text-center italic">
+              <div className="text-[11px] text-muted-foreground py-1.5 text-center italic">
                 No matching options
+              </div>
+            ) : useChipLayout ? (
+              <div className="flex flex-wrap gap-1">
+                {displayOptions.map((opt) => {
+                  const optValStr = String(opt.value ?? "");
+                  const isChecked = selectedValues.map(String).includes(optValStr);
+                  const displayLabel = String(opt.label ?? opt.value ?? "");
+                  const statusInfo = key === "status" ? STATUS_CONFIG[optValStr] : null;
+                  return (
+                    <button
+                      key={optValStr}
+                      type="button"
+                      onClick={() => onFacetToggle(key, optValStr)}
+                      title={`${displayLabel}: ${opt.count.toLocaleString()} leads`}
+                      className={cn(
+                        "inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] border transition-colors cursor-pointer select-none",
+                        isChecked
+                          ? "bg-primary text-primary-foreground border-primary font-semibold shadow-2xs"
+                          : opt.count === 0
+                          ? "bg-muted/30 text-muted-foreground/60 border-border/50 hover:bg-muted/60"
+                          : "bg-background text-foreground/90 border-border/80 hover:border-primary/40 hover:bg-muted/40"
+                      )}
+                    >
+                      {statusInfo && (
+                        <span
+                          className={cn(
+                            "w-1.5 h-1.5 rounded-full shrink-0",
+                            isChecked ? "bg-primary-foreground" : statusInfo.dotClass
+                          )}
+                        />
+                      )}
+                      <span className="truncate max-w-[140px]">{displayLabel}</span>
+                      <span
+                        className={cn(
+                          "text-[10px] font-mono tabular-nums",
+                          isChecked ? "opacity-85" : "text-muted-foreground"
+                        )}
+                      >
+                        {formatCompactCount(opt.count)}
+                      </span>
+                    </button>
+                  );
+                })}
+                {hiddenEmptyCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEmptyByGroup((p) => ({ ...p, [key]: !p[key] }))}
+                    className="inline-flex items-center px-2 py-1 rounded-md text-[10px] font-medium text-muted-foreground hover:text-foreground border border-dashed border-border/70 cursor-pointer"
+                  >
+                    {showEmpty ? "Hide empty" : `+${hiddenEmptyCount} empty`}
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-0.5">
@@ -403,37 +488,29 @@ export function FilterSidebar({
                   return (
                     <label
                       key={optValStr}
+                      title={`${displayLabel}: ${opt.count.toLocaleString()} leads`}
                       className={cn(
-                        "flex items-center justify-between py-1 px-2 rounded-md cursor-pointer text-xs transition-colors group select-none",
+                        "flex items-center justify-between py-1 px-1.5 rounded-md cursor-pointer text-[11px] transition-colors group select-none",
                         isChecked
                           ? "bg-primary/10 text-primary font-medium"
                           : "hover:bg-muted/60 text-muted-foreground hover:text-foreground"
                       )}
                     >
-                      <div className="flex items-center gap-2 truncate pr-2">
+                      <div className="flex items-center gap-1.5 truncate pr-2">
                         <Checkbox
                           checked={isChecked}
                           onCheckedChange={() => onFacetToggle(key, optValStr)}
                           className="h-3.5 w-3.5 rounded"
                         />
 
-                        {/* Status colored dot */}
                         {statusInfo && (
-                          <span
-                            className={cn(
-                              "w-2 h-2 rounded-full shrink-0 shadow-2xs",
-                              statusInfo.dotClass
-                            )}
-                          />
+                          <span className={cn("w-1.5 h-1.5 rounded-full shrink-0", statusInfo.dotClass)} />
                         )}
 
-                        {/* Counselor colored avatar dot */}
                         {key === "assigned_to" && (
                           <span
-                            className="w-2 h-2 rounded-full shrink-0 shadow-2xs"
-                            style={{
-                              backgroundColor: counselor?.avatar_color || "#94a3b8",
-                            }}
+                            className="w-2 h-2 rounded-full shrink-0"
+                            style={{ backgroundColor: counselor?.avatar_color || "#94a3b8" }}
                           />
                         )}
 
@@ -447,7 +524,6 @@ export function FilterSidebar({
                         </span>
                       </div>
 
-                      {/* Tabular Count Badge */}
                       <span
                         className={cn(
                           "text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded shrink-0 transition-colors",
@@ -456,7 +532,7 @@ export function FilterSidebar({
                             : "bg-muted/80 text-muted-foreground group-hover:bg-muted font-medium"
                         )}
                       >
-                        {opt.count.toLocaleString()}
+                        {formatCompactCount(opt.count)}
                       </span>
                     </label>
                   );
@@ -466,7 +542,7 @@ export function FilterSidebar({
 
             {/* Show More / Show Less */}
             {hasMore && (
-              <div className="flex items-center justify-between pt-1 px-2 gap-2">
+              <div className="flex items-center justify-between pt-0.5 px-1 gap-2">
                 {hasMoreExpanded ? (
                   <button
                     onClick={() => handleShow50More(key)}
@@ -687,6 +763,121 @@ export function FilterSidebar({
   const coreFacetKeys = new Set(["calling_recency", "call_volume", "status", "assigned_to", "campaign_id", "disposition_id"]);
   const dynamicFacets = facets.filter((f) => !coreFacetKeys.has(f.key_name));
 
+  const callingCount =
+    (selectedFacets.calling_recency?.length || 0) +
+    (selectedFacets.call_volume?.length || 0) +
+    callRules.length +
+    (customRecency ? 1 : 0);
+  const pipelineCount =
+    (selectedFacets.status?.length || 0) +
+    (selectedFacets.assigned_to?.length || 0) +
+    (selectedFacets.campaign_id?.length || 0) +
+    (selectedFacets.disposition_id?.length || 0);
+  const fieldsCount = dynamicFacets.reduce(
+    (sum, f) => sum + (selectedFacets[f.key_name]?.length || 0),
+    0
+  );
+
+  const showCallingGroup = Boolean(globalFacetSearch) || activeCategoryTab === "all" || activeCategoryTab === "calling";
+  const showPipelineGroup = Boolean(globalFacetSearch) || activeCategoryTab === "all" || activeCategoryTab === "pipeline";
+  const showFieldsGroup = Boolean(globalFacetSearch) || activeCategoryTab === "all" || activeCategoryTab === "fields";
+
+  const renderCategoryTabsAndPresets = () => (
+    <>
+      {!globalFacetSearch && (
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-muted/60 border border-border/50">
+          {(
+            [
+              { id: "all", label: "All", count: activeFiltersCount },
+              { id: "calling", label: "Calling", count: callingCount },
+              { id: "pipeline", label: "Pipeline", count: pipelineCount },
+              { id: "fields", label: "Fields", count: fieldsCount },
+            ] as const
+          ).map((tab) => {
+            const active = activeCategoryTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveCategoryTab(tab.id)}
+                className={cn(
+                  "h-6.5 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer",
+                  active
+                    ? "bg-background text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span>{tab.label}</span>
+                {tab.count > 0 && (
+                  <span className="h-3.5 min-w-3.5 px-1 rounded-full bg-primary text-primary-foreground text-[9px] font-bold inline-flex items-center justify-center">
+                    {tab.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!globalFacetSearch && activeFiltersCount === 0 && (
+        <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+          <span className="text-[10px] font-semibold text-muted-foreground shrink-0 pr-0.5">Quick:</span>
+          {[
+            { key: "calling_recency", value: "uncalled_today", label: "Uncalled Today" },
+            { key: "call_volume", value: "dialled_5_unreceived", label: "5+ No Ans" },
+            { key: "assigned_to", value: "unassigned", label: "Unassigned" },
+            { key: "status", value: "Follow-up", label: "Follow-up" },
+          ].map((preset) => (
+            <button
+              key={`${preset.key}-${preset.value}`}
+              type="button"
+              onClick={() => onFacetToggle(preset.key, preset.value)}
+              className="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted/60 hover:bg-primary/10 hover:text-primary text-muted-foreground border border-border/60 transition-colors cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const renderFacetSections = () => (
+    <div className="space-y-2">
+      {showCallingGroup && (
+        <>
+          {callingRecencyFacet &&
+            renderFacetGroup(callingRecencyFacet, <PhoneCall className="w-3.5 h-3.5 text-blue-500" />, customRecencyFooter)}
+          {callVolumeFacet &&
+            renderFacetGroup(callVolumeFacet, <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />, customVolumeFooter)}
+        </>
+      )}
+
+      {showPipelineGroup && (
+        <>
+          {statusFacet && renderFacetGroup(statusFacet, <Sparkles className="w-3.5 h-3.5 text-sky-500" />)}
+          {counselorFacet && renderFacetGroup(counselorFacet, <Users className="w-3.5 h-3.5 text-emerald-500" />)}
+          {campaignFacet && renderFacetGroup(campaignFacet, <Target className="w-3.5 h-3.5 text-amber-500" />)}
+          {dispositionFacet && renderFacetGroup(dispositionFacet, <PhoneCall className="w-3.5 h-3.5 text-rose-500" />)}
+        </>
+      )}
+
+      {showFieldsGroup && dynamicFacets.length > 0 && (
+        <div className="pt-1 space-y-1.5">
+          <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Dynamic Fields</span>
+            <span className="text-[10px] font-mono text-muted-foreground/70">
+              {dynamicFacets.length} fields
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            {dynamicFacets.map((facet) => renderFacetGroup(facet, renderDynamicFieldIcon(facet.key_name)))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
   // If mobile drawer, render dedicated full-width container
   if (isMobileDrawer) {
     return (
@@ -865,27 +1056,11 @@ export function FilterSidebar({
             </div>
           )}
 
-          {/* Core Facets Accordions */}
-          <div className="space-y-2">
-            {callingRecencyFacet && renderFacetGroup(callingRecencyFacet, <PhoneCall className="w-3.5 h-3.5 text-blue-500" />, customRecencyFooter)}
-            {callVolumeFacet && renderFacetGroup(callVolumeFacet, <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />, customVolumeFooter)}
-            {statusFacet && renderFacetGroup(statusFacet, <Layers className="w-3.5 h-3.5 text-blue-500" />)}
-            {counselorFacet && renderFacetGroup(counselorFacet, <Users className="w-3.5 h-3.5 text-emerald-500" />)}
-            {campaignFacet && renderFacetGroup(campaignFacet, <Target className="w-3.5 h-3.5 text-amber-500" />)}
-            {dispositionFacet && renderFacetGroup(dispositionFacet, <PhoneCall className="w-3.5 h-3.5 text-rose-500" />)}
-          </div>
+          {/* Category Tabs & Quick Presets */}
+          {renderCategoryTabsAndPresets()}
 
-          {/* Dynamic Custom Fields Accordions */}
-          {dynamicFacets.length > 0 && (
-            <div className="pt-2 border-t border-border/60 space-y-2">
-              <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground/70">
-                Custom Fields
-              </div>
-              <div className="space-y-2">
-                {dynamicFacets.map((facet) => renderFacetGroup(facet, renderDynamicFieldIcon(facet.key_name)))}
-              </div>
-            </div>
-          )}
+          {/* Compact Facet Sections */}
+          {renderFacetSections()}
         </div>
 
         {/* Mobile Sticky Footer */}
@@ -1151,49 +1326,11 @@ export function FilterSidebar({
           </div>
         )}
 
-        {/* Section 0: Calling Recency */}
-        {callingRecencyFacet &&
-          renderFacetGroup(callingRecencyFacet, <PhoneCall className="w-3.5 h-3.5 text-blue-500" />, customRecencyFooter)}
+        {/* Category Tabs & Quick Presets */}
+        {renderCategoryTabsAndPresets()}
 
-        {/* Section 0b: Call Volume & Connection */}
-        {callVolumeFacet &&
-          renderFacetGroup(callVolumeFacet, <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-500" />, customVolumeFooter)}
-
-        {/* Section 1: Core Lead Status */}
-        {statusFacet &&
-          renderFacetGroup(statusFacet, <Sparkles className="w-3.5 h-3.5 text-sky-500" />)}
-
-        {/* Section 2: Core Assigned Counselor */}
-        {counselorFacet &&
-          renderFacetGroup(counselorFacet, <Users className="w-3.5 h-3.5 text-blue-500" />)}
-
-        {/* Section 3: Campaign / Channel */}
-        {campaignFacet &&
-          renderFacetGroup(campaignFacet, <Target className="w-3.5 h-3.5 text-amber-500" />)}
-
-        {/* Section 4: Call Disposition */}
-        {dispositionFacet &&
-          renderFacetGroup(dispositionFacet, <PhoneCall className="w-3.5 h-3.5 text-emerald-500" />)}
-
-        {/* Section 5: Dynamic Schema Attributes */}
-        {dynamicFacets.length > 0 && (
-          <div className="pt-2">
-            <div className="px-1 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-              <span>Dynamic Fields</span>
-              <span className="text-[10px] font-mono text-muted-foreground/70">
-                {dynamicFacets.length} schemas
-              </span>
-            </div>
-            <div className="space-y-1">
-              {dynamicFacets.map((facet) =>
-                renderFacetGroup(
-                  facet,
-                  renderDynamicFieldIcon(facet.key_name)
-                )
-              )}
-            </div>
-          </div>
-        )}
+        {/* Compact Facet Sections */}
+        {renderFacetSections()}
       </div>
 
       {/* Bottom Footer Info */}

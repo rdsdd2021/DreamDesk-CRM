@@ -6,13 +6,9 @@ import path from "path";
 
 export async function GET(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user;
-
-    // Only Admin or Team Lead can inspect diagnostics
-    if (!currentUser || (currentUser.role !== "admin" && currentUser.role !== "team_lead")) {
-      return NextResponse.json({ error: "Unauthorized access to diagnostics" }, { status: 403 });
+    const { errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     const db = getDatabase();
@@ -85,12 +81,9 @@ export async function GET(request: NextRequest) {
 
 export async function DELETE(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user;
-
-    if (!currentUser || currentUser.role !== "admin") {
-      return NextResponse.json({ error: "Only super administrators can purge diagnostic logs" }, { status: 403 });
+    const { errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     const db = getDatabase();

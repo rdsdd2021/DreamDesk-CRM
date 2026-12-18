@@ -15,18 +15,15 @@ export async function POST(
       return NextResponse.json({ error: "Invalid lead ID" }, { status: 400 });
     }
 
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user;
-
-    if (!currentUser) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { session, errorResponse } = AuthService.requireAuth(request);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
+    const currentUser = session.user;
 
-    // Strict role check: Only admin and team_lead can unmask
-    if (currentUser.role !== "admin" && currentUser.role !== "team_lead") {
+    if (!session.permissions.canViewAllLeads) {
       return NextResponse.json(
-        { error: "Security Restriction: Only Admins and Team Leads have permission to unmask contact details." },
+        { error: "Security Restriction: Insufficient permissions to unmask contact details." },
         { status: 403 }
       );
     }

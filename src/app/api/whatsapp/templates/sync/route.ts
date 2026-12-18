@@ -5,12 +5,9 @@ import { WhatsappService } from "@/lib/services/whatsappService";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (!["admin", "team_lead"].includes(session.user.role)) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   try {

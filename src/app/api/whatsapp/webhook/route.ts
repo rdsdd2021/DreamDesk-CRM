@@ -37,7 +37,7 @@ export async function POST(request: NextRequest) {
         request.headers.get("x-webhook-secret") ||
         request.nextUrl.searchParams.get("secret") ||
         "";
-      if (providedSecret && providedSecret !== cfg.webhook_secret) {
+      if (providedSecret !== cfg.webhook_secret) {
         return NextResponse.json({ error: "Invalid webhook secret" }, { status: 401 });
       }
     }

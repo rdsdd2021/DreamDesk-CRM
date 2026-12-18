@@ -905,12 +905,17 @@ export interface AnalyticsReportParams {
   date_preset?: string; // 'all' | 'today' | 'yesterday' | '7days' | '30days' | 'this_month' | 'last_month' | 'custom'
   date_from?: string;   // "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS"
   date_to?: string;     // "YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS"
+  date_mode?: "activity" | "created";
   assigned_to?: string;
   campaign_id?: string;
   status?: string;
   stream?: string;
   disposition_id?: string;
   min_score?: number;
+  calling_recency?: string[];
+  call_volume?: string[];
+  custom_recency?: CustomCallingRecency;
+  call_rules?: CallFilterRule[];
   facets?: Record<string, string[]>;
   numbers_search?: string;
   numbers_page?: number;
@@ -1402,4 +1407,20 @@ export interface LeadAiParseNotesResult {
   callback_at?: string | null;
   clean_notes: string;
   extracted_fields: WhatsAppAiExtractedField[];
+}
+
+export interface CallSyncAutoDispositionRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  direction: "outbound" | "inbound" | "any";
+  duration_op: "eq_zero" | "lt" | "gte" | "between";
+  duration_min_sec: number;
+  duration_max_sec: number;
+  ring_min_sec?: number | null;
+  ring_max_sec?: number | null;
+  disposition_id: string;
+  sub_disposition_id?: string | null;
+  mark_unreachable: boolean;
+  priority: number;
 }

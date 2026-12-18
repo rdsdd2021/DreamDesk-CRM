@@ -5,16 +5,11 @@ import { JobsService } from "@/lib/services/jobsService";
 
 export async function POST(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user || null;
-
-    if (!currentUser || currentUser.role !== "admin") {
-      return NextResponse.json(
-        { error: "Only Admins can bulk edit lead fields." },
-        { status: 403 }
-      );
+    const { session, errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
+    const currentUser = session.user;
 
     const body = await request.json();
     const { lead_ids, field_key, value, clear_value, apply_to_all_filtered, filter_params } = body;

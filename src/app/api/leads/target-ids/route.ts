@@ -5,12 +5,9 @@ import { FilterParams } from "@/types/crm";
 
 export async function POST(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user || null;
-
-    if (!currentUser) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const { errorResponse } = AuthService.requireAuth(request);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     const body = await request.json();

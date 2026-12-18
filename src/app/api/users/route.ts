@@ -45,18 +45,9 @@ export async function POST(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    if (!sessionId) {
-      return NextResponse.json({ error: "Authentication required" }, { status: 401 });
-    }
-
-    const session = AuthService.getSession(sessionId);
-    if (!session) {
-      return NextResponse.json({ error: "Invalid or expired session" }, { status: 401 });
-    }
-
-    if (!session.permissions.canManageTeam) {
-      return NextResponse.json({ error: "Access denied. You do not have permission to manage team accounts." }, { status: 403 });
+    const { session, errorResponse } = AuthService.requireAuth(request, "canManageTeam");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     const body = await request.json();

@@ -8,6 +8,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
   try {
+    const usageId = request.nextUrl.searchParams.get("usage_id");
+    if (usageId) {
+      return NextResponse.json(LeadsService.getDispositionUsage(usageId));
+    }
     const campaignId = request.nextUrl.searchParams.get("campaign_id") || undefined;
     const dispositions = LeadsService.getDispositions(campaignId);
     return NextResponse.json(dispositions);

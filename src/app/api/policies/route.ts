@@ -10,6 +10,11 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(req: NextRequest) {
   try {
+    const { errorResponse } = AuthService.requireAuth(req);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+    }
+
     const policies = PolicyService.getPolicies();
     const stats = PolicyService.getPolicyStats();
 
@@ -33,14 +38,9 @@ export async function GET(req: NextRequest) {
  */
 export async function PATCH(req: NextRequest) {
   try {
-    const sessionId = req.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-
-    if (!session || !session.permissions?.canManagePolicies) {
-      return NextResponse.json(
-        { error: "Unauthorized. Policy modifications require Admin or Team Leader privileges." },
-        { status: 403 }
-      );
+    const { session, errorResponse } = AuthService.requireAuth(req, "canManagePolicies");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     const body = await req.json();

@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const canViewAll = session.user.role === "admin" || session.user.role === "team_lead";
+    const canViewAll = Boolean(session.permissions.canManageTeam || session.permissions.canViewAllLeads);
     const requestedUser = request.nextUrl.searchParams.get("user_id") || undefined;
     const taskType = request.nextUrl.searchParams.get("task_type") || undefined;
     const status = request.nextUrl.searchParams.get("status") || undefined;
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Task title is required" }, { status: 400 });
     }
 
-    const canAssignOthers = session.user.role === "admin" || session.user.role === "team_lead";
+    const canAssignOthers = Boolean(session.permissions.canManageTeam);
     const assignedTo =
       canAssignOthers && body?.assigned_to ? String(body.assigned_to) : session.user.id;
 

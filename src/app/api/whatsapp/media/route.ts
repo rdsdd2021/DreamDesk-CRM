@@ -90,7 +90,7 @@ export async function GET(request: NextRequest) {
       if (!fs.existsSync(filePath)) {
         return NextResponse.json({ error: "Local media not found" }, { status: 404 });
       }
-      buffer = fs.readFileSync(filePath);
+      buffer = await fs.promises.readFile(filePath);
       contentType = inferMimeFromUrl(safeFile) || "application/octet-stream";
       return serveBufferWithRange(buffer, contentType);
     }

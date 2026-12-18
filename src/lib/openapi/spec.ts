@@ -1300,34 +1300,6 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
       parameters: [q("secret")],
     },
   },
-  "/api/whatsapp-templates": {
-    get: { tag: "WhatsApp & AI", summary: "List quick WhatsApp message templates" },
-    post: {
-      tag: "WhatsApp & AI",
-      summary: "Create quick WhatsApp template",
-      requestBody: jsonBody({
-        name: { type: "string" },
-        template_body: { type: "string" },
-        category: { type: "string" },
-        is_default: { type: "boolean" },
-      }),
-    },
-    put: {
-      tag: "WhatsApp & AI",
-      summary: "Replace quick WhatsApp template",
-      requestBody: jsonBody({ id: { type: "string" }, name: { type: "string" }, template_body: { type: "string" } }),
-    },
-    patch: {
-      tag: "WhatsApp & AI",
-      summary: "Update quick WhatsApp template",
-      requestBody: jsonBody({ id: { type: "string" }, name: { type: "string" }, template_body: { type: "string" } }),
-    },
-    delete: {
-      tag: "WhatsApp & AI",
-      summary: "Delete quick WhatsApp template",
-      parameters: [q("id", "string", true)],
-    },
-  },
   "/api/whatsapp/ai-assist": {
     post: {
       tag: "WhatsApp & AI",

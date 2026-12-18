@@ -1,14 +1,7 @@
 import { getDatabase } from "@/lib/db/database";
+import { maskKey } from "@/lib/utils/callAnalytics";
+import { callGeminiGenerate, callGeminiJson } from "@/lib/utils/geminiClient";
 import { AiSettings, WhatsAppAiAssistResult, User } from "@/types/crm";
-
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
-
-function maskKey(key?: string | null): string {
-  if (!key) return "";
-  const s = String(key).trim();
-  if (s.length <= 8) return "••••••••";
-  return `${s.slice(0, 6)}••••${s.slice(-4)}`;
-}
 
 export const AiCopilotService = {
   getRawSettings(): AiSettings & { raw_api_key: string } {
@@ -89,21 +82,13 @@ export const AiCopilotService = {
       throw new Error("Please enter a Gemini API Key first.");
     }
     const model = (overrideModel || cfg.model || "gemini-2.5-flash").trim();
-    const res = await fetch(
-      `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts: [{ text: "Reply with the single word: OK" }] }],
-          generationConfig: { maxOutputTokens: 16, temperature: 0 },
-        }),
-      }
-    );
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(json?.error?.message || `Gemini API returned HTTP ${res.status}`);
-    }
+    await callGeminiGenerate({
+      apiKey: key,
+      model,
+      userPrompt: "Reply with the single word: OK",
+      temperature: 0,
+      maxOutputTokens: 16,
+    });
     return { ok: true, message: `Connected to ${model} successfully!` };
   },
 
@@ -276,42 +261,13 @@ ${JSON.stringify(leadSnapshot, null, 2)}
 WhatsApp Conversation Transcript:
 ${transcriptText}`;
 
-    const res = await fetch(
-      `${GEMINI_API_BASE}/${encodeURIComponent(cfg.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.raw_api_key)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: {
-            temperature: 0.35,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
-
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(json?.error?.message || `Gemini API error (HTTP ${res.status})`);
-    }
-
-    const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      throw new Error("Gemini returned an empty response.");
-    }
-
-    let parsed: any;
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      const cleaned = String(rawText)
-        .replace(/^```json\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-      parsed = JSON.parse(cleaned);
-    }
+    const parsed = await callGeminiJson({
+      apiKey: cfg.raw_api_key,
+      model: cfg.model,
+      systemPrompt,
+      userPrompt,
+      temperature: 0.35,
+    });
 
     const validIntents = new Set([
       "hot",
@@ -461,42 +417,14 @@ Transcript:
 ${transcript}`;
 
     try {
-      const res = await fetch(
-        `${GEMINI_API_BASE}/${encodeURIComponent(cfg.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.raw_api_key)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-            generationConfig: {
-              temperature: 0.2,
-              maxOutputTokens: 300,
-              responseMimeType: "application/json",
-            },
-          }),
-        }
-      );
-
-      if (!res.ok) {
-        return buildFallback();
-      }
-      const json = await res.json().catch(() => ({}));
-      const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawText) {
-        return buildFallback();
-      }
-
-      let parsed: any;
-      try {
-        parsed = JSON.parse(rawText);
-      } catch {
-        const cleaned = String(rawText)
-          .replace(/^```json\s*/i, "")
-          .replace(/```$/i, "")
-          .trim();
-        parsed = JSON.parse(cleaned);
-      }
+      const parsed = await callGeminiJson({
+        apiKey: cfg.raw_api_key,
+        model: cfg.model,
+        systemPrompt,
+        userPrompt,
+        temperature: 0.2,
+        maxOutputTokens: 300,
+      });
 
       const summary = String(parsed?.summary || "").trim();
       const rawDispId = parsed?.suggestedDispositionId ? String(parsed.suggestedDispositionId).trim() : null;

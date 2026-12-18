@@ -6,18 +6,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    let userId = request.nextUrl.searchParams.get("user_id") || undefined;
-
-    if (!userId && sessionId) {
-      const session = AuthService.getSession(sessionId);
-      if (session?.user?.id) userId = session.user.id;
+    const { session, errorResponse } = AuthService.requireAuth(request);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
-    if (!userId) {
-      // Default to first user or return empty
-      return NextResponse.json({ notifications: [], unreadCount: 0 });
-    }
+    const requestedUserId = request.nextUrl.searchParams.get("user_id") || undefined;
+    const userId =
+      requestedUserId && session.permissions.canViewAllLeads
+        ? requestedUserId
+        : session.user.id;
 
     const limit = parseInt(request.nextUrl.searchParams.get("limit") || "30", 10);
     const data = TasksService.getNotifications(userId, limit);
@@ -34,20 +32,16 @@ export async function GET(request: NextRequest) {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    let userId: string | undefined;
-
-    if (sessionId) {
-      const session = AuthService.getSession(sessionId);
-      if (session?.user?.id) userId = session.user.id;
+    const { session, errorResponse } = AuthService.requireAuth(request);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     const body = await request.json().catch(() => ({}));
-    const targetUserId = body.user_id || userId;
-
-    if (!targetUserId) {
-      return NextResponse.json({ error: "User ID required" }, { status: 400 });
-    }
+    const targetUserId =
+      body.user_id && session.permissions.canViewAllLeads
+        ? String(body.user_id)
+        : session.user.id;
 
     if (body.mark_all) {
       TasksService.markAllNotificationsRead(targetUserId);

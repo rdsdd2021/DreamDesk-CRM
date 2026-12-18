@@ -57,6 +57,12 @@ import {
   Calendar,
 } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
+import {
+  useCallOutcomeLogger,
+  formatCallDuration,
+  formatCallTimeAgo,
+  isCallInbound,
+} from "@/hooks/useCallOutcomeLogger";
 
 function InlineScoreCell({
   initialScore,
@@ -332,127 +338,39 @@ export function LeadsTable({
     disp: Disposition;
     isUnreach: boolean;
   } | null>(null);
-  const [recentCalls, setRecentCalls] = useState<any[]>([]);
-  const [unlinkedCalls, setUnlinkedCalls] = useState<any[]>([]);
-  const [refreshingCalls, setRefreshingCalls] = useState(false);
-  const [callSource, setCallSource] = useState<"callsync" | "other_phone">("callsync");
-  const [selectedCallLogId, setSelectedCallLogId] = useState<string>("auto");
-  const [selectedUnlinkedCallId, setSelectedUnlinkedCallId] = useState<string>("");
-  const [showCallSwitcher, setShowCallSwitcher] = useState(false);
-  const [selectedSubDispId, setSelectedSubDispId] = useState<string>("");
-  const [callbackDate, setCallbackDate] = useState<string>("");
-  const [callNotes, setCallNotes] = useState<string>("");
   const [savingQuickDisp, setSavingQuickDisp] = useState(false);
 
-  const fetchQuickCalls = async (lead: Lead) => {
-    setRefreshingCalls(true);
-    try {
-      const targetUserParam = lead.assigned_to
-        ? `&userId=${encodeURIComponent(lead.assigned_to)}`
-        : "";
-      const [res, unlinkedRes] = await Promise.all([
-        fetch(`/api/leads/${lead.id}/calls`),
-        fetch(`/api/callsync/unmatched?scope=mine_24h${targetUserParam}`),
-      ]);
-      if (res.ok) {
-        const data = await res.json();
-        setRecentCalls(Array.isArray(data.calls) ? data.calls : []);
-      }
-      if (unlinkedRes.ok) {
-        const uData = await unlinkedRes.json();
-        const uCalls = Array.isArray(uData.calls) ? uData.calls : [];
-        setUnlinkedCalls(uCalls);
-        if (uCalls.length === 0) {
-          setCallSource("callsync");
-          setSelectedUnlinkedCallId("");
-        } else {
-          setSelectedUnlinkedCallId((prev) =>
-            prev && uCalls.some((c: any) => String(c.id) === prev) ? prev : String(uCalls[0].id)
-          );
-        }
-      }
-    } catch {
-      // non-blocking
-    } finally {
-      setRefreshingCalls(false);
-    }
-  };
+  const {
+    recentCalls,
+    unlinkedCalls,
+    loadingCalls,
+    callSource,
+    setCallSource,
+    selectedCallLogId,
+    setSelectedCallLogId,
+    selectedUnlinkedCallId,
+    setSelectedUnlinkedCallId,
+    showCallSwitcher,
+    setShowCallSwitcher,
+    selectedSubDispId,
+    setSelectedSubDispId,
+    callbackDate,
+    setCallbackDate,
+    callNotes,
+    setCallNotes,
+    resetOutcomeForm,
+    fetchLeadCalls,
+    autoSelectedCall,
+    effectiveLinkedCall,
+    effectiveDurationTier,
+    explicitOrAutoCallId,
+  } = useCallOutcomeLogger();
 
   const openQuickDispDialog = (lead: Lead, disp: Disposition, isUnreach: boolean) => {
     setPendingQuickDisp({ lead, disp, isUnreach });
-    setRecentCalls([]);
-    setUnlinkedCalls([]);
-    setCallSource("callsync");
-    setSelectedCallLogId("auto");
-    setSelectedUnlinkedCallId("");
-    setShowCallSwitcher(false);
-    setSelectedSubDispId("");
-    setCallbackDate("");
-    setCallNotes("");
-    fetchQuickCalls(lead);
+    resetOutcomeForm({ clearCalls: true });
+    fetchLeadCalls({ leadId: lead.id, assignedTo: lead.assigned_to });
   };
-
-  const formatCallDuration = (sec: number) => {
-    const s = Math.max(0, Math.round(sec));
-    if (s < 60) return `${s}s`;
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
-  };
-
-  const formatCallTimeAgo = (isoString?: string | null) => {
-    if (!isoString) return "—";
-    try {
-      const date = new Date(isoString);
-      const diffSec = Math.floor((Date.now() - date.getTime()) / 1000);
-      if (diffSec < 60) return `${Math.max(0, diffSec)}s ago`;
-      const diffMin = Math.floor(diffSec / 60);
-      if (diffMin < 60) return `${diffMin}m ago`;
-      const diffHr = Math.floor(diffMin / 60);
-      if (diffHr < 24) return `${diffHr}h ago`;
-      return `${Math.floor(diffHr / 24)}d ago`;
-    } catch {
-      return "—";
-    }
-  };
-
-  const isCallInbound = (c: any) => {
-    const ct = String(c?.call_type || "").trim().toLowerCase();
-    return ct === "incoming" || ct === "inbound" || ct === "in" || ct.includes("incoming") || ct.includes("inbound");
-  };
-
-  const getCallDurationTier = (c: any): "unanswered" | "short_drop" | "connected" => {
-    if (c?.duration_tier === "unanswered" || c?.duration_tier === "short_drop" || c?.duration_tier === "connected") {
-      return c.duration_tier;
-    }
-    const sec = Number(c?.duration_sec || 0);
-    if (sec <= 0) return "unanswered";
-    if (sec < 5) return "short_drop";
-    return "connected";
-  };
-
-  const MATCH_WINDOW_MS = 20 * 60 * 1000;
-  const unloggedRecentCallsWithin20m = recentCalls
-    .filter((c) => {
-      if (c.is_already_logged || !c.call_timestamp) return false;
-      const ms = new Date(c.call_timestamp).getTime();
-      return Number.isFinite(ms) && Date.now() - ms <= MATCH_WINDOW_MS;
-    })
-    .sort((a, b) => new Date(b.call_timestamp).getTime() - new Date(a.call_timestamp).getTime());
-
-  const autoSelectedCall =
-    unloggedRecentCallsWithin20m.find((c) => Number(c.duration_sec || 0) >= 5) ||
-    unloggedRecentCallsWithin20m[0] ||
-    null;
-
-  const effectiveLinkedCall =
-    callSource !== "callsync" || selectedCallLogId === "none"
-      ? null
-      : selectedCallLogId === "auto"
-      ? autoSelectedCall
-      : recentCalls.find((c) => String(c.id) === selectedCallLogId) || null;
-
-  const effectiveDurationTier = effectiveLinkedCall ? getCallDurationTier(effectiveLinkedCall) : null;
 
   const handleSaveQuickDisp = async () => {
     if (!pendingQuickDisp || !onQuickDispositionChange) return;
@@ -470,15 +388,6 @@ export function LeadsTable({
       appToast.error("Select an unlinked phone number from your last 24h CallSync log.");
       return;
     }
-
-    const explicitOrAutoCallId =
-      callSource === "other_phone" || selectedCallLogId === "none"
-        ? undefined
-        : selectedCallLogId !== "auto"
-        ? Number(selectedCallLogId)
-        : autoSelectedCall
-        ? Number(autoSelectedCall.id)
-        : undefined;
 
     let notesToSave = callNotes.trim();
     if (selectedSubDispId) {
@@ -1709,7 +1618,7 @@ export function LeadsTable({
                           <>
                             <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                             <span className="text-xs text-muted-foreground">
-                              {refreshingCalls
+                              {loadingCalls
                                 ? "Checking CallSync..."
                                 : recentCalls.length === 0
                                 ? "Waiting for CallSync / No recent call"
@@ -1731,13 +1640,18 @@ export function LeadsTable({
                         )}
                         <button
                           type="button"
-                          onClick={() => fetchQuickCalls(pendingQuickDisp.lead)}
-                          disabled={refreshingCalls}
+                          onClick={() =>
+                            fetchLeadCalls({
+                              leadId: pendingQuickDisp.lead.id,
+                              assignedTo: pendingQuickDisp.lead.assigned_to,
+                            })
+                          }
+                          disabled={loadingCalls}
                           title="Refresh recent synced calls"
                           aria-label="Refresh recent synced calls"
                           className="h-6 w-6 rounded-md border border-border bg-background hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors disabled:opacity-50"
                         >
-                          <RotateCw className={cn("w-3 h-3", refreshingCalls && "animate-spin")} />
+                          <RotateCw className={cn("w-3 h-3", loadingCalls && "animate-spin")} />
                         </button>
                         {unlinkedCalls.length > 0 && (
                           <button

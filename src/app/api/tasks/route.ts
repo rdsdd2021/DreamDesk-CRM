@@ -10,12 +10,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    let currentUser = null;
-    if (sessionId) {
-      const session = AuthService.getSession(sessionId);
-      if (session) currentUser = session.user;
+    const { session, errorResponse } = AuthService.requireAuth(request);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
+    const currentUser = session.user;
 
     let counselorId = request.nextUrl.searchParams.get("counselor_id") || undefined;
     const priority = request.nextUrl.searchParams.get("priority") || undefined;
@@ -23,12 +22,7 @@ export async function GET(request: NextRequest) {
     const search = request.nextUrl.searchParams.get("search") || undefined;
 
     // Counselors only see their own tasks
-    if (
-      currentUser &&
-      (currentUser.role === "counselor" ||
-        currentUser.role === "senior_counselor" ||
-        currentUser.role === "telecaller")
-    ) {
+    if (!session.permissions.canViewAllLeads) {
       counselorId = currentUser.id;
     }
 
@@ -60,7 +54,7 @@ export async function GET(request: NextRequest) {
       filteredCallbacksUpcoming = filteredCallbacksUpcoming.filter(match);
     }
 
-    const shouldMaskPhone = !currentUser || (currentUser.role !== "admin" && currentUser.role !== "team_lead");
+    const shouldMaskPhone = !session.permissions.canViewAllLeads;
 
     // Map callbacks to task-compatible shapes with high priority
     const mapCallbackToTask = (c: any, isOverdue: boolean) => {
@@ -141,12 +135,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    let performedByName = "Admin";
-    if (sessionId) {
-      const session = AuthService.getSession(sessionId);
-      if (session?.user?.name) performedByName = session.user.name;
+    const { session, errorResponse } = AuthService.requireAuth(request);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
+    const performedByName = session.user.name || "Admin";
 
     const body = await request.json();
     const { lead_id, assigned_to, title, description, priority, due_date } = body;

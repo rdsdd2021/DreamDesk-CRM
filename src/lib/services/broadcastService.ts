@@ -238,19 +238,32 @@ export class BroadcastService {
       )
       .all(...params) as any[];
 
-    const breakdownStmt = db.prepare(`
-      SELECT response_action_label, COUNT(*) AS cnt
-      FROM broadcast_recipients
-      WHERE broadcast_id = ? AND response_action_label IS NOT NULL
-      GROUP BY response_action_label
-    `);
+    if (rows.length === 0) return [];
+
+    const ids = rows.map((r) => r.id);
+    const placeholders = ids.map(() => "?").join(",");
+    const breakdownRows = db
+      .prepare(
+        `
+        SELECT broadcast_id, response_action_label, COUNT(*) AS cnt
+        FROM broadcast_recipients
+        WHERE broadcast_id IN (${placeholders}) AND response_action_label IS NOT NULL
+        GROUP BY broadcast_id, response_action_label
+      `
+      )
+      .all(...ids) as { broadcast_id: number; response_action_label: string; cnt: number }[];
+
+    const breakdownMap = new Map<number, Record<string, number>>();
+    for (const br of breakdownRows) {
+      let map = breakdownMap.get(br.broadcast_id);
+      if (!map) {
+        map = {};
+        breakdownMap.set(br.broadcast_id, map);
+      }
+      map[br.response_action_label] = br.cnt;
+    }
 
     return rows.map((r) => {
-      const bRows = breakdownStmt.all(r.id) as { response_action_label: string; cnt: number }[];
-      const breakdown: Record<string, number> = {};
-      for (const br of bRows) {
-        breakdown[br.response_action_label] = br.cnt;
-      }
       return {
         id: r.id,
         title: r.title,
@@ -267,7 +280,7 @@ export class BroadcastService {
         created_at: r.created_at,
         read_count: r.read_count || 0,
         responded_count: r.responded_count || 0,
-        action_breakdown: breakdown,
+        action_breakdown: breakdownMap.get(r.id) || {},
       };
     });
   }

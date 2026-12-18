@@ -21,55 +21,35 @@ import {
   PresenceStatus,
   WorkspaceConfig,
 } from "@/types/crm";
-import { WorkspaceSettingsModal } from "@/components/crm/WorkspaceSettingsModal";
+import { AppModalsHost } from "@/components/crm/AppModalsHost";
 import { AppSidebar } from "@/components/layout/AppSidebar";
-import { CommandCenter } from "@/components/crm/CommandCenter";
 import { AnalyticsDashboard } from "@/components/crm/AnalyticsDashboard";
-import { CampaignsSchemaStudio } from "@/components/crm/CampaignsSchemaStudio";
 import { CampaignsWorkspace } from "@/components/crm/CampaignsWorkspace";
 import { PlaybookStudioWorkspace } from "@/components/crm/PlaybookStudioWorkspace";
 import { SchemaStudioWorkspace } from "@/components/crm/SchemaStudioWorkspace";
 import { WorkQueueTabs, WorkQueueId } from "@/components/crm/WorkQueueTabs";
-import { KeyboardShortcutsModal } from "@/components/crm/KeyboardShortcutsModal";
 import { DynamicFacetToolbar } from "@/components/crm/DynamicFacetToolbar";
 import { FilterSidebar } from "@/components/crm/FilterSidebar";
 import { LeadsTable } from "@/components/crm/LeadsTable";
 import { CompactKpiBar } from "@/components/crm/CompactKpiBar";
 import { UnifiedCommandBar } from "@/components/crm/UnifiedCommandBar";
-import { BulkActionBar } from "@/components/crm/BulkActionBar";
-import { BulkAssignModal } from "@/components/crm/BulkAssignModal";
-import { BulkTagsModal } from "@/components/crm/BulkTagsModal";
-import { BulkCampaignModal } from "@/components/crm/BulkCampaignModal";
-import { BulkFieldModal } from "@/components/crm/BulkFieldModal";
-import { ChangeImpactWarningModal, LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
+import { LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
 import { NotificationBell } from "@/components/crm/NotificationBell";
 import { DailyPresencePill } from "@/components/crm/DailyCheckinBanner";
 import { MorningCheckinGate } from "@/components/crm/MorningCheckinGate";
-import { EnhancedLeadDrawer } from "@/components/crm/EnhancedLeadDrawer";
-import { TasksModal } from "@/components/crm/TasksModal";
-import { DuplicatesModal } from "@/components/crm/DuplicatesModal";
-import { WhatsAppModal } from "@/components/crm/WhatsAppModal";
 import { WhatsAppInboxWorkspace } from "@/components/crm/WhatsAppInboxWorkspace";
 import { BroadcastsWorkspace } from "@/components/crm/BroadcastsWorkspace";
-import { ImportModal } from "@/components/crm/ImportModal";
-import { TeamModal } from "@/components/crm/TeamModal";
-import { ActivityLogsModal } from "@/components/crm/ActivityLogsModal";
 import { TasksWorkspace } from "@/components/crm/TasksWorkspace";
 import { TeamWorkspace } from "@/components/crm/TeamWorkspace";
 import { AssignmentReportsWorkspace } from "@/components/crm/AssignmentReportsWorkspace";
-import { BackgroundJobsTracker } from "@/components/crm/BackgroundJobsTracker";
 import { ImportWorkspace } from "@/components/crm/ImportWorkspace";
 import { ActivityWorkspace } from "@/components/crm/ActivityWorkspace";
 import { PoliciesWorkspace } from "@/components/crm/PoliciesWorkspace";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
-import { SystemDiagnosticsDrawer } from "@/components/crm/SystemDiagnosticsDrawer";
-import { ApiKeysDialog } from "@/components/crm/ApiKeysDialog";
-import { GlobalAiCopilotDrawer } from "@/components/crm/GlobalAiCopilotDrawer";
 import { GlobalErrorBoundary } from "@/components/ui/GlobalErrorBoundary";
 import { WorkspaceErrorBoundary } from "@/components/ui/WorkspaceErrorBoundary";
 import { NetworkStatusPill } from "@/components/ui/NetworkStatusPill";
 import { PaginationBar } from "@/components/crm/PaginationBar";
-import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -208,17 +188,12 @@ export default function CRMPage() {
 
   // Navigation & View State (persisted in localStorage so refresh resumes where you left off)
   const [currentView, setCurrentView] = useState<string>("leads");
-  const [studioTab, setStudioTab] = useState<"fields" | "campaigns" | "dispositions" | "matrix">("fields");
   const [viewHydrated, setViewHydrated] = useState(false);
 
   useEffect(() => {
     try {
       const savedView = localStorage.getItem("dreamdesk_current_view");
       if (savedView) setCurrentView(savedView);
-      const savedStudio = localStorage.getItem("dreamdesk_studio_tab");
-      if (savedStudio && ["fields", "campaigns", "dispositions", "matrix"].includes(savedStudio)) {
-        setStudioTab(savedStudio as any);
-      }
     } catch {
       // ignore
     } finally {
@@ -234,15 +209,6 @@ export default function CRMPage() {
       // ignore
     }
   }, [currentView, viewHydrated]);
-
-  useEffect(() => {
-    if (!viewHydrated) return;
-    try {
-      localStorage.setItem("dreamdesk_studio_tab", studioTab);
-    } catch {
-      // ignore
-    }
-  }, [studioTab, viewHydrated]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isCommandCenterOpen, setIsCommandCenterOpen] = useState(false);
   const [isDiagnosticsOpen, setIsDiagnosticsOpen] = useState(false);
@@ -264,16 +230,6 @@ export default function CRMPage() {
 
   useEffect(() => {
     if (!currentUser) return;
-    fetch("/api/setup", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.settings?.org_name) {
-          setOrgName(data.settings.org_name);
-        }
-      })
-      .catch(() => {
-        // non-blocking
-      });
     fetch("/api/workspace/config", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -299,7 +255,6 @@ export default function CRMPage() {
   const canAccessView = useCallback(
     (viewId: string) => {
       if (!permissions?.allowedViews) return viewId === "leads";
-      if (viewId === "studio") return permissions.allowedViews.includes("campaigns");
       return permissions.allowedViews.includes(viewId);
     },
     [permissions]
@@ -311,20 +266,6 @@ export default function CRMPage() {
     }
   }, [permissions, currentView, canAccessView]);
 
-  // Right Filter Sidebar State (persisted in localStorage after hydration)
-  const [filterSidebarOpen, setFilterSidebarOpen] = useState<boolean>(true);
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("dreamdesk_filter_sidebar_open");
-      if (saved !== null) {
-        setFilterSidebarOpen(saved === "true");
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
   // Adaptive mobile page size (15 leads on mobile to eliminate Android OOM crashes)
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -334,7 +275,6 @@ export default function CRMPage() {
 
   // Mobile Drawer State
   const [isMobileNavOpen, setIsMobileNavOpen] = useState(false);
-  const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
 
   const toggleFilterSidebar = () => {
     setFilterDrawerOpen((prev) => !prev);
@@ -439,9 +379,7 @@ export default function CRMPage() {
 
   // Modals & Sheets
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
-  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
-  const [isActivityModalOpen, setIsActivityModalOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isTasksModalOpen, setIsTasksModalOpen] = useState(false);
   const [isDuplicatesModalOpen, setIsDuplicatesModalOpen] = useState(false);
@@ -543,8 +481,10 @@ export default function CRMPage() {
   }, [selectedLeadForDetail]);
 
   // Restore active lead drawer if returning after a call intent or browser resume
+  const restoredDrawerRef = useRef(false);
   useEffect(() => {
-    if (!currentUser || selectedLeadForDetail) return;
+    if (restoredDrawerRef.current || !currentUser || selectedLeadForDetail) return;
+    restoredDrawerRef.current = true;
     try {
       const savedLeadId = sessionStorage.getItem("dreamdesk_active_lead_id");
       if (!savedLeadId) return;
@@ -591,7 +531,6 @@ export default function CRMPage() {
     isBulkCampaignModalOpen,
     isCommandCenterOpen,
     isDiagnosticsOpen,
-    isMobileFilterOpen,
     isMobileNavOpen,
     filterDrawerOpen,
     selectedLeadForDetail,
@@ -603,7 +542,6 @@ export default function CRMPage() {
     isBulkCampaignModalOpen,
     isCommandCenterOpen,
     isDiagnosticsOpen,
-    isMobileFilterOpen,
     isMobileNavOpen,
     filterDrawerOpen,
     selectedLeadForDetail,
@@ -631,10 +569,6 @@ export default function CRMPage() {
       }
       if (s.isDiagnosticsOpen) {
         setIsDiagnosticsOpen(false);
-        return "HANDLED";
-      }
-      if (s.isMobileFilterOpen) {
-        setIsMobileFilterOpen(false);
         return "HANDLED";
       }
       if (s.isMobileNavOpen) {
@@ -679,7 +613,6 @@ export default function CRMPage() {
     if (
       selectedLeadForDetail ||
       filterDrawerOpen ||
-      isMobileFilterOpen ||
       isMobileNavOpen ||
       isCommandCenterOpen
     ) {
@@ -688,13 +621,17 @@ export default function CRMPage() {
   }, [
     Boolean(selectedLeadForDetail),
     filterDrawerOpen,
-    isMobileFilterOpen,
     isMobileNavOpen,
     isCommandCenterOpen,
   ]);
 
   // Debounce search
+  const searchMountedRef = useRef(false);
   useEffect(() => {
+    if (!searchMountedRef.current) {
+      searchMountedRef.current = true;
+      if (search === "") return;
+    }
     const handler = setTimeout(() => {
       setDebouncedSearch(search);
       setPage(1);
@@ -945,6 +882,9 @@ export default function CRMPage() {
     }, []),
     onNotification: useCallback(() => {
       window.dispatchEvent(new CustomEvent("dreamdesk-notification-sync"));
+    }, []),
+    onVoiceBroadcast: useCallback(() => {
+      window.dispatchEvent(new CustomEvent("dreamdesk-vb-sync"));
     }, []),
     onTaskChange: useCallback(() => {
       if (currentView === "leads") fetchLeads(true);
@@ -1893,55 +1833,10 @@ export default function CRMPage() {
         </div>
       )}
 
-      {/* Global Command Center (Ctrl+K) */}
-      <CommandCenter
-        open={isCommandCenterOpen}
-        onOpenChange={setIsCommandCenterOpen}
-        allowedViews={permissions?.allowedViews}
-        canImportLeads={Boolean(permissions?.canImportLeads)}
-        onSelectView={(v) => {
-          if (!canAccessView(v)) return;
-          if (v === "fields") {
-            setStudioTab("fields");
-            setCurrentView("fields");
-          } else if (v === "campaigns") {
-            setStudioTab("campaigns");
-            setCurrentView("campaigns");
-          } else if (v === "dispositions") {
-            setStudioTab("dispositions");
-            setCurrentView("dispositions");
-          } else if (v === "studio") {
-            setStudioTab("campaigns");
-            setCurrentView("campaigns");
-          } else {
-            setCurrentView(v);
-          }
-        }}
-        onSelectLead={(l) => setSelectedLeadForDetail(l)}
-        onOpenImport={() => {
-          if (canAccessView("import") && permissions?.canImportLeads) {
-            setCurrentView("import");
-          }
-        }}
-      />
-
       {/* Modern Collapsible Sidebar */}
       <AppSidebar
         currentView={currentView}
-        onSelectView={(v) => {
-          if (v === "fields") {
-            setStudioTab("fields");
-            setCurrentView("fields");
-          } else if (v === "campaigns") {
-            setStudioTab("campaigns");
-            setCurrentView("campaigns");
-          } else if (v === "dispositions") {
-            setStudioTab("dispositions");
-            setCurrentView("dispositions");
-          } else {
-            setCurrentView(v);
-          }
-        }}
+        onSelectView={setCurrentView}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
         totalLeadsCount={totalCount}
@@ -2317,27 +2212,6 @@ export default function CRMPage() {
             </WorkspaceErrorBoundary>
           )}
 
-          {/* VIEW 4D: ARCHITECTURE LINKAGE STUDIO (FALLBACK/CROSS-MATRIX) */}
-          {currentView === "studio" && canAccessView("studio") && (
-            <WorkspaceErrorBoundary workspaceName="Linkage Studio">
-              <div className="max-w-7xl mx-auto">
-                <CampaignsSchemaStudio
-                  initialTab={studioTab}
-                  schemaMeta={schemaMeta}
-                  onSchemaChange={() => {
-                    loadMetaAndUsers();
-                    fetchLeads(true);
-                  }}
-                  onFilterByCampaign={(campaignId, campaignName) => {
-                    setSelectedFacets({ campaign_id: [campaignId] });
-                    setCurrentView("leads");
-                  }}
-                  totalLeadsCount={totalCount}
-                />
-              </div>
-            </WorkspaceErrorBoundary>
-          )}
-
           {/* VIEW 5: DEDICATED TASKS & SCHEDULED CALLBACKS WORKSPACE */}
           {currentView === "tasks" && canAccessView("tasks") && (
             <WorkspaceErrorBoundary workspaceName="Tasks & Scheduled Callbacks">
@@ -2462,369 +2336,101 @@ export default function CRMPage() {
       </div>
     </div>
 
-      {/* Floating Sticky Bulk Actions Bar */}
-      {!isTelecaller && (
-        <BulkActionBar
-          selectedCount={selectedLeadIds.length}
-          totalFilteredCount={totalFilteredCount}
-          isAllFilteredSelected={isAllFilteredSelected}
-          onSelectAllFiltered={handleSelectAllFiltered}
-          onClearSelection={handleClearSelection}
-          onOpenAssignModal={permissions?.canAssignLeads ? () => setIsAssignModalOpen(true) : undefined}
-          onBulkStatusChange={handleBulkStatusChange}
-          stageOptions={stageOptions}
-          onBulkDelete={permissions?.canDeleteLeads ? handleBulkDelete : undefined}
-          onExportCsv={permissions?.canExportLeads ? handleExportCsv : undefined}
-          campaigns={campaigns}
-          onBulkCampaignChange={handleBulkCampaignChange}
-          onOpenBulkCampaignModal={() => setIsBulkCampaignModalOpen(true)}
-          onOpenBulkTagsModal={() => setIsBulkTagsModalOpen(true)}
-          onOpenBulkFieldModal={currentUser?.role === "admin" ? () => setIsBulkFieldModalOpen(true) : undefined}
-        />
-      )}
-
-      {/* Bulk Assignment Modal */}
-      <BulkAssignModal
-        isOpen={isAssignModalOpen}
-        onClose={() => setIsAssignModalOpen(false)}
-        users={users}
-        selectedLeadIds={selectedLeadIds}
-        totalFilteredCount={totalFilteredCount}
-        isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={filterParamsObject}
+      <AppModalsHost
         currentUser={currentUser}
+        permissions={permissions}
+        canAccessView={canAccessView}
+        currentView={currentView}
+        setCurrentView={setCurrentView}
+        orgName={orgName}
+        setOrgName={setOrgName}
+        workspaceConfig={workspaceConfig}
+        setWorkspaceConfig={setWorkspaceConfig}
+        onLogout={handleLogout}
+        roleMode={roleMode}
+        activeCounselorId={activeCounselorId}
+        leads={leads}
+        setLeads={setLeads}
+        users={users}
+        schemaMeta={schemaMeta}
+        campaigns={campaigns}
+        dispositions={dispositions}
+        dispositionCategories={dispositionCategories}
+        stageOptions={stageOptions}
+        totalCount={totalCount}
+        totalFilteredCount={totalFilteredCount}
+        setTotalFilteredCount={setTotalFilteredCount}
+        summary={summary}
+        globalSummary={globalSummary}
+        selectedFacets={selectedFacets}
+        setSelectedFacets={setSelectedFacets}
+        setSearch={setSearch}
+        setPage={setPage}
+        isTelecaller={isTelecaller}
+        selectedLeadIds={selectedLeadIds}
+        isAllFilteredSelected={isAllFilteredSelected}
+        filterParamsObject={filterParamsObject}
+        onSelectAllFiltered={handleSelectAllFiltered}
+        onClearSelection={handleClearSelection}
+        onBulkStatusChange={handleBulkStatusChange}
+        onBulkDelete={handleBulkDelete}
+        onExportCsv={handleExportCsv}
+        onBulkCampaignChange={handleBulkCampaignChange}
         onAssignComplete={handleAssignComplete}
-      />
-
-      {/* Bulk Tags Modal */}
-      <BulkTagsModal
-        isOpen={isBulkTagsModalOpen}
-        onClose={() => setIsBulkTagsModalOpen(false)}
-        selectedLeadIds={selectedLeadIds}
-        totalFilteredCount={totalFilteredCount}
-        isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={filterParamsObject}
-        onTagsApplied={handleBulkTagsApplied}
-      />
-
-      {/* Bulk Campaign Re-attribution Modal */}
-      <BulkCampaignModal
-        isOpen={isBulkCampaignModalOpen}
-        onClose={() => setIsBulkCampaignModalOpen(false)}
-        campaigns={campaigns}
-        selectedLeadIds={selectedLeadIds}
-        totalFilteredCount={totalFilteredCount}
-        isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={filterParamsObject}
-        onCampaignApplied={(msg) => {
-          showToast(msg, "success");
-          handleClearSelection();
-          fetchLeads(true);
-          refreshCampaigns();
-        }}
-      />
-
-      <ChangeImpactWarningModal
-        isOpen={Boolean(inlineImpactState)}
-        onClose={() => {
-          if (!inlineImpactLoading) setInlineImpactState(null);
-        }}
-        onConfirm={async () => {
-          if (!inlineImpactState) return;
-          setInlineImpactLoading(true);
-          try {
-            await executeInlineFieldUpdate(
-              inlineImpactState.leadId,
-              inlineImpactState.field,
-              inlineImpactState.value
-            );
-            setInlineImpactState(null);
-          } finally {
-            setInlineImpactLoading(false);
-          }
-        }}
-        loading={inlineImpactLoading}
-        action="assign_change"
-        targetLabel={inlineImpactState?.targetLabel || ""}
-        sourceContext="table_inline"
-        preview={inlineImpactState?.preview || null}
-      />
-
-      {/* Admin Bulk Edit Field Modal */}
-      <BulkFieldModal
-        isOpen={isBulkFieldModalOpen}
-        onClose={() => setIsBulkFieldModalOpen(false)}
-        schemaMeta={schemaMeta}
-        selectedLeadIds={selectedLeadIds}
-        totalFilteredCount={totalFilteredCount}
-        isAllFilteredSelected={isAllFilteredSelected}
-        currentFilterParams={filterParamsObject}
-        onComplete={(msg) => {
-          showToast(msg, "success");
-          handleClearSelection();
-          fetchLeads(true);
-        }}
-        onError={(err) => showToast(err, "error")}
-      />
-
-      {/* Enhanced Multi-Tab Lead Drawer */}
-      <EnhancedLeadDrawer
-        lead={selectedLeadForDetail}
-        isOpen={Boolean(selectedLeadForDetail)}
-        onClose={() => {
-          setSelectedLeadForDetail(null);
-        }}
-        users={users}
-        schemaMeta={schemaMeta}
-        campaigns={campaigns}
-        currentUser={currentUser}
+        onBulkTagsApplied={handleBulkTagsApplied}
+        isCommandCenterOpen={isCommandCenterOpen}
+        setIsCommandCenterOpen={setIsCommandCenterOpen}
+        isAssignModalOpen={isAssignModalOpen}
+        setIsAssignModalOpen={setIsAssignModalOpen}
+        isBulkTagsModalOpen={isBulkTagsModalOpen}
+        setIsBulkTagsModalOpen={setIsBulkTagsModalOpen}
+        isBulkCampaignModalOpen={isBulkCampaignModalOpen}
+        setIsBulkCampaignModalOpen={setIsBulkCampaignModalOpen}
+        isBulkFieldModalOpen={isBulkFieldModalOpen}
+        setIsBulkFieldModalOpen={setIsBulkFieldModalOpen}
+        isTasksModalOpen={isTasksModalOpen}
+        setIsTasksModalOpen={setIsTasksModalOpen}
+        isTeamModalOpen={isTeamModalOpen}
+        setIsTeamModalOpen={setIsTeamModalOpen}
+        isShortcutsOpen={isShortcutsOpen}
+        setIsShortcutsOpen={setIsShortcutsOpen}
+        isDuplicatesModalOpen={isDuplicatesModalOpen}
+        setIsDuplicatesModalOpen={setIsDuplicatesModalOpen}
+        isMobileNavOpen={isMobileNavOpen}
+        setIsMobileNavOpen={setIsMobileNavOpen}
+        isDiagnosticsOpen={isDiagnosticsOpen}
+        setIsDiagnosticsOpen={setIsDiagnosticsOpen}
+        isWorkspaceSettingsOpen={isWorkspaceSettingsOpen}
+        setIsWorkspaceSettingsOpen={setIsWorkspaceSettingsOpen}
+        isApiKeysOpen={isApiKeysOpen}
+        setIsApiKeysOpen={setIsApiKeysOpen}
+        isAiCopilotOpen={isAiCopilotOpen}
+        setIsAiCopilotOpen={setIsAiCopilotOpen}
+        inlineImpactState={inlineImpactState}
+        setInlineImpactState={setInlineImpactState}
+        inlineImpactLoading={inlineImpactLoading}
+        setInlineImpactLoading={setInlineImpactLoading}
+        executeInlineFieldUpdate={executeInlineFieldUpdate}
+        selectedLeadForDetail={selectedLeadForDetail}
+        setSelectedLeadForDetail={setSelectedLeadForDetail}
+        whatsAppTargetLead={whatsAppTargetLead}
+        setWhatsAppTargetLead={setWhatsAppTargetLead}
         onUpdateLeadStatus={handleUpdateLeadStatus}
-        onAssignLead={handleAssignSingleLead}
-        onLeadUpdated={(rawUpdatedLead, isAdvancing) => {
-          if (!rawUpdatedLead) return;
-          lastLocalMutationRef.current = Date.now();
-          const updatedLead: Lead = (rawUpdatedLead as any).lead || rawUpdatedLead;
-          if (!updatedLead || !updatedLead.id) return;
-
-          if (!isAdvancing) {
-            setSelectedLeadForDetail(updatedLead);
-          }
-
-          if (activeQueue === "uncalled_today" || selectedFacets.calling_recency?.[0] === "uncalled_today") {
-            setLeads((prev) => prev.filter((l) => String(l.id) !== String(updatedLead.id)));
-            setTotalFilteredCount((prev) => Math.max(0, prev - 1));
-          } else {
-            setLeads((prev) =>
-              prev.map((l) => (String(l.id) === String(updatedLead.id) ? updatedLead : l))
-            );
-          }
-        }}
+        onAssignSingleLead={handleAssignSingleLead}
         onNextLead={handleNextLead}
         onPrevLead={handlePrevLead}
         hasPrevLead={hasPrevLead}
         hasNextLead={hasNextLead}
-        nextLeadId={currentLeadIndex >= 0 && currentLeadIndex < leads.length - 1 ? leads[currentLeadIndex + 1]?.id : undefined}
-        prevLeadId={currentLeadIndex > 0 ? leads[currentLeadIndex - 1]?.id : undefined}
-        leadIndex={globalLeadIndex}
-        totalLeadsCount={effectiveTotalCount}
-      />
-
-      {/* Scheduled Tasks & Callbacks Modal */}
-      <TasksModal
-        isOpen={isTasksModalOpen}
-        onClose={() => setIsTasksModalOpen(false)}
-        roleMode={roleMode}
-        activeCounselorId={activeCounselorId}
-        onSelectLeadById={async (leadId) => {
-          const found = leads.find((l) => l.id === leadId);
-          if (found) {
-            setSelectedLeadForDetail(found);
-          } else {
-            try {
-              const res = await fetch(`/api/leads?search=${leadId}&limit=1&include_facets=0`);
-              const data = await res.json();
-              if (data.leads && data.leads.length > 0) {
-                setSelectedLeadForDetail(data.leads[0]);
-              }
-            } catch (e) {
-              console.error("Failed to load lead by id:", e);
-            }
-          }
-          setIsTasksModalOpen(false);
-        }}
-      />
-
-      {/* CSV Import Modal */}
-      <ImportModal
-        isOpen={isImportModalOpen}
-        onClose={() => setIsImportModalOpen(false)}
-        onImportComplete={(count, newHeaders) => {
-          showToast(
-            `Imported ${count.toLocaleString()} leads! ${
-              newHeaders.length > 0
-                ? `Discovered new headers: ${newHeaders.join(", ")}`
-                : ""
-            }`,
-            "success"
-          );
-          fetchLeads(true);
-          refreshSchema();
-          refreshCampaigns();
-        }}
-      />
-
-      {/* Team Modal */}
-      <TeamModal
-        isOpen={isTeamModalOpen}
-        onClose={() => setIsTeamModalOpen(false)}
-        users={users}
-        totalAssignedLeads={summary.assignedCount}
-        currentUser={currentUser}
-        canManageTeam={permissions?.canManageTeam}
-        onUserAdded={() => {
-          refreshUsers();
-          showToast("Counselor added to team successfully", "success");
-        }}
-        onUserUpdated={() => {
-          refreshUsers();
-        }}
-      />
-
-      {/* Activity Logs Modal */}
-      <ActivityLogsModal
-        isOpen={isActivityModalOpen}
-        onClose={() => setIsActivityModalOpen(false)}
-      />
-
-      {/* Keyboard Shortcuts Cheat Sheet Modal */}
-      <KeyboardShortcutsModal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-      />
-
-      {/* Duplicates Radar & Merge Modal */}
-      <DuplicatesModal
-        isOpen={isDuplicatesModalOpen}
-        onClose={() => setIsDuplicatesModalOpen(false)}
-        onMergeComplete={(mergedCount) => {
-          showToast(`Successfully merged ${mergedCount} duplicate record${mergedCount === 1 ? "" : "s"}`, "success");
-          fetchLeads(true);
-        }}
-      />
-
-      {/* Shared WhatsApp Template Messenger Modal */}
-      <WhatsAppModal
-        isOpen={whatsAppTargetLead !== null}
-        onClose={() => setWhatsAppTargetLead(null)}
-        lead={whatsAppTargetLead}
-        currentUser={users.find((u) => u.id === activeCounselorId) || null}
-      />
-
-      {/* Mobile Navigation Drawer Sheet */}
-      <Sheet open={isMobileNavOpen} onOpenChange={setIsMobileNavOpen}>
-        <SheetContent side="right" className="p-0 w-72 sm:w-80 border-l border-border/80" showCloseButton={false}>
-          <SheetTitle className="sr-only">Navigation Menu</SheetTitle>
-          <SheetDescription className="sr-only">Main CRM navigation and workspace switcher</SheetDescription>
-          <AppSidebar
-            currentView={currentView}
-            onSelectView={(v) => {
-              if (v === "fields") {
-                setStudioTab("fields");
-                setCurrentView("fields");
-              } else if (v === "campaigns") {
-                setStudioTab("campaigns");
-                setCurrentView("campaigns");
-              } else if (v === "dispositions") {
-                setStudioTab("dispositions");
-                setCurrentView("dispositions");
-              } else {
-                setCurrentView(v);
-              }
-              setIsMobileNavOpen(false);
-            }}
-            collapsed={false}
-            onToggleCollapse={() => {}}
-            totalLeadsCount={totalCount}
-            unassignedCount={globalSummary.unassignedCount || summary.unassignedCount}
-            counselorsCount={users.length}
-            currentUser={currentUser}
-            allowedViews={permissions?.allowedViews}
-            onLogout={handleLogout}
-            orgName={orgName}
-            onOpenDiagnostics={() => {
-              setIsMobileNavOpen(false);
-              setIsDiagnosticsOpen(true);
-            }}
-            onOpenApiKeys={() => {
-              setIsMobileNavOpen(false);
-              setIsApiKeysOpen(true);
-            }}
-            isMobileDrawer={true}
-            onCloseMobileDrawer={() => setIsMobileNavOpen(false)}
-          />
-        </SheetContent>
-      </Sheet>
-
-
-      {/* Ergonomic Mobile Bottom Navigation Bar (Visible only on mobile screens) */}
-      <MobileBottomNav
-        currentView={currentView}
-        onSelectView={(v) => setCurrentView(v)}
-        onOpenSearch={() => setIsCommandCenterOpen(true)}
-        onOpenMobileMenu={() => setIsMobileNavOpen(true)}
-        pendingTasksCount={summary.statusBreakdown["Follow-up"] || 0}
-        myLeadsCount={summary.totalLeads}
-        allowedViews={permissions?.allowedViews}
-      />
-
-      {/* System Diagnostics & Database Health Drawer */}
-      <SystemDiagnosticsDrawer
-        isOpen={isDiagnosticsOpen}
-        onClose={() => setIsDiagnosticsOpen(false)}
-      />
-
-      {/* Workspace Domain & Terminology Modal */}
-      <WorkspaceSettingsModal
-        isOpen={isWorkspaceSettingsOpen}
-        onClose={() => setIsWorkspaceSettingsOpen(false)}
-        currentConfig={workspaceConfig}
-        onSaved={(updated) => {
-          setWorkspaceConfig(updated);
-          if (updated.workspace_name) setOrgName(updated.workspace_name);
-          loadMetaAndUsers();
-        }}
-      />
-
-      {/* External API Keys Management Modal */}
-      <ApiKeysDialog
-        open={isApiKeysOpen}
-        onOpenChange={setIsApiKeysOpen}
-      />
-
-      {/* Global CRM-Wide AI Copilot Drawer */}
-      <GlobalAiCopilotDrawer
-        isOpen={isAiCopilotOpen}
-        onOpenChange={setIsAiCopilotOpen}
-        currentUser={currentUser}
-        currentView={currentView}
-        onApplyFilters={(filters) => {
-          if (filters.view && canAccessView(filters.view)) {
-            setCurrentView(filters.view);
-          } else {
-            setCurrentView("leads");
-          }
-          if (filters.search !== undefined) setSearch(filters.search);
-          const nextFacets: Record<string, string[]> = {};
-          if (filters.facets && typeof filters.facets === "object") {
-            for (const [k, vals] of Object.entries(filters.facets)) {
-              if (Array.isArray(vals) && vals.length > 0) nextFacets[k] = vals;
-            }
-          }
-          if (filters.status && filters.status.length > 0) nextFacets.status = filters.status;
-          if (filters.campaign && filters.campaign.length > 0) nextFacets.campaign_id = filters.campaign;
-          if (filters.campaign_id && filters.campaign_id.length > 0) nextFacets.campaign_id = filters.campaign_id;
-          if (filters.assigned_to && filters.assigned_to.length > 0) nextFacets.assigned_to = filters.assigned_to;
-          if (filters.disposition_id && filters.disposition_id.length > 0) nextFacets.disposition_id = filters.disposition_id;
-          if (filters.tags && filters.tags.length > 0) nextFacets.tags = filters.tags;
-          if (filters.calling_recency) nextFacets.calling_recency = [filters.calling_recency];
-          if (Object.keys(nextFacets).length > 0) {
-            setSelectedFacets(nextFacets);
-          }
-          setPage(1);
-        }}
-        onActionExecuted={(_actionType, message) => {
-          showToast(message, "success");
-          fetchLeads(true);
-          refreshUsers();
-        }}
-      />
-
-      {/* Non-Blocking Server Background Jobs Tracker */}
-      <BackgroundJobsTracker
-        onJobCompleted={() => {
-          fetchLeads(true);
-          refreshUsers();
-        }}
+        currentLeadIndex={currentLeadIndex}
+        globalLeadIndex={globalLeadIndex}
+        effectiveTotalCount={effectiveTotalCount}
+        activeQueue={activeQueue}
+        lastLocalMutationRef={lastLocalMutationRef}
+        showToast={showToast}
+        fetchLeads={fetchLeads}
+        refreshUsers={refreshUsers}
+        refreshCampaigns={refreshCampaigns}
+        loadMetaAndUsers={loadMetaAndUsers}
       />
     </div>
       </MorningCheckinGate>

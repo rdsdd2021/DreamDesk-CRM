@@ -259,7 +259,11 @@ export function WhatsAppInboxWorkspace({
 
   useEffect(() => {
     loadConversations();
-    const timer = setInterval(loadConversations, 20000);
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadConversations();
+      }
+    }, 20000);
     const onWaSync = () => {
       loadConversations();
     };
@@ -294,7 +298,11 @@ export function WhatsAppInboxWorkspace({
     setShowAiPanel(false);
     setAiAssist(null);
     setAiError(null);
-    const threadTimer = setInterval(() => loadThread(selectedConvId, true), 20000);
+    const threadTimer = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadThread(selectedConvId, true);
+      }
+    }, 20000);
     const onWaSync = () => {
       loadThread(selectedConvId, true);
     };

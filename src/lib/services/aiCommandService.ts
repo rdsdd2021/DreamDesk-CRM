@@ -3,6 +3,8 @@ import { AiCopilotService } from "@/lib/services/aiCopilotService";
 import { DailyOpsService } from "@/lib/services/dailyOpsService";
 import { LeadsService } from "@/lib/services/leadsService";
 import { SyncService } from "@/lib/services/syncService";
+import { getIstDateString } from "@/lib/utils/callAnalytics";
+import { callGeminiJson as callGeminiJsonApi } from "@/lib/utils/geminiClient";
 import {
   AiCommandResponse,
   AiProposedAction,
@@ -12,8 +14,6 @@ import {
   PresenceStatus,
   User,
 } from "@/types/crm";
-
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 function isOpsRole(user: User): boolean {
   return ["admin", "team_lead"].includes(user.role);
@@ -149,45 +149,18 @@ async function callGeminiJson(systemPrompt: string, userPrompt: string): Promise
     );
   }
 
-  const res = await fetch(
-    `${GEMINI_API_BASE}/${encodeURIComponent(cfg.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.raw_api_key)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.25,
-          responseMimeType: "application/json",
-        },
-      }),
-    }
-  );
-
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(json?.error?.message || `Gemini API error (HTTP ${res.status})`);
-  }
-
-  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) throw new Error("Gemini returned an empty response.");
-
-  try {
-    return JSON.parse(rawText);
-  } catch {
-    const cleaned = String(rawText)
-      .replace(/^```json\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-    return JSON.parse(cleaned);
-  }
+  return callGeminiJsonApi({
+    apiKey: cfg.raw_api_key,
+    model: cfg.model,
+    systemPrompt,
+    userPrompt,
+  });
 }
 
 function getScopedMetrics(user: User, prompt?: string) {
   const db = getDatabase();
   const ops = isOpsRole(user);
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getIstDateString();
 
   // Pull cached facets (all schema fields + unique values + counts)
   const leadsMetaRes = LeadsService.getLeads(
@@ -199,7 +172,7 @@ function getScopedMetrics(user: User, prompt?: string) {
 
   const schemaAndFacets = allFacets.map((fg) => {
     const opts = fg.options || [];
-    const maxToSend = 250;
+    const maxToSend = 10;
     const head = opts.slice(0, maxToSend).map((o) => `${o.value} (${o.count})`);
     return {
       key: fg.key_name,
@@ -230,8 +203,8 @@ function getScopedMetrics(user: User, prompt?: string) {
     uniqueTags = db
       .prepare(
         ops
-          ? `SELECT j.value as tag, COUNT(*) as count FROM leads, json_each(leads.tags) j WHERE leads.tags IS NOT NULL AND leads.tags != '[]' GROUP BY j.value ORDER BY count DESC LIMIT 100`
-          : `SELECT j.value as tag, COUNT(*) as count FROM leads, json_each(leads.tags) j WHERE leads.assigned_to = ? AND leads.tags IS NOT NULL AND leads.tags != '[]' GROUP BY j.value ORDER BY count DESC LIMIT 100`
+          ? `SELECT j.value as tag, COUNT(*) as count FROM leads, json_each(leads.tags) j WHERE leads.tags IS NOT NULL AND leads.tags != '[]' GROUP BY j.value ORDER BY count DESC LIMIT 20`
+          : `SELECT j.value as tag, COUNT(*) as count FROM leads, json_each(leads.tags) j WHERE leads.assigned_to = ? AND leads.tags IS NOT NULL AND leads.tags != '[]' GROUP BY j.value ORDER BY count DESC LIMIT 20`
       )
       .all(...(ops ? [] : [user.id])) as any[];
   } catch {
@@ -346,9 +319,13 @@ function getScopedMetrics(user: User, prompt?: string) {
     try {
       recentAssignmentBatches = db
         .prepare(
-          `SELECT id, name, mode, filter_summary, total_assigned, created_by_name, created_at
-           FROM assignment_batches
-           ORDER BY created_at DESC
+          `SELECT ab.id, ab.name, ab.mode, ab.filter_summary,
+                  COUNT(DISTINCT abm.lead_id) as total_assigned,
+                  ab.created_by_name, ab.created_at
+           FROM assignment_batches ab
+           LEFT JOIN assignment_batch_members abm ON abm.batch_id = ab.id
+           GROUP BY ab.id
+           ORDER BY ab.created_at DESC
            LIMIT 10`
         )
         .all() as any[];
@@ -375,7 +352,8 @@ function getScopedMetrics(user: User, prompt?: string) {
          FROM lead_activities
          WHERE created_at >= datetime('now', '-7 days')
          GROUP BY date(created_at), COALESCE(performed_by_name, 'System'), activity_type
-         ORDER BY day DESC, count DESC`
+         ORDER BY day DESC, count DESC
+         LIMIT 15`
       )
       .all() as any[];
 
@@ -386,10 +364,10 @@ function getScopedMetrics(user: User, prompt?: string) {
                 COUNT(*) as count
          FROM lead_activities
          WHERE created_at >= datetime('now', '-7 days')
-           AND activity_type IN ('call_outcome', 'disposition', 'status_change')
+           AND activity_type IN ('call_attempt', 'disposition', 'stage_change')
          GROUP BY COALESCE(performed_by_name, 'System'), COALESCE(new_value, title)
          ORDER BY count DESC
-         LIMIT 100`
+         LIMIT 20`
       )
       .all() as any[];
 
@@ -451,7 +429,7 @@ Return strictly valid JSON:
 }
 Include 3 to 4 highlights.`;
 
-    const parsed = await callGeminiJson(systemPrompt, JSON.stringify(metrics, null, 2));
+    const parsed = await callGeminiJson(systemPrompt, JSON.stringify(metrics));
     return {
       answer: String(parsed?.answer || "Ready for your shift."),
       highlights: Array.isArray(parsed?.highlights)
@@ -487,8 +465,8 @@ Include 3 to 4 highlights.`;
 Current user: "${params.user.name}" (role: "${params.user.role}", isOps: ${ops}, currentView: "${params.currentView || "leads"}").
 
 ${historyText ? `Recent Conversation History (use this to resolve follow-ups like "break it down day wise" or "assign those"):\n${historyText}\n` : ""}
-Live CRM Context (schema fields, ALL unique facet values + counts, fuzzy prompt matches, users, 7-day day-wise caller report, and history):
-${JSON.stringify(metrics, null, 2)}
+Live CRM Context (schema fields, top unique facet values + counts, fuzzy prompt matches, users, 7-day day-wise caller report, and history):
+${JSON.stringify(metrics)}
 
 CRITICAL FILTERING & ADAPTIVE UI RULES:
 - Always check "promptFacetMatches" and "schemaAndFacets" FIRST!

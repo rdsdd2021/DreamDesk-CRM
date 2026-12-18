@@ -7,12 +7,14 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
   try {
-    const sessionId = req.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user || null;
-    let performedByName = currentUser?.name || "Admin";
+    const { session, errorResponse } = AuthService.requireAuth(req);
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+    }
+    const currentUser = session.user;
+    const performedByName = currentUser.name || "Admin";
 
-    if (session && !session.permissions.canManageCampaigns && !session.permissions.canAssignLeads) {
+    if (!session.permissions.canManageCampaigns && !session.permissions.canAssignLeads) {
       return NextResponse.json(
         { error: "Access denied. Insufficient permissions to re-attribute campaigns." },
         { status: 403 }

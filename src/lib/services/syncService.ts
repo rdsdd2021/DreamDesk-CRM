@@ -74,14 +74,15 @@ class SyncEventBus {
     // If memory buffer didn't have events or was empty, check SQLite activity_logs
     try {
       const db = getDatabase();
+      const sinceIso = new Date(sinceTimestamp).toISOString().replace("T", " ").slice(0, 19);
       const rows = db
         .prepare(
           `SELECT id, action_type, description, affected_count, created_at, performed_by
            FROM activity_logs 
-           WHERE strftime('%s', created_at) * 1000 > ?
+           WHERE created_at > ?
            ORDER BY created_at ASC LIMIT 50`
         )
-        .all(sinceTimestamp) as any[];
+        .all(sinceIso) as any[];
 
       return rows.map((r) => ({
         id: `db-${r.id}`,

@@ -1,8 +1,7 @@
 import { getDatabase } from "@/lib/db/database";
 import { AiCopilotService } from "@/lib/services/aiCopilotService";
+import { callGeminiJson as callGeminiJsonApi } from "@/lib/utils/geminiClient";
 import { LeadAiBriefResult, LeadAiParseNotesResult, User } from "@/types/crm";
-
-const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
 
 async function callGeminiJson(systemPrompt: string, userPrompt: string): Promise<any> {
   const cfg = AiCopilotService.getRawSettings();
@@ -15,39 +14,12 @@ async function callGeminiJson(systemPrompt: string, userPrompt: string): Promise
     );
   }
 
-  const res = await fetch(
-    `${GEMINI_API_BASE}/${encodeURIComponent(cfg.model || "gemini-2.5-flash")}:generateContent?key=${encodeURIComponent(cfg.raw_api_key)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.25,
-          responseMimeType: "application/json",
-        },
-      }),
-    }
-  );
-
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(json?.error?.message || `Gemini API error (HTTP ${res.status})`);
-  }
-
-  const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) throw new Error("Gemini returned an empty response.");
-
-  try {
-    return JSON.parse(rawText);
-  } catch {
-    const cleaned = String(rawText)
-      .replace(/^```json\s*/i, "")
-      .replace(/```$/i, "")
-      .trim();
-    return JSON.parse(cleaned);
-  }
+  return callGeminiJsonApi({
+    apiKey: cfg.raw_api_key,
+    model: cfg.model,
+    systemPrompt,
+    userPrompt,
+  });
 }
 
 export const AiLeadCopilotService = {

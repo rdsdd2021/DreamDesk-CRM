@@ -5,7 +5,11 @@ import { JobsService } from "@/lib/services/jobsService";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const { errorResponse } = AuthService.requireAuth(req, "canAssignLeads");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
   try {
     const rules = LeadsService.getAssignmentRules();
     return NextResponse.json(rules);
@@ -17,13 +21,9 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const sessionId = req.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    if (session && !session.permissions.canAssignLeads) {
-      return NextResponse.json(
-        { error: "Access denied. Insufficient permissions to distribute leads." },
-        { status: 403 }
-      );
+    const { session, errorResponse } = AuthService.requireAuth(req, "canAssignLeads");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
     }
 
     let count = 250;
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       jobType: "auto_distribute",
       title: `Auto-Distribute up to ${count.toLocaleString()} Leads`,
       totalItems: count,
-      createdBy: session?.user || null,
+      createdBy: session.user,
       run: async ({ updateProgress }) => {
         const result = LeadsService.autoDistributeLeads(count);
         updateProgress(result.totalAssigned, result.totalAssigned, 0, result.totalAssigned);

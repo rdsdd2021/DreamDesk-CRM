@@ -27,9 +27,11 @@ function countCsvRowsFast(filePath: string): Promise<number> {
 
 export async function POST(request: NextRequest) {
   try {
-    const sessionId = request.cookies.get("dreamdesk_session")?.value;
-    const session = sessionId ? AuthService.getSession(sessionId) : null;
-    const currentUser = session?.user || null;
+    const { session, errorResponse } = AuthService.requireAuth(request, "canImportLeads");
+    if (errorResponse) {
+      return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+    }
+    const currentUser = session.user;
 
     const contentType = request.headers.get("content-type") || "";
 

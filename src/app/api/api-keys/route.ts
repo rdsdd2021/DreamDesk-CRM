@@ -4,12 +4,9 @@ import { AuthService } from "@/lib/services/authService";
 import { getDatabase } from "@/lib/db/database";
 
 export async function GET(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
   const db = getDatabase();
@@ -27,12 +24,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
   const body = await request.json().catch(() => ({}));
@@ -76,12 +70,9 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Admin access required" }, { status: 403 });
   }
 
   const id = request.nextUrl.searchParams.get("id");

@@ -7,9 +7,11 @@ import { logServerError } from "@/lib/db/database";
 import { BulkAssignRequest } from "@/types/crm";
 
 export async function POST(request: NextRequest) {
-  const sessionId = request.cookies.get("dreamdesk_session")?.value;
-  const session = sessionId ? AuthService.getSession(sessionId) : null;
-  const currentUser = session?.user || null;
+  const { session, errorResponse } = AuthService.requireAuth(request, "canAssignLeads");
+  if (errorResponse) {
+    return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
+  }
+  const currentUser = session.user;
 
   try {
     const body = (await request.json()) as BulkAssignRequest & { async?: boolean };

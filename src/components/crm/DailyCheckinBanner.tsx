@@ -129,10 +129,44 @@ export function DailyPresencePill({
     return () => window.removeEventListener("daily-ops-updated", onUpdated);
   }, [load, initialCheckin]);
 
+  const needsLiveSeconds = checkin?.presence_status === "break";
+
   useEffect(() => {
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    let timer: ReturnType<typeof setInterval> | null = null;
+
+    const startTimer = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
+        return;
+      }
+      const intervalMs = needsLiveSeconds ? 1000 : 30000;
+      timer = setInterval(() => {
+        if (typeof document === "undefined" || document.visibilityState === "visible") {
+          setNowMs(Date.now());
+        }
+      }, intervalMs);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        setNowMs(Date.now());
+        startTimer();
+      } else if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+
+    startTimer();
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      if (timer) clearInterval(timer);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [needsLiveSeconds]);
 
   const handleChange = async (next: PresenceStatus) => {
     if (next === "wrap_up") {

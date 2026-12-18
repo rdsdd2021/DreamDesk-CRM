@@ -13,7 +13,7 @@ export async function POST(
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
 
-  if (session.user.role !== "admin" && session.user.role !== "team_lead") {
+  if (!session.permissions.canManageTeam) {
     return NextResponse.json({ error: "Only Admin or Team Lead can nudge overdue tasks" }, { status: 403 });
   }
 

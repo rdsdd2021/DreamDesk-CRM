@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge, StatusDotTone } from "@/components/ui/StatusDotBadge";
+import { CallSyncAutoRulesCard } from "@/components/crm/CallSyncAutoRulesCard";
 import {
   PhoneCall,
   PhoneMissed,
@@ -641,6 +642,8 @@ export function CallSyncPanel({
                   )}
                 </div>
               )}
+
+              <CallSyncAutoRulesCard />
             </div>
           )}
 

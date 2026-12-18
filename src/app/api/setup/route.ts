@@ -41,14 +41,14 @@ export async function GET(request: NextRequest) {
 
   const settings = getOrInitCrmSettings();
 
-  if (session.user.role !== "admin") {
+  if (!session.permissions.canManagePolicies) {
     return NextResponse.json({ settings });
   }
 
   const db = getDatabase();
   const usersCount = (db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number }).c;
   const counselorsCount = (
-    db.prepare("SELECT COUNT(*) as c FROM users WHERE role = 'telecaller'").get() as { c: number }
+    db.prepare("SELECT COUNT(*) as c FROM users WHERE role IN ('telecaller', 'counselor', 'senior_counselor')").get() as { c: number }
   ).c;
   const schemaCount = (
     db.prepare("SELECT COUNT(*) as c FROM lead_schema_meta WHERE is_visible = 1").get() as { c: number }
@@ -94,12 +94,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { errorResponse } = AuthService.requireAuth(request, "canManagePolicies");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
-  }
-  if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Only Admins can update CRM setup settings." }, { status: 403 });
   }
 
   try {

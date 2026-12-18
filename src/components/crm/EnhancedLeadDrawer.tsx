@@ -6,9 +6,6 @@ import { Lead, User, SchemaMeta, Disposition, DispositionCategory, Campaign, Lea
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
 } from "@/components/ui/sheet";
 import {
   Dialog,
@@ -37,6 +34,9 @@ import { LeadTimeline } from "@/components/crm/LeadTimeline";
 import { LeadProfileHealthCard } from "@/components/crm/LeadProfileHealthCard";
 import { LeadAiCopilotBar } from "@/components/crm/LeadAiCopilotBar";
 import { ChangeImpactWarningModal, LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
+import { LeadDrawerHeader } from "@/components/crm/lead-drawer/LeadDrawerHeader";
+import { LeadDetailsTab } from "@/components/crm/lead-drawer/LeadDetailsTab";
+import { LeadContactsModal } from "@/components/crm/lead-drawer/LeadContactsModal";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -109,6 +109,13 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
+import {
+  useCallOutcomeLogger,
+  formatCallDuration,
+  getCallDurationTier,
+  isCallInbound,
+  clearUnmatchedCallCache,
+} from "@/hooks/useCallOutcomeLogger";
 
 interface EnhancedLeadDrawerProps {
   lead: Lead | null;
@@ -129,6 +136,8 @@ interface EnhancedLeadDrawerProps {
   prevLeadId?: number;
   leadIndex?: number;
   totalLeadsCount?: number;
+  initialDispositions?: Disposition[];
+  initialCategories?: DispositionCategory[];
 }
 
 // Module-level caches for instant lead swiping & zero redundant metadata/sync requests
@@ -164,7 +173,6 @@ const setLeadCacheEntry = (leadId: number, entry: Partial<CachedLeadDrawerData>)
 
 let categoriesCache: { data: DispositionCategory[]; ts: number } | null = null;
 const dispositionsCache = new Map<string, { data: Disposition[]; ts: number }>();
-const unmatchedCache = new Map<string, { calls: any[]; ts: number }>();
 let lastBackgroundCallSyncTs = 0;
 
 const PRESET_TAGS = [
@@ -197,13 +205,14 @@ export function EnhancedLeadDrawer({
   prevLeadId,
   leadIndex,
   totalLeadsCount,
+  initialDispositions,
+  initialCategories,
 }: EnhancedLeadDrawerProps) {
   const [activeTab, setActiveTab] = useState<"overview" | "activity" | "calls" | "voice_broadcast" | "whatsapp" | "notes" | "details">("overview");
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [waOverridePhone, setWaOverridePhone] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [fieldSearchQuery, setFieldSearchQuery] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const [swipeOffsetX, setSwipeOffsetX] = useState(0);
   const touchSwipeRef = useRef<{
@@ -255,27 +264,49 @@ export function EnhancedLeadDrawer({
   const [impactConfirmLoading, setImpactConfirmLoading] = useState(false);
 
   // Call & Disposition Logging State
-  const [campaignDispositions, setCampaignDispositions] = useState<Disposition[]>([]);
-  const [categories, setCategories] = useState<DispositionCategory[]>([]);
+  const [campaignDispositions, setCampaignDispositions] = useState<Disposition[]>(
+    () => initialDispositions ?? []
+  );
+  const [categories, setCategories] = useState<DispositionCategory[]>(
+    () => initialCategories ?? []
+  );
   const [selectedDispId, setSelectedDispId] = useState<string>("");
-  const [selectedSubDispId, setSelectedSubDispId] = useState<string>("");
-  const [callbackDate, setCallbackDate] = useState<string>("");
-  const [callNotes, setCallNotes] = useState("");
   const [savingDisp, setSavingDisp] = useState(false);
   const [successToast, setSuccessToast] = useState(false);
   const [loggingUnreachableId, setLoggingUnreachableId] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState("Call disposition and note saved successfully!");
-  const [recentCalls, setRecentCalls] = useState<any[]>([]);
-  const [unlinkedCalls, setUnlinkedCalls] = useState<any[]>([]);
-  const [selectedUnlinkedCallId, setSelectedUnlinkedCallId] = useState<string>("");
-  const [selectedCallLogId, setSelectedCallLogId] = useState<string>("auto");
-  const [refreshingCalls, setRefreshingCalls] = useState(false);
-  const [showCallSwitcher, setShowCallSwitcher] = useState(false);
   const [playingCallId, setPlayingCallId] = useState<number | null>(null);
-  const [callSource, setCallSource] = useState<"callsync" | "other_phone">("callsync");
   const [otherPhoneChannel, setOtherPhoneChannel] = useState<
     "personal_sim" | "whatsapp" | "alternate_number" | "in_person"
   >("personal_sim");
+
+  const {
+    recentCalls,
+    setRecentCalls,
+    unlinkedCalls,
+    loadingCalls: refreshingCalls,
+    setLoadingCalls: setRefreshingCalls,
+    callSource,
+    setCallSource,
+    selectedCallLogId,
+    setSelectedCallLogId,
+    selectedUnlinkedCallId,
+    setSelectedUnlinkedCallId,
+    showCallSwitcher,
+    setShowCallSwitcher,
+    selectedSubDispId,
+    setSelectedSubDispId,
+    callbackDate,
+    setCallbackDate,
+    callNotes,
+    setCallNotes,
+    resetOutcomeForm,
+    fetchLeadCalls,
+    autoSelectedCall,
+    effectiveLinkedCall,
+    effectiveDurationTier,
+    otherConnectedUnloggedCall,
+  } = useCallOutcomeLogger();
 
   // Dynamic Call Outcome & Gatekeeper Navigation Lock State
   const [callOutcomePending, setCallOutcomePending] = useState(false);
@@ -323,59 +354,15 @@ export function EnhancedLeadDrawer({
   const fetchRecentCalls = async (leadId?: number, signal?: AbortSignal, forceUnmatched = false) => {
     const id = leadId ?? lead?.id;
     if (!id) return;
-    setRefreshingCalls(true);
-    try {
-      const targetUserKey = lead?.assigned_to || "__all__";
-      const targetUserParam = lead?.assigned_to
-        ? `&userId=${encodeURIComponent(lead.assigned_to)}`
-        : "";
-      const cachedUnmatched = !forceUnmatched ? unmatchedCache.get(targetUserKey) : undefined;
-      const useCachedUnmatched = cachedUnmatched && Date.now() - cachedUnmatched.ts < 15_000;
-
-      const [res, unlinkedRes] = await Promise.all([
-        fetch(`/api/leads/${id}/calls`, { signal }),
-        useCachedUnmatched
-          ? Promise.resolve(null)
-          : fetch(`/api/callsync/unmatched?scope=mine_24h${targetUserParam}`, { signal }),
-      ]);
-      if (signal?.aborted || activeLeadIdRef.current !== id) return;
-
-      if (res.ok) {
-        const data = await res.json();
-        if (signal?.aborted || activeLeadIdRef.current !== id) return;
-        const calls = Array.isArray(data.calls) ? data.calls : [];
-        setRecentCalls(calls);
-        setLeadCacheEntry(id, { calls });
-      }
-
-      const applyUnmatched = (uCalls: any[]) => {
-        if (signal?.aborted || activeLeadIdRef.current !== id) return;
-        setUnlinkedCalls(uCalls);
-        if (uCalls.length === 0) {
-          setCallSource("callsync");
-          setSelectedUnlinkedCallId("");
-        } else {
-          setSelectedUnlinkedCallId((prev) =>
-            prev && uCalls.some((c: any) => String(c.id) === prev) ? prev : String(uCalls[0].id)
-          );
-        }
-      };
-
-      if (useCachedUnmatched && cachedUnmatched) {
-        applyUnmatched(cachedUnmatched.calls);
-      } else if (unlinkedRes && unlinkedRes.ok) {
-        const uData = await unlinkedRes.json();
-        const uCalls = Array.isArray(uData.calls) ? uData.calls : [];
-        unmatchedCache.set(targetUserKey, { calls: uCalls, ts: Date.now() });
-        applyUnmatched(uCalls);
-      }
-    } catch {
-      // non-blocking (includes AbortError)
-    } finally {
-      if (!signal?.aborted && activeLeadIdRef.current === id) {
-        setRefreshingCalls(false);
-      }
-    }
+    await fetchLeadCalls({
+      leadId: id,
+      assignedTo: lead?.assigned_to,
+      signal,
+      forceUnmatched,
+      useUnmatchedCache: true,
+      isActive: (targetId) => activeLeadIdRef.current === targetId,
+      onCallsLoaded: (targetId, calls) => setLeadCacheEntry(targetId, { calls }),
+    });
   };
 
   const fetchLockStatus = async (leadId?: number, signal?: AbortSignal) => {
@@ -449,19 +436,10 @@ export function EnhancedLeadDrawer({
 
   // Multi-Contact / Guardian-to-Student Handoff State
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
-  const [newContactPhone, setNewContactPhone] = useState("");
-  const [newContactLabel, setNewContactLabel] = useState<string>("Student");
-  const [makeNewContactPrimary, setMakeNewContactPrimary] = useState<boolean>(true);
-  const [savingContact, setSavingContact] = useState(false);
   const [switchingContactId, setSwitchingContactId] = useState<string | null>(null);
-  const [duplicateContactNotice, setDuplicateContactNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setIsAddContactOpen(false);
-    setNewContactPhone("");
-    setNewContactLabel("Student");
-    setMakeNewContactPrimary(true);
-    setDuplicateContactNotice(null);
     setWaOverridePhone(null);
     setCallOutcomePending(false);
   }, [lead?.id]);
@@ -495,57 +473,6 @@ export function EnhancedLeadDrawer({
     if (!lead?.id) return;
     setWaOverridePhone(phone || null);
     setActiveTab("whatsapp");
-  };
-
-  const handleSaveContactHandoff = async () => {
-    if (!lead?.id) return;
-    const trimmed = newContactPhone.trim();
-    if (!trimmed) {
-      appToast.error("Please enter a phone number.");
-      return;
-    }
-    setSavingContact(true);
-    setDuplicateContactNotice(null);
-    try {
-      const { data, error } = await ApiClient.fetchJson<{
-        success: boolean;
-        lead: Lead;
-        duplicateMatches?: Array<{ id: number; lead_code: string; name: string | null }>;
-      }>(`/api/leads/${lead.id}/contacts`, {
-        method: "POST",
-        body: JSON.stringify({
-          phone: trimmed,
-          label: newContactLabel,
-          makePrimary: makeNewContactPrimary,
-        }),
-      });
-      if (error || !data?.lead) {
-        throw new Error(error?.message || "Failed to save contact number");
-      }
-      if (onLeadUpdated) {
-        onLeadUpdated(data.lead, false);
-      }
-      setUnmaskedPhone(null);
-      setNewContactPhone("");
-      if (data.duplicateMatches && data.duplicateMatches.length > 0) {
-        const codes = data.duplicateMatches.map((m) => `${m.lead_code}${m.name ? ` (${m.name})` : ""}`).join(", ");
-        setDuplicateContactNotice(`Saved! Note: This number also appears on ${codes}.`);
-      } else {
-        setIsAddContactOpen(false);
-      }
-      setToastMessage(
-        makeNewContactPrimary
-          ? `Saved ${newContactLabel} number as Primary (previous number kept in Alternate Contacts).`
-          : `Added ${newContactLabel} number to Alternate Contacts.`
-      );
-      setSuccessToast(true);
-      setTimeout(() => setSuccessToast(false), 3500);
-      fetchActivities(lead.id);
-    } catch (err: any) {
-      appToast.error(err.message || "Failed to save contact number");
-    } finally {
-      setSavingContact(false);
-    }
   };
 
   const handlePromoteContact = async (contactId: string) => {
@@ -692,37 +619,38 @@ export function EnhancedLeadDrawer({
     fetchAbortRef.current = controller;
 
     setSelectedDispId("");
-    setSelectedSubDispId("");
-    setCallbackDate("");
-    setCallNotes("");
+    resetOutcomeForm();
     setCallOutcomePending(false);
     setUnmaskedPhone(null);
-    setSelectedCallLogId("auto");
-    setShowCallSwitcher(false);
-    setCallSource("callsync");
     setOtherPhoneChannel("personal_sim");
 
-    // 1. Dispositions & Categories (cached 60s so swiping doesn't re-fetch them)
-    const dispKey = lead.campaign_id ? String(lead.campaign_id) : "__default__";
-    const cachedDisp = dispositionsCache.get(dispKey);
-    if (cachedDisp && Date.now() - cachedDisp.ts < 60_000) {
-      setCampaignDispositions(cachedDisp.data);
+    // 1. Dispositions & Categories (use initial props when provided & non-empty; otherwise 60s cache / fetch)
+    if (!lead.campaign_id && initialDispositions && initialDispositions.length > 0) {
+      setCampaignDispositions(initialDispositions);
     } else {
-      const url = lead.campaign_id
-        ? `/api/dispositions?campaign_id=${encodeURIComponent(lead.campaign_id)}`
-        : "/api/dispositions";
-      fetch(url, { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (Array.isArray(data) && !controller.signal.aborted) {
-            dispositionsCache.set(dispKey, { data, ts: Date.now() });
-            setCampaignDispositions(data);
-          }
-        })
-        .catch(() => {});
+      const dispKey = lead.campaign_id ? String(lead.campaign_id) : "__default__";
+      const cachedDisp = dispositionsCache.get(dispKey);
+      if (cachedDisp && Date.now() - cachedDisp.ts < 60_000) {
+        setCampaignDispositions(cachedDisp.data);
+      } else {
+        const url = lead.campaign_id
+          ? `/api/dispositions?campaign_id=${encodeURIComponent(lead.campaign_id)}`
+          : "/api/dispositions";
+        fetch(url, { signal: controller.signal })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data) => {
+            if (Array.isArray(data) && !controller.signal.aborted) {
+              dispositionsCache.set(dispKey, { data, ts: Date.now() });
+              setCampaignDispositions(data);
+            }
+          })
+          .catch(() => {});
+      }
     }
 
-    if (categoriesCache && Date.now() - categoriesCache.ts < 60_000) {
+    if (initialCategories && initialCategories.length > 0) {
+      setCategories(initialCategories);
+    } else if (categoriesCache && Date.now() - categoriesCache.ts < 60_000) {
       setCategories(categoriesCache.data);
     } else {
       fetch("/api/dispositions/categories", { signal: controller.signal })
@@ -779,7 +707,7 @@ export function EnhancedLeadDrawer({
           .then((r) => (r.ok ? r.json() : null))
           .then((d) => {
             if (d?.synced > 0 && activeLeadIdRef.current === leadId && !controller.signal.aborted) {
-              unmatchedCache.clear();
+              clearUnmatchedCallCache();
               fetchActivities(leadId, controller.signal);
               fetchRecentCalls(leadId, controller.signal, true);
               fetchScoreBundle(leadId, controller.signal);
@@ -1066,13 +994,6 @@ export function EnhancedLeadDrawer({
   if (!lead) return null;
 
   const dynamicAttributes = Object.entries(lead.raw_attributes || {});
-  const filteredDynamicAttributes = dynamicAttributes.filter(([k, v]) => {
-    if (!fieldSearchQuery.trim()) return true;
-    const q = fieldSearchQuery.toLowerCase();
-    const meta = schemaMeta.find((m) => m.key_name === k);
-    const label = meta ? meta.display_label.toLowerCase() : k.toLowerCase();
-    return label.includes(q) || String(v).toLowerCase().includes(q);
-  });
 
   const selectedDispObj = campaignDispositions.find((d) => d.id === selectedDispId);
   const requiresCallback = selectedDispObj ? Boolean(selectedDispObj.requires_callback) : false;
@@ -1109,8 +1030,6 @@ export function EnhancedLeadDrawer({
     setCallbackDate(iso);
   };
 
-  const MATCH_WINDOW_MS = 20 * 60 * 1000;
-
   const OTHER_PHONE_CHANNELS: {
     id: "personal_sim" | "whatsapp" | "alternate_number" | "in_person";
     label: string;
@@ -1120,39 +1039,6 @@ export function EnhancedLeadDrawer({
     { id: "alternate_number", label: "Alternate #" },
     { id: "in_person", label: "In Person" },
   ];
-
-  const formatCallDuration = (sec: number) => {
-    const s = Math.max(0, Math.round(sec));
-    if (s < 60) return `${s}s`;
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return rem > 0 ? `${m}m ${rem}s` : `${m}m`;
-  };
-
-  const getCallDurationTier = (c: any): "unanswered" | "short_drop" | "connected" => {
-    if (
-      c?.duration_tier === "unanswered" ||
-      c?.duration_tier === "short_drop" ||
-      c?.duration_tier === "connected"
-    ) {
-      return c.duration_tier;
-    }
-    const sec = Number(c?.duration_sec || 0);
-    if (sec <= 0) return "unanswered";
-    if (sec < 5) return "short_drop";
-    return "connected";
-  };
-
-  const isCallInbound = (c: any) => {
-    const ct = String(c?.call_type || "").trim().toLowerCase();
-    return (
-      ct === "incoming" ||
-      ct === "inbound" ||
-      ct === "in" ||
-      ct.includes("incoming") ||
-      ct.includes("inbound")
-    );
-  };
 
   const getCallLabel = (c: any) => {
     const ct = String(c?.call_type || "").trim().toLowerCase();
@@ -1164,39 +1050,6 @@ export function EnhancedLeadDrawer({
     if (dur < 5) return "Short Drop";
     return "Outgoing";
   };
-
-  const unloggedRecentCallsWithin20m = recentCalls
-    .filter((c) => {
-      if (c.is_already_logged) return false;
-      if (!c.call_timestamp) return false;
-      const ms = new Date(c.call_timestamp).getTime();
-      if (!Number.isFinite(ms)) return false;
-      return Date.now() - ms <= MATCH_WINDOW_MS;
-    })
-    .sort((a, b) => new Date(b.call_timestamp).getTime() - new Date(a.call_timestamp).getTime());
-
-  // Prefer >=5s connected unlogged calls in a burst; otherwise latest unlogged call within 20m
-  const autoSelectedCall =
-    unloggedRecentCallsWithin20m.find((c) => Number(c.duration_sec || 0) >= 5) ||
-    unloggedRecentCallsWithin20m[0] ||
-    null;
-
-  const effectiveLinkedCall =
-    callSource !== "callsync" || selectedCallLogId === "none"
-      ? null
-      : selectedCallLogId === "auto"
-      ? autoSelectedCall
-      : recentCalls.find((c) => String(c.id) === selectedCallLogId) || null;
-
-  const effectiveDurationTier = effectiveLinkedCall ? getCallDurationTier(effectiveLinkedCall) : null;
-
-  const otherConnectedUnloggedCall =
-    recentCalls.find(
-      (c) =>
-        !c.is_already_logged &&
-        Number(c.duration_sec || 0) >= 5 &&
-        (!effectiveLinkedCall || String(c.id) !== String(effectiveLinkedCall.id))
-    ) || null;
 
   const handleInstantUnreachable = async (opt: { id: string; label: string; code: string }) => {
     if (!lead) return;
@@ -1526,699 +1379,53 @@ export function EnhancedLeadDrawer({
     <Sheet open={isOpen} onOpenChange={(open) => !open && handleAttemptClose()}>
       <SheetContent className="w-full sm:max-w-2xl md:max-w-4xl lg:max-w-[1060px] h-full max-h-screen overflow-hidden p-0 gap-0 flex flex-col md:flex-row bg-card border-l border-border shadow-none">
         {/* LEFT PINNED ATTRIBUTE RAIL (~300-320px desktop, top stacked mobile) */}
-        <aside className="w-full md:w-[300px] lg:w-[320px] shrink-0 max-h-[42vh] md:max-h-none border-b md:border-b-0 md:border-r border-border bg-muted/20 overflow-y-auto p-3.5 space-y-3">
-          {/* Top Metadata & Lead Stepper Row */}
-          <div className="flex items-center justify-between gap-2 pr-9 md:pr-0">
-            <span className="font-mono text-[11px] font-medium text-foreground bg-background border border-border px-1.5 py-0.5 rounded-md shrink-0 select-all tabular-nums">
-              {lead.lead_code}
-            </span>
-
-            {onPrevLead && onNextLead && (
-              <div className={cn(
-                "flex items-center gap-0.5 rounded-md border bg-background px-0.5 py-0.5 shrink-0 whitespace-nowrap transition-colors",
-                isNavigationLocked ? "border-foreground/40 ring-1 ring-foreground/15" : "border-border"
-              )}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.97]"
-                  disabled={!hasPrevLead || isNavigationLocked}
-                  onClick={() => {
-                    if (isNavigationLocked) {
-                      appToast.error("Please save or log the call outcome before navigating.");
-                      return;
-                    }
-                    setSlideDirection("prev");
-                    onPrevLead();
-                  }}
-                  title={isNavigationLocked ? "Save outcome to unlock navigation" : "Previous Lead (Shortcut: [ or Alt+Left)"}
-                  aria-label="Previous Lead"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                </Button>
-                <span className="text-[11px] text-muted-foreground px-1.5 tabular-nums font-medium select-none whitespace-nowrap">
-                  {displayIndex} / {displayTotal}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.97]"
-                  disabled={!hasNextLead || isNavigationLocked}
-                  onClick={() => {
-                    if (isNavigationLocked) {
-                      appToast.error("Please save or log the call outcome before navigating.");
-                      return;
-                    }
-                    setSlideDirection("next");
-                    onNextLead();
-                  }}
-                  title={isNavigationLocked ? "Save outcome to unlock navigation" : "Next Lead (Shortcut: ] or Alt+Right)"}
-                  aria-label="Next Lead"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            )}
-          </div>
-
-          {/* Compact Identity Header */}
-          <div key={lead.id} className="flex items-start justify-between gap-2.5 animate-in fade-in duration-150">
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <div className="w-11 h-11 md:w-9 md:h-9 rounded-lg bg-background text-foreground font-semibold text-sm md:text-xs flex items-center justify-center border border-border shrink-0">
-                {initials}
-              </div>
-              <div className="min-w-0 flex-1 space-y-1">
-                <SheetTitle className="text-base md:text-[15px] font-semibold tracking-tight text-foreground leading-snug truncate">
-                  {lead.name || "Student Profile"}
-                </SheetTitle>
-                <SheetDescription className="sr-only">
-                  Lead record details, call outcome logger, timeline, and attributes for {lead.name || lead.lead_code}.
-                </SheetDescription>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <StatusDotBadge tone={getStatusTone(lead.status)} className="h-6 md:h-5 px-2 md:px-1.5 text-xs md:text-[11px]">
-                    <span>{lead.status || "New"}</span>
-                  </StatusDotBadge>
-                  {(lead.attempt_count || 0) > 0 && (
-                    <StatusDotBadge
-                      tone={(lead.attempt_count || 0) >= 3 ? "danger" : "warning"}
-                      className="h-6 md:h-5 px-2 md:px-1.5 text-xs md:text-[11px] tabular-nums"
-                      title={`${lead.attempt_count} dial attempt(s)`}
-                    >
-                      <span>Att {lead.attempt_count || 0}/3</span>
-                    </StatusDotBadge>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Mobile Stage & Campaign beside Candidate Name */}
-            <div className="flex md:hidden flex-col items-end gap-1 shrink-0 max-w-[44%]">
-              {isExemptRole ? (
-                <Select
-                  value={lead.status || "New"}
-                  onValueChange={(val) => {
-                    if (val) {
-                      onUpdateLeadStatus(lead.id, val);
-                      setTimeout(() => fetchActivities(lead.id), 350);
-                    }
-                  }}
-                >
-                  <SelectTrigger className="h-7 px-2 text-[11px] font-medium rounded-md border-border bg-background max-w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {stageOptions.map((s) => (
-                      <SelectItem key={s} value={s} className="text-xs">
-                        {s}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Badge variant="outline" className="h-6 px-2 text-[11px] font-medium border-border bg-background truncate max-w-full">
-                  <Tag className="w-3 h-3 mr-1 text-muted-foreground shrink-0" />
-                  <span className="truncate">{lead.status || "New"}</span>
-                </Badge>
-              )}
-              {isExemptRole ? (
-                <Select
-                  value={lead.campaign_id || "unassigned"}
-                  onValueChange={(val) => {
-                    if (val !== null) handleCampaignChange(val);
-                  }}
-                  disabled={updatingCampaign}
-                >
-                  <SelectTrigger className="h-7 px-2 text-[11px] font-medium rounded-md border-border bg-background max-w-full">
-                    <SelectValue placeholder="Campaign" className="min-w-0 overflow-hidden">
-                      <span className="truncate">
-                        {campaigns.find((c) => c.id === lead.campaign_id)?.name || (lead as any).campaign_name || "No Campaign"}
-                      </span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned" className="text-xs text-muted-foreground">
-                      None (Unattributed)
-                    </SelectItem>
-                    {campaigns.map((c) => (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Badge variant="secondary" className="h-6 px-2 text-[11px] font-normal truncate max-w-full">
-                  <Target className="w-3 h-3 mr-1 text-muted-foreground shrink-0" />
-                  <span className="truncate">
-                    {campaigns.find((c) => c.id === lead.campaign_id)?.name || (lead as any).campaign_name || "Unattributed"}
-                  </span>
-                </Badge>
-              )}
-            </div>
-          </div>
-
-          {/* Compact 4-Button Quick Action Strip */}
-          <div className="grid grid-cols-4 gap-2 md:gap-1.5">
-            <Button
-              type="button"
-              size="sm"
-              onClick={() => handleStartCall()}
-              disabled={isDialing || !lead.phone}
-              aria-label="Call student"
-              title="Call Student"
-              className="h-10 md:h-7 px-2 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
-            >
-              {isDialing ? <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" /> : <PhoneCall className="w-3.5 h-3.5 md:w-3 md:h-3" />}
-              <span>Call</span>
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={!lead.phone}
-              onClick={() => {
-                setWaOverridePhone(null);
-                setActiveTab("whatsapp");
-              }}
-              aria-label="WhatsApp student"
-              title="WhatsApp Student"
-              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
-            >
-              <MessageSquare className="w-3.5 h-3.5 md:w-3 md:h-3" />
-              <span>WA</span>
-            </Button>
-            {lead.email ? (
-              <a
-                href={`mailto:${lead.email}`}
-                className="inline-flex items-center justify-center gap-1.5 md:gap-1 h-10 md:h-7 px-2 rounded-md text-xs md:text-[11px] font-medium border border-border bg-background hover:bg-muted text-foreground transition-all duration-150 active:scale-[0.97]"
-                title={`Email ${lead.email}`}
-              >
-                <Mail className="w-3.5 h-3.5 md:w-3 md:h-3 text-muted-foreground" />
-                <span>Email</span>
-              </a>
-            ) : (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled
-                className="h-10 md:h-7 px-2 rounded-md border-border bg-background text-muted-foreground shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium"
-              >
-                <Mail className="w-3.5 h-3.5 md:w-3 md:h-3" />
-                <span>Email</span>
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setIsAddContactOpen((prev) => !prev)}
-              className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
-              title="Add alternate phone number"
-            >
-              <Plus className="w-3.5 h-3.5 md:w-3 md:h-3" />
-              <span>Add #</span>
-            </Button>
-          </div>
-
-          {/* Inline Confirmation Toast & Status Banners */}
-          {successToast && (
-            <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-xs font-medium flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
-              <CheckCircle2 className="w-3.5 h-3.5 text-foreground shrink-0" />
-              <span className="leading-snug">{toastMessage}</span>
-            </div>
-          )}
-
-          {isNavigationLocked && (
-            <div className="px-2.5 py-1.5 rounded-md bg-background border border-foreground/30 text-foreground text-[11px] flex items-center gap-1.5">
-              <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
-              <span className="font-medium">Outcome required to unlock navigation</span>
-            </div>
-          )}
-
-          {lead.is_reassigned && (
-            <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-[11px] space-y-1">
-              <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                <span className="font-medium flex items-center gap-1">
-                  <RotateCw className="w-3 h-3 text-muted-foreground shrink-0" />
-                  <span>Reassigned (Uncalled)</span>
-                </span>
-                {lead.previous_disposition_name && (
-                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-foreground">
-                    Prev: {lead.previous_disposition_name}
-                  </span>
-                )}
-              </div>
-              {lead.previous_counselor_name && (
-                <div className="text-muted-foreground">From {lead.previous_counselor_name}</div>
-              )}
-              {lead.previous_notes && (
-                <p className="text-muted-foreground line-clamp-2 leading-snug">
-                  Last note: {lead.previous_notes}
-                </p>
-              )}
-            </div>
-          )}
-
-          {lead.callback_at && (
-            <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-[11px] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 min-w-0 tabular-nums">
-                <Clock className="w-3 h-3 text-muted-foreground shrink-0" />
-                <span className="truncate">
-                  Callback:{" "}
-                  <strong className="font-medium">
-                    {new Date(lead.callback_at).toLocaleString([], {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
-                  </strong>
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab("overview")}
-                className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-              >
-                View
-              </button>
-            </div>
-          )}
-
-          {lead.pending_call_disposition && (
-            <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-[11px] flex items-start gap-1.5 leading-snug">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0 text-muted-foreground mt-0.5" />
-              <span>
-                <strong>Pending Disposition:</strong> {lead.pending_call_disposition.call_type} call (
-                {lead.pending_call_disposition.duration_sec}s on{" "}
-                {lead.pending_call_disposition.matched_label || "Primary"}) has no saved outcome.
-              </span>
-            </div>
-          )}
-
-          {/* Pinned Attribute Rows (icon | label | value) */}
-          <div className="pt-1 border-t border-border divide-y divide-border/60">
-            {/* Disposition */}
-            <div className="py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-                <CheckCircle2 className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Disposition</span>
-              </span>
-              <div className="min-w-0 space-y-1">
-                {lead.disposition_name ? (
-                  <StatusDotBadge tone={getDispTone()} className="max-w-full h-7 md:h-5 text-xs md:text-[11px]">
-                    <span className="truncate">{lead.disposition_name}</span>
-                  </StatusDotBadge>
-                ) : (
-                  <span className="text-sm md:text-[13px] text-muted-foreground">—</span>
-                )}
-                {lead.sub_disposition_name && (
-                  <div className="text-xs md:text-[11px] text-muted-foreground truncate" title={lead.sub_disposition_name}>
-                    {lead.sub_disposition_name}
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Primary Phone */}
-            <div className="py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-                <Phone className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
-                <span className="truncate">{lead.phone_label || "Phone"}</span>
-              </span>
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center justify-between gap-1">
-                  <span className="text-sm md:text-[13px] font-medium text-foreground tabular-nums truncate">
-                    {unmaskedPhone || lead.phone || "—"}
-                  </span>
-                  <div className="flex items-center gap-0.5 shrink-0">
-                    {(currentUser?.role === "admin" || currentUser?.role === "team_lead") &&
-                      !unmaskedPhone &&
-                      lead.phone && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={handleUnmaskPhone}
-                          disabled={isUnmasking}
-                          className="h-8 md:h-6 px-2 md:px-1.5 text-xs md:text-[11px] font-medium text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
-                          title="Unmask raw phone for compliance"
-                        >
-                          {isUnmasking ? <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" /> : <Eye className="w-3.5 h-3.5 md:w-3 md:h-3" />}
-                          <span>Reveal</span>
-                        </Button>
-                      )}
-                    {(currentUser?.role === "admin" || unmaskedPhone) && lead.phone && (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => handleCopyText(unmaskedPhone || lead.phone!, "phone")}
-                        className="h-8 w-8 md:h-6 md:w-6 cursor-pointer text-muted-foreground hover:text-foreground"
-                        title="Copy Phone"
-                        aria-label="Copy Phone"
-                      >
-                        {copiedField === "phone" ? (
-                          <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground animate-action-pop" />
-                        ) : (
-                          <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
-                        )}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-                <span className="inline-block text-[10px] text-muted-foreground bg-background border border-border rounded px-1 py-0">
-                  Primary
-                </span>
-              </div>
-            </div>
-
-            {/* Email (hidden on mobile when empty) */}
-            <div className={cn("py-3 md:py-2 grid grid-cols-[100px_1fr] items-center gap-2 text-sm md:text-xs", !lead.email && "hidden md:grid")}>
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Mail className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Email</span>
-              </span>
-              <div className="min-w-0 flex items-center justify-between gap-1">
-                <span className="text-sm md:text-[13px] text-foreground truncate" title={lead.email || undefined}>
-                  {lead.email || "—"}
-                </span>
-                {lead.email && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => handleCopyText(lead.email!, "email")}
-                    className="h-8 w-8 md:h-6 md:w-6 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                    title="Copy Email"
-                    aria-label="Copy Email"
-                  >
-                    {copiedField === "email" ? (
-                      <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground animate-action-pop" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
-                    )}
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            {/* Assigned Counselor (hidden on mobile for counselors) */}
-            <div className={cn("py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs", !isExemptRole && "hidden md:grid")}>
-              <span className="flex items-center gap-1.5 text-muted-foreground pt-1.5">
-                <UserCheck className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Counselor</span>
-              </span>
-              <div className="min-w-0 space-y-1">
-                <Select
-                  value={lead.assigned_to || "unassigned"}
-                  disabled={!isExemptRole && Boolean(leadLockInfo?.isLocked)}
-                  onValueChange={async (val) => {
-                    if (val !== null && isExemptRole) {
-                      const targetUserId = val === "unassigned" ? null : val;
-                      const assignArg = val === "unassigned" ? "" : val;
-                      const targetLabel =
-                        val === "unassigned"
-                          ? "Unassigned Pool"
-                          : users.find((u) => u.id === val)?.name || "Selected Counselor";
-
-                      const applyAssign = async () => {
-                        onAssignLead(lead.id, assignArg);
-                        setTimeout(() => {
-                          fetchActivities(lead.id);
-                          fetchLockStatus();
-                        }, 400);
-                      };
-
-                      try {
-                        const res = await fetch("/api/leads/impact-preview", {
-                          method: "POST",
-                          headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({
-                            action: "assign_change",
-                            lead_ids: [lead.id],
-                            target_user_id: targetUserId,
-                          }),
-                        });
-                        if (res.ok) {
-                          const preview: LeadImpactPreview = await res.json();
-                          if (preview.has_clashes) {
-                            setPendingImpact({
-                              action: "assign_change",
-                              targetLabel,
-                              preview,
-                              onConfirm: applyAssign,
-                            });
-                            return;
-                          }
-                        }
-                      } catch (err) {
-                        console.error("Impact preview failed, proceeding:", err);
-                      }
-
-                      await applyAssign();
-                    }
-                  }}
-                >
-                  <SelectTrigger
-                    className={cn(
-                      "w-full max-w-full min-w-0 overflow-hidden h-7 text-xs rounded-md border-border bg-background font-medium px-2",
-                      (!isExemptRole || leadLockInfo?.isLocked) && !isExemptRole && "opacity-75 cursor-not-allowed bg-muted/30"
-                    )}
-                  >
-                    <SelectValue className="min-w-0 overflow-hidden">
-                      <span className="truncate">
-                        {users.find((u) => u.id === lead.assigned_to)?.name || "Unassigned Pool"}
-                      </span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned" className="text-xs">
-                      Unassigned Pool
-                    </SelectItem>
-                    {users.map((u) => (
-                      <SelectItem key={u.id} value={u.id} className="text-xs">
-                        {u.name} ({u.role.replace("_", " ")})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {leadLockInfo?.isLocked && (
-                  <p className="text-[11px] text-muted-foreground leading-snug flex items-start gap-1">
-                    {isExemptRole ? (
-                      <ShieldAlert className="w-3 h-3 shrink-0 mt-0.5" />
-                    ) : (
-                      <Lock className="w-3 h-3 shrink-0 mt-0.5" />
-                    )}
-                    <span className="inline-flex items-center gap-1 flex-wrap">
-                      <span>
-                        {isExemptRole
-                          ? `Locked ${leadLockInfo.daysRemaining}d (${leadLockInfo.counselorName}) — override active.`
-                          : `Locked ${leadLockInfo.daysRemaining}d under 7-day policy (${leadLockInfo.counselorName}).`}
-                      </span>
-                      <InfoTip
-                        label="7-Day Ownership Lock"
-                        description="Locks this lead to its assigned counselor for 7 days after activity so other counselors cannot reassign it. Supervisors and admins can override the lock."
-                      />
-                    </span>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* Admission Stage (moved to header on mobile) */}
-            <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-start gap-2 text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground pt-1.5">
-                <Tag className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Stage</span>
-              </span>
-              <div className="min-w-0 space-y-1">
-                <Select
-                  value={lead.status || "New"}
-                  disabled={!isExemptRole}
-                  onValueChange={(val) => {
-                    if (val) {
-                      onUpdateLeadStatus(lead.id, val);
-                      setTimeout(() => fetchActivities(lead.id), 350);
-                    }
-                  }}
-                >
-                  <SelectTrigger
-                    className={cn(
-                      "h-7 text-xs rounded-md border-border bg-background font-medium px-2",
-                      !isExemptRole && "opacity-75 cursor-not-allowed bg-muted/30"
-                    )}
-                  >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {stageOptions.map((s) => (
-                      <SelectItem key={s} value={s} className="text-xs">
-                        {s}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-[11px] text-muted-foreground leading-snug">
-                  {isExemptRole ? "Supervisor override logged." : "Auto-calculated from call outcomes."}
-                </p>
-              </div>
-            </div>
-
-            {/* Attributed Campaign (moved to header on mobile) */}
-            <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-center gap-2 text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Target className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Campaign</span>
-              </span>
-              <div className="min-w-0">
-                <Select
-                  value={lead.campaign_id || "unassigned"}
-                  onValueChange={(val) => {
-                    if (val !== null) handleCampaignChange(val);
-                  }}
-                  disabled={updatingCampaign || !isExemptRole}
-                >
-                  <SelectTrigger className="w-full max-w-full min-w-0 overflow-hidden h-7 text-xs rounded-md border-border bg-background font-medium px-2">
-                    <SelectValue placeholder="Select campaign..." className="min-w-0 overflow-hidden">
-                      <span className="truncate">
-                        {campaigns.find((c) => c.id === lead.campaign_id)?.name || (lead as any).campaign_name || "None (Unattributed)"}
-                      </span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned" className="text-xs text-muted-foreground">
-                      None (Unattributed)
-                    </SelectItem>
-                    {campaigns.map((c) => (
-                      <SelectItem key={c.id} value={c.id} className="text-xs">
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {/* Enrolled Date (desktop only) */}
-            <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-center gap-2 text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground">
-                <Calendar className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Enrolled</span>
-              </span>
-              <span className="text-[13px] text-foreground tabular-nums">
-                {new Date(lead.created_at).toLocaleDateString()}
-              </span>
-            </div>
-
-            {/* Tags */}
-            <div className="py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-xs">
-              <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-                <Bookmark className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-                <span>Tags</span>
-              </span>
-              <div className="flex items-center gap-1 flex-wrap min-w-0">
-                {leadTags && leadTags.length > 0 ? (
-                  leadTags.map((t) => (
-                    <span
-                      key={t}
-                      className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-background text-foreground border border-border animate-action-pop"
-                    >
-                      #{t}
-                    </span>
-                  ))
-                ) : (
-                  <span className="text-[13px] text-muted-foreground">—</span>
-                )}
-              </div>
-            </div>
-          </div>
-
-          {/* Saved Alternate / Guardian Numbers */}
-          {lead.alternate_contacts && lead.alternate_contacts.length > 0 && (
-            <div className="pt-2 border-t border-border space-y-2">
-              <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
-                <span>Alternate Contacts</span>
-                <span className="tabular-nums text-[11px]">{lead.alternate_contacts.length}</span>
-              </div>
-              <div className="space-y-1.5">
-                {lead.alternate_contacts.map((cnt) => (
-                  <div
-                    key={cnt.id}
-                    className="p-2 rounded-md border border-border bg-background space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                        <span className="text-[11px] font-medium px-1.5 py-0 rounded bg-muted text-foreground border border-border">
-                          {cnt.label}
-                        </span>
-                        {(cnt.is_whatsapp || (lead.whatsapp_phone && lead.whatsapp_phone === cnt.phone)) && (
-                          <span className="text-[10px] font-medium text-muted-foreground">WA Default</span>
-                        )}
-                      </div>
-                      {cnt.added_by_name && (
-                        <span className="text-[10px] text-muted-foreground truncate">
-                          by {cnt.added_by_name}
-                        </span>
-                      )}
-                    </div>
-                    <div className="font-mono text-[13px] font-medium text-foreground tabular-nums">
-                      {cnt.phone}
-                    </div>
-                    <div className="flex items-center gap-1 flex-wrap">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => handleStartCall(cnt.id)}
-                        disabled={isDialing}
-                        className="h-6 px-2 text-[11px] font-medium gap-1 bg-foreground hover:bg-foreground/90 text-background rounded-md cursor-pointer"
-                      >
-                        <PhoneCall className="w-3 h-3" />
-                        <span>Call</span>
-                      </Button>
-                      {cnt.whatsapp_status !== "invalid" ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleWhatsAppContact(cnt.phone)}
-                          className="h-6 px-2 text-[11px] font-medium gap-1 border-border text-foreground hover:bg-muted rounded-md cursor-pointer"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          <span>WA</span>
-                        </Button>
-                      ) : (
-                        <span className="text-[10px] text-muted-foreground px-1.5">No WA</span>
-                      )}
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        disabled={switchingContactId === cnt.id}
-                        onClick={() => handlePromoteContact(cnt.id)}
-                        className="h-6 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-md cursor-pointer"
-                      >
-                        {switchingContactId === cnt.id ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : (
-                          <span>Primary</span>
-                        )}
-                      </Button>
-                      {!(cnt.is_whatsapp || (lead.whatsapp_phone && lead.whatsapp_phone === cnt.phone)) && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={switchingContactId === cnt.id}
-                          onClick={() => handleSetWhatsAppContact(cnt.id)}
-                          className="h-6 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-md cursor-pointer"
-                        >
-                          <span>Set WA</span>
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </aside>
+        <LeadDrawerHeader
+          lead={lead}
+          users={users}
+          campaigns={campaigns}
+          currentUser={currentUser}
+          isExemptRole={isExemptRole}
+          isNavigationLocked={isNavigationLocked}
+          hasPrevLead={hasPrevLead}
+          hasNextLead={hasNextLead}
+          onPrevLead={onPrevLead}
+          onNextLead={onNextLead}
+          setSlideDirection={setSlideDirection}
+          displayIndex={displayIndex}
+          displayTotal={displayTotal}
+          initials={initials}
+          stageOptions={stageOptions}
+          getStatusTone={getStatusTone}
+          getDispTone={getDispTone}
+          onUpdateLeadStatus={onUpdateLeadStatus}
+          onAssignLead={onAssignLead}
+          handleCampaignChange={handleCampaignChange}
+          updatingCampaign={updatingCampaign}
+          fetchActivities={fetchActivities}
+          fetchLockStatus={fetchLockStatus}
+          setPendingImpact={setPendingImpact}
+          isDialing={isDialing}
+          handleStartCall={handleStartCall}
+          handleWhatsAppContact={handleWhatsAppContact}
+          onOpenWhatsAppPrimary={() => {
+            setWaOverridePhone(null);
+            setActiveTab("whatsapp");
+          }}
+          onToggleAddContact={() => setIsAddContactOpen((prev) => !prev)}
+          successToast={successToast}
+          toastMessage={toastMessage}
+          onViewCallback={() => setActiveTab("overview")}
+          unmaskedPhone={unmaskedPhone}
+          isUnmasking={isUnmasking}
+          handleUnmaskPhone={handleUnmaskPhone}
+          copiedField={copiedField}
+          handleCopyText={handleCopyText}
+          leadLockInfo={leadLockInfo}
+          leadTags={leadTags}
+          switchingContactId={switchingContactId}
+          handlePromoteContact={handlePromoteContact}
+          handleSetWhatsAppContact={handleSetWhatsAppContact}
+        />
 
         {/* RIGHT TABBED CANVAS */}
         <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden gap-0 relative">
@@ -3203,56 +2410,12 @@ export function EnhancedLeadDrawer({
 
             {/* TAB 6: DETAILS (Searchable Dynamic Attributes) */}
             {activeTab === "details" && (
-            <div key={activeTab} role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
-                <Input
-                  placeholder="Filter student attributes (e.g. stream, marks, city)..."
-                  value={fieldSearchQuery}
-                  onChange={(e) => setFieldSearchQuery(e.target.value)}
-                  className="pl-8 h-8 text-xs rounded-md border-border"
-                />
-              </div>
-
-              <div className="border border-border rounded-lg divide-y divide-border bg-card overflow-hidden shadow-none">
-                {filteredDynamicAttributes.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-muted-foreground">
-                    No matching student attributes found.
-                  </div>
-                ) : (
-                  filteredDynamicAttributes.map(([key, val]) => {
-                    const meta = schemaMeta.find((m) => m.key_name === key);
-                    const label = meta ? meta.display_label : key.replace(/_/g, " ");
-
-                    return (
-                      <div key={key} className="px-3 py-2 flex items-center justify-between hover:bg-muted/30 transition-colors gap-3">
-                        <span className="text-muted-foreground text-xs capitalize shrink-0">
-                          {label}
-                        </span>
-                        <div className="flex items-center gap-1.5 max-w-[65%] justify-end min-w-0">
-                          <span className="font-medium text-foreground text-[13px] text-right truncate tabular-nums">
-                            {String(val)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopyText(String(val), key)}
-                            className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted cursor-pointer shrink-0"
-                            title="Copy value"
-                            aria-label="Copy value"
-                          >
-                            {copiedField === key ? (
-                              <Check className="w-3.5 h-3.5 text-foreground animate-action-pop" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
+              <LeadDetailsTab
+                rawAttributes={lead.raw_attributes}
+                schemaMeta={schemaMeta}
+                copiedField={copiedField}
+                onCopyText={handleCopyText}
+              />
             )}
           </div>
         </div>
@@ -3584,100 +2747,19 @@ export function EnhancedLeadDrawer({
     </Dialog>
 
     {/* Centered Popup for Adding New Contact Number */}
-    <Dialog open={isAddContactOpen} onOpenChange={setIsAddContactOpen}>
-      <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md flex flex-col rounded-lg border border-border shadow-lg">
-        <DialogHeader className="px-4 py-3 border-b border-border bg-card text-left">
-          <DialogTitle className="text-sm font-semibold text-foreground flex items-center gap-2 pr-8">
-            <Phone className="w-4 h-4 text-muted-foreground shrink-0" />
-            <span>Save New Contact Number</span>
-          </DialogTitle>
-          <DialogDescription className="text-xs text-muted-foreground">
-            Add student, guardian, or family numbers without losing the existing number.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="p-4 space-y-3.5">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">Phone Number</label>
-            <Input
-              type="tel"
-              inputMode="tel"
-              placeholder="Enter 10-digit mobile number..."
-              value={newContactPhone}
-              onChange={(e) => setNewContactPhone(e.target.value)}
-              className="h-8 text-xs bg-background border-border rounded-md font-mono tabular-nums"
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <div className="text-xs font-medium text-foreground">Who owns this number?</div>
-            <div className="flex flex-wrap gap-1.5">
-              {["Student", "Guardian", "Father", "Mother", "Sibling", "Alternate"].map((lbl) => {
-                const active = newContactLabel === lbl;
-                return (
-                  <button
-                    key={lbl}
-                    type="button"
-                    onClick={() => {
-                      setNewContactLabel(lbl);
-                      setMakeNewContactPrimary(lbl === "Student");
-                    }}
-                    className={cn(
-                      "px-2.5 h-7 rounded-md text-xs font-medium border transition-colors cursor-pointer",
-                      active
-                        ? "bg-foreground text-background border-foreground"
-                        : "bg-background border-border text-foreground hover:bg-muted"
-                    )}
-                  >
-                    {lbl}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <label className="flex items-start gap-2.5 text-xs text-foreground cursor-pointer select-none p-2.5 rounded-lg bg-muted/30 border border-border">
-            <Checkbox
-              checked={makeNewContactPrimary}
-              onCheckedChange={(checked) => setMakeNewContactPrimary(Boolean(checked))}
-              className="mt-0.5 h-4 w-4 rounded"
-            />
-            <span className="leading-snug">
-              <strong className="font-medium">Make Primary number</strong>{" "}
-              <span className="text-muted-foreground">
-                (keeps current number in Alternate Contacts)
-              </span>
-            </span>
-          </label>
-
-          {duplicateContactNotice && (
-            <div className="p-2.5 rounded-lg bg-muted/40 border border-border text-foreground text-xs font-medium">
-              {duplicateContactNotice}
-            </div>
-          )}
-        </div>
-
-        <div className="px-4 py-3 border-t border-border bg-muted/20 flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setIsAddContactOpen(false)}
-            className="h-8 px-3 text-xs font-medium rounded-md border-border shadow-none cursor-pointer"
-          >
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={savingContact || !newContactPhone.trim()}
-            onClick={handleSaveContactHandoff}
-            className="flex-1 h-8 px-3 text-xs font-medium gap-1.5 bg-foreground hover:bg-foreground/90 text-background rounded-md shadow-none cursor-pointer"
-          >
-            {savingContact ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-            <span>{savingContact ? "Saving..." : "Save Number"}</span>
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <LeadContactsModal
+      leadId={lead.id}
+      isOpen={isAddContactOpen}
+      onOpenChange={setIsAddContactOpen}
+      onLeadUpdated={onLeadUpdated}
+      onContactSaved={(message) => {
+        setUnmaskedPhone(null);
+        setToastMessage(message);
+        setSuccessToast(true);
+        setTimeout(() => setSuccessToast(false), 3500);
+        fetchActivities(lead.id);
+      }}
+    />
 
     <ChangeImpactWarningModal
       isOpen={Boolean(pendingImpact)}

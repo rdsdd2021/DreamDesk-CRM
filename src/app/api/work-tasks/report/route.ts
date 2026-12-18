@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const canViewAll = session.user.role === "admin" || session.user.role === "team_lead";
+    const canViewAll = Boolean(session.permissions.canManageTeam || session.permissions.canViewAllLeads);
     const from = request.nextUrl.searchParams.get("from") || undefined;
     const to = request.nextUrl.searchParams.get("to") || undefined;
     const userId = request.nextUrl.searchParams.get("user_id") || undefined;

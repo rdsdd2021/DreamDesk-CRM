@@ -6,6 +6,7 @@ import { SyncService } from "@/lib/services/syncService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { EvolutionWhatsappAdapter } from "@/lib/services/evolutionWhatsappAdapter";
 import { isMaskedPhone, maskPhoneNumber } from "@/lib/utils/phoneMasker";
+import { maskKey } from "@/lib/utils/callAnalytics";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
 import { WhatsappCheckerService } from "@/lib/services/whatsappCheckerService";
 import { AiCopilotService } from "@/lib/services/aiCopilotService";
@@ -20,12 +21,6 @@ import {
   WhatsAppTemplateButton,
   WhatsAppTemplateHeaderType,
 } from "@/types/crm";
-
-function maskKey(val?: string | null): string {
-  if (!val) return "";
-  if (val.length <= 8) return "••••••••";
-  return `${val.slice(0, 4)}••••••••${val.slice(-4)}`;
-}
 
 function normalizePhoneDigits(raw: string): string {
   const defaultCc = getDefaultCountryCode();
@@ -137,10 +132,6 @@ export class WhatsappService {
     };
   }
 
-  static getRawSettings() {
-    return this.getRawConfig();
-  }
-
   static getPublicConfig(): WhatsAppSettings {
     const raw = this.getRawConfig();
     return {
@@ -165,10 +156,6 @@ export class WhatsappService {
       ai_recalculate_score: raw.ai_recalculate_score,
       updated_at: raw.updated_at,
     };
-  }
-
-  static getPublicSettings(): WhatsAppSettings {
-    return this.getPublicConfig();
   }
 
   static saveConfig(input: Partial<WhatsAppSettings>): WhatsAppSettings {
@@ -289,10 +276,6 @@ export class WhatsappService {
     );
 
     return this.getPublicConfig();
-  }
-
-  static saveSettings(input: Partial<WhatsAppSettings>): WhatsAppSettings {
-    return this.saveConfig(input);
   }
 
   static async testConnection(): Promise<{ ok: boolean; message: string; details?: any }> {

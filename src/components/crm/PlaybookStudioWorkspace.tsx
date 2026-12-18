@@ -349,7 +349,50 @@ export function PlaybookStudioWorkspace({ onFilterByDisposition: _onFilterByDisp
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!(await appConfirm(`Are you sure you want to delete "${name}"? Callers will no longer see this outcome.`))) return;
+    let confirmMsg = `Are you sure you want to delete "${name}"? Callers will no longer see this outcome.`;
+    try {
+      const usageRes = await fetch(`/api/dispositions?usage_id=${encodeURIComponent(id)}`, {
+        cache: "no-store",
+      });
+      if (usageRes.ok) {
+        const usage = await usageRes.json();
+        const leadCount = Number(usage?.leadCount || 0);
+        const linkedRuleNames: string[] = Array.isArray(usage?.linkedRuleNames)
+          ? usage.linkedRuleNames
+          : [];
+        const parts: string[] = [];
+        if (leadCount > 0) {
+          parts.push(
+            `${leadCount} lead${leadCount === 1 ? "" : "s"} currently ${
+              leadCount === 1 ? "has" : "have"
+            } this disposition and will be cleared to None.`
+          );
+        }
+        if (linkedRuleNames.length > 0) {
+          parts.push(
+            `Linked CallSync rule${linkedRuleNames.length === 1 ? "" : "s"} (${linkedRuleNames.join(
+              ", "
+            )}) will be paused.`
+          );
+        }
+        if (parts.length > 0) {
+          confirmMsg = `${parts.join(" ")} Delete anyway?`;
+        }
+      }
+    } catch {
+      // Fallback to default confirmation message if usage lookup fails
+    }
+
+    if (
+      !(await appConfirm({
+        title: `Delete "${name}"?`,
+        description: confirmMsg,
+        confirmLabel: "Delete",
+        destructive: true,
+      }))
+    ) {
+      return;
+    }
     try {
       const res = await fetch(`/api/dispositions?id=${encodeURIComponent(id)}`, {
         method: "DELETE",

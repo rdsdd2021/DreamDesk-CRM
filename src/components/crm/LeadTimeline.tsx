@@ -1348,6 +1348,8 @@ export function LeadTimeline({
                                   const sdMeta = sub.dispAct ? parseMeta(sub.dispAct.metadata) || {} : null;
                                   const sDur = Number(scMeta.duration_sec || 0);
                                   const sRing = Number(scMeta.ring_sec || 0);
+                                  const sCallType = String(scMeta.call_type || "outgoing").toLowerCase();
+                                  const sIsMissedOrRejected = sCallType.includes("miss") || sCallType.includes("reject");
                                   const sCallVisual = getCallTypeVisual(String(scMeta.call_type || "outgoing"), sDur);
                                   const sCallLogId = scMeta.call_log_id ? Number(scMeta.call_log_id) : null;
                                   return (
@@ -1356,7 +1358,14 @@ export function LeadTimeline({
                                         <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                                           <span className="text-xs font-medium text-foreground">{sCallVisual.label}</span>
                                           <span className="text-[11px] text-muted-foreground tabular-nums">
-                                            · {sDur > 0 ? `Talk ${formatDur(sDur)}` : "No Answer"}{sRing > 0 ? ` · Ring ${sRing}s` : ""}
+                                            ·{" "}
+                                            {sIsMissedOrRejected
+                                              ? sRing > 0
+                                                ? `Ring ${sRing}s`
+                                                : sDur > 0
+                                                ? `Ring ${formatDur(sDur)}`
+                                                : "Missed"
+                                              : `${sDur > 0 ? `Talk ${formatDur(sDur)}` : "No Answer"}${sRing > 0 ? ` · Ring ${sRing}s` : ""}`}
                                           </span>
                                           {sub.dispAct?.new_value && (
                                             <Badge variant="outline" className="text-[10px] h-4 px-1.5 py-0 rounded border-border/70 text-muted-foreground font-normal">
@@ -1461,11 +1470,12 @@ export function LeadTimeline({
                       callType === "in" ||
                       callType.includes("incoming") ||
                       callType.includes("inbound");
-                    const isMissedOrZero = dur === 0 || callType.includes("miss") || callType.includes("reject");
+                    const isMissedOrRejected = callType.includes("miss") || callType.includes("reject");
+                    const isMissedOrZero = dur === 0 || isMissedOrRejected;
                     const callPts = isVoiceBroadcast
                       ? (cMeta.dtmf !== undefined && cMeta.dtmf !== null && String(cMeta.dtmf).trim() !== "" ? vbDtmfPts : 0) +
                         (String(cMeta.status || "").toLowerCase() === "answered" || dur > 0 ? vbAnsweredPts : 0)
-                      : dur >= 5
+                      : !isMissedOrRejected && dur >= 5
                       ? connectedPts + (isInboundCall ? inboundPts : 0)
                       : isMissedOrZero
                       ? -notReceivedPenalty
@@ -1497,8 +1507,13 @@ export function LeadTimeline({
                                 variant="outline"
                                 className="text-[11px] h-5 px-1.5 py-0 rounded-md border-border/70 tabular-nums font-normal text-muted-foreground"
                               >
-                                {dur > 0 ? `Talk ${formatDur(dur)}` : "No Answer"}
-                                {ring > 0 ? ` · Ring ${ring}s` : ""}
+                                {isMissedOrRejected
+                                  ? ring > 0
+                                    ? `Ring ${ring}s`
+                                    : dur > 0
+                                    ? `Ring ${formatDur(dur)}`
+                                    : "Missed"
+                                  : `${dur > 0 ? `Talk ${formatDur(dur)}` : "No Answer"}${ring > 0 ? ` · Ring ${ring}s` : ""}`}
                               </Badge>
                               {cMeta.matched_label && (
                                 <span className="inline-flex items-center gap-1">

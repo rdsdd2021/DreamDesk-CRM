@@ -21,7 +21,6 @@ export function getDatabase(): Database.Database {
   const db = new Database(dbPath, { timeout: 15000 });
 
   // High performance SQLite tuning for 500k+ records
-  db.pragma("busy_timeout = 15000"); // 15-second busy timeout for write lock contention
   db.pragma("journal_mode = WAL");
   db.pragma("synchronous = NORMAL");
   db.pragma("cache_size = -64000"); // 64MB memory cache
@@ -36,7 +35,23 @@ export function getDatabase(): Database.Database {
   return dbInstance;
 }
 
+function hasMigration(db: Database.Database, key: string): boolean {
+  const row = db.prepare("SELECT 1 FROM schema_migrations WHERE key = ?").get(key);
+  return Boolean(row);
+}
+
+function markMigrationDone(db: Database.Database, key: string): void {
+  db.prepare("INSERT OR IGNORE INTO schema_migrations (key) VALUES (?)").run(key);
+}
+
 function initializeSchema(db: Database.Database) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      key TEXT PRIMARY KEY,
+      applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+
   // 1. Counselors / Users
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -979,9 +994,7 @@ function initializeSchema(db: Database.Database) {
   }
 
   // Performance migrations: phone_digits, composite indexes, expression indexes, and FTS5
-  const perfLeadCols = db.prepare("PRAGMA table_info(leads)").all() as { name: string }[];
-  const perfLeadColNames = new Set(perfLeadCols.map((c) => c.name));
-  if (!perfLeadColNames.has("phone_digits")) {
+  if (!existingColNames.has("phone_digits")) {
     db.exec("ALTER TABLE leads ADD COLUMN phone_digits TEXT;");
     db.exec(`
       UPDATE leads
@@ -990,66 +1003,69 @@ function initializeSchema(db: Database.Database) {
     `);
   }
 
-  if (!perfLeadColNames.has("whatsapp_phone")) {
+  if (!existingColNames.has("whatsapp_phone")) {
     db.exec("ALTER TABLE leads ADD COLUMN whatsapp_phone TEXT;");
   }
 
   // Idempotent E.164 normalization for legacy non-E.164 phone numbers (e.g. "918695911105" or "+91 7002015274")
-  try {
-    const legacyPhoneRows = db
-      .prepare(
-        `SELECT id, phone, whatsapp_phone, alternate_contacts FROM leads
-         WHERE (phone IS NOT NULL AND phone != '' AND (phone NOT LIKE '+%' OR phone LIKE '% %' OR phone LIKE '%-%'))
-         LIMIT 5000`
-      )
-      .all() as { id: number; phone: string | null; whatsapp_phone: string | null; alternate_contacts: string | null }[];
+  if (!hasMigration(db, "e164_phone_backfill_v1")) {
+    try {
+      const legacyPhoneRows = db
+        .prepare(
+          `SELECT id, phone, whatsapp_phone, alternate_contacts FROM leads
+           WHERE (phone IS NOT NULL AND phone != '' AND (phone NOT LIKE '+%' OR phone LIKE '% %' OR phone LIKE '%-%'))
+           LIMIT 5000`
+        )
+        .all() as { id: number; phone: string | null; whatsapp_phone: string | null; alternate_contacts: string | null }[];
 
-    if (legacyPhoneRows.length > 0) {
-      const updateNorm = db.prepare(
-        `UPDATE leads SET phone = ?, phone_digits = ?, whatsapp_phone = ?, alternate_contacts = ? WHERE id = ?`
-      );
-      const runNorm = db.transaction(() => {
-        for (const row of legacyPhoneRows) {
-          const pRes = normalizeAndValidatePhone(row.phone);
-          const nextPhone = pRes.valid ? pRes.e164 : row.phone;
-          const nextDigits = pRes.valid
-            ? pRes.digits
-            : String(row.phone || "").replace(/[^0-9]/g, "");
+      if (legacyPhoneRows.length > 0) {
+        const updateNorm = db.prepare(
+          `UPDATE leads SET phone = ?, phone_digits = ?, whatsapp_phone = ?, alternate_contacts = ? WHERE id = ?`
+        );
+        const runNorm = db.transaction(() => {
+          for (const row of legacyPhoneRows) {
+            const pRes = normalizeAndValidatePhone(row.phone);
+            const nextPhone = pRes.valid ? pRes.e164 : row.phone;
+            const nextDigits = pRes.valid
+              ? pRes.digits
+              : String(row.phone || "").replace(/[^0-9]/g, "");
 
-          let nextWa = row.whatsapp_phone;
-          if (nextWa) {
-            const wRes = normalizeAndValidatePhone(nextWa);
-            if (wRes.valid) nextWa = wRes.e164;
-          }
-
-          let nextAlts = row.alternate_contacts;
-          if (nextAlts) {
-            try {
-              const parsed = JSON.parse(nextAlts);
-              if (Array.isArray(parsed)) {
-                const updatedAlts = parsed.map((c: any) => {
-                  const cRes = normalizeAndValidatePhone(c?.phone);
-                  return cRes.valid ? { ...c, phone: cRes.e164 } : c;
-                });
-                nextAlts = JSON.stringify(updatedAlts);
-              }
-            } catch {
-              // ignore malformed JSON
+            let nextWa = row.whatsapp_phone;
+            if (nextWa) {
+              const wRes = normalizeAndValidatePhone(nextWa);
+              if (wRes.valid) nextWa = wRes.e164;
             }
-          }
 
-          updateNorm.run(nextPhone, nextDigits, nextWa, nextAlts, row.id);
-        }
-      });
-      runNorm();
-    }
-  } catch (e: any) {
-    if (e?.code === "SQLITE_CORRUPT_VTAB") {
-      try {
-        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
-      } catch {}
-    } else {
-      console.warn("E.164 phone normalization pass skipped:", e);
+            let nextAlts = row.alternate_contacts;
+            if (nextAlts) {
+              try {
+                const parsed = JSON.parse(nextAlts);
+                if (Array.isArray(parsed)) {
+                  const updatedAlts = parsed.map((c: any) => {
+                    const cRes = normalizeAndValidatePhone(c?.phone);
+                    return cRes.valid ? { ...c, phone: cRes.e164 } : c;
+                  });
+                  nextAlts = JSON.stringify(updatedAlts);
+                }
+              } catch {
+                // ignore malformed JSON
+              }
+            }
+
+            updateNorm.run(nextPhone, nextDigits, nextWa, nextAlts, row.id);
+          }
+        });
+        runNorm();
+      }
+      markMigrationDone(db, "e164_phone_backfill_v1");
+    } catch (e: any) {
+      if (e?.code === "SQLITE_CORRUPT_VTAB") {
+        try {
+          db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
+        } catch {}
+      } else {
+        console.warn("E.164 phone normalization pass skipped:", e);
+      }
     }
   }
 
@@ -1060,15 +1076,7 @@ function initializeSchema(db: Database.Database) {
     CREATE INDEX IF NOT EXISTS idx_leads_updated_at ON leads(updated_at);
     CREATE INDEX IF NOT EXISTS idx_lead_activities_perf_created ON lead_activities(performed_by_id, created_at);
 
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_stream ON leads(json_extract(raw_attributes, '$.stream'));
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_school ON leads(json_extract(raw_attributes, '$.school'));
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_city ON leads(json_extract(raw_attributes, '$.city'));
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_board ON leads(json_extract(raw_attributes, '$.board'));
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_gender ON leads(json_extract(raw_attributes, '$.gender'));
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_score ON leads(json_extract(raw_attributes, '$.score'));
     CREATE INDEX IF NOT EXISTS idx_leads_priority_score ON leads(priority_score);
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_12th_score ON leads(json_extract(raw_attributes, '$.12th_score'));
-    CREATE INDEX IF NOT EXISTS idx_leads_attr_pref_branch ON leads(json_extract(raw_attributes, '$.preferred_branch'));
 
     CREATE INDEX IF NOT EXISTS idx_leads_assigned_status ON leads(assigned_to, status);
     CREATE INDEX IF NOT EXISTS idx_leads_assigned_id ON leads(assigned_to, id DESC);
@@ -1201,18 +1209,21 @@ function initializeSchema(db: Database.Database) {
     `);
 
     // One-time backfill if FTS table is empty while leads exist, or self-heal if FTS5 shadow tables drifted
-    const ftsHasRow = db.prepare("SELECT rowid FROM leads_fts LIMIT 1").get();
-    if (!ftsHasRow) {
-      const leadsHasRow = db.prepare("SELECT id FROM leads LIMIT 1").get();
-      if (leadsHasRow) {
-        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
+    if (!hasMigration(db, "leads_fts_integrity_v1")) {
+      const ftsHasRow = db.prepare("SELECT rowid FROM leads_fts LIMIT 1").get();
+      if (!ftsHasRow) {
+        const leadsHasRow = db.prepare("SELECT id FROM leads LIMIT 1").get();
+        if (leadsHasRow) {
+          db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
+        }
+      } else {
+        try {
+          db.exec("INSERT INTO leads_fts(leads_fts) VALUES('integrity-check');");
+        } catch {
+          db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
+        }
       }
-    } else {
-      try {
-        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('integrity-check');");
-      } catch {
-        db.exec("INSERT INTO leads_fts(leads_fts) VALUES('rebuild');");
-      }
+      markMigrationDone(db, "leads_fts_integrity_v1");
     }
   } catch (ftsErr) {
     console.warn("FTS5 initialization skipped/failed:", ftsErr);
@@ -1233,108 +1244,6 @@ function initializeSchema(db: Database.Database) {
 
   initPolicies(db);
   initVoiceBroadcastSchema(db);
-}
-
-function backfillLeadActivities(db: Database.Database) {
-  try {
-    const actCount = db.prepare("SELECT COUNT(*) as count FROM lead_activities").get() as { count: number };
-    if (actCount.count > 0) return;
-
-    // Backfill historical audit trail for existing leads
-    const leads = db.prepare(`
-      SELECT 
-        leads.*,
-        users.name as assigned_user_name,
-        campaigns.name as campaign_name,
-        dispositions.name as disposition_name,
-        dispositions.color as disposition_color,
-        dispositions.score as disposition_score
-      FROM leads
-      LEFT JOIN users ON leads.assigned_to = users.id
-      LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
-      LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
-      ORDER BY leads.id ASC
-    `).all() as any[];
-
-    if (leads.length === 0) return;
-
-    const insertActivity = db.prepare(`
-      INSERT INTO lead_activities (
-        lead_id, activity_type, title, description, old_value, new_value, metadata, performed_by_name, created_at
-      ) VALUES (
-        @lead_id, @activity_type, @title, @description, @old_value, @new_value, @metadata, @performed_by_name, @created_at
-      )
-    `);
-
-    const tx = db.transaction(() => {
-      for (const l of leads) {
-        // 1. Created entry
-        insertActivity.run({
-          lead_id: l.id,
-          activity_type: "created",
-          title: "Lead Ingested / Created",
-          description: l.campaign_name ? `Lead acquired via campaign "${l.campaign_name}"` : "Direct enrollment via system",
-          old_value: null,
-          new_value: l.status,
-          metadata: JSON.stringify({ lead_code: l.lead_code, campaign: l.campaign_name }),
-          performed_by_name: "System",
-          created_at: l.created_at || new Date().toISOString(),
-        });
-
-        // 2. Assignment entry (if assigned)
-        if (l.assigned_to && l.assigned_user_name) {
-          insertActivity.run({
-            lead_id: l.id,
-            activity_type: "assigned",
-            title: `Assigned to Counselor: ${l.assigned_user_name}`,
-            description: `Lead allocated to ${l.assigned_user_name} for student outreach`,
-            old_value: "Unassigned",
-            new_value: l.assigned_user_name,
-            metadata: JSON.stringify({ counselor_id: l.assigned_to }),
-            performed_by_name: "Admin",
-            created_at: l.assigned_at || l.created_at || new Date().toISOString(),
-          });
-        }
-
-        // 3. Disposition / Call outcome entry (if logged)
-        if (l.disposition_id && l.disposition_name) {
-          insertActivity.run({
-            lead_id: l.id,
-            activity_type: "disposition",
-            title: `Call Outcome: ${l.disposition_name}`,
-            description: l.notes || "Call logged with student",
-            old_value: null,
-            new_value: l.disposition_name,
-            metadata: JSON.stringify({
-              color: l.disposition_color,
-              score: l.disposition_score,
-            }),
-            performed_by_name: l.assigned_user_name || "Counselor",
-            created_at: l.updated_at || l.created_at || new Date().toISOString(),
-          });
-        }
-
-        // 4. Callback entry (if scheduled)
-        if (l.callback_at) {
-          insertActivity.run({
-            lead_id: l.id,
-            activity_type: "callback_scheduled",
-            title: "Follow-up Callback Scheduled",
-            description: `Callback scheduled for ${new Date(l.callback_at).toLocaleString()}`,
-            old_value: null,
-            new_value: l.callback_at,
-            metadata: JSON.stringify({ callback_at: l.callback_at }),
-            performed_by_name: l.assigned_user_name || "Counselor",
-            created_at: l.updated_at || l.created_at || new Date().toISOString(),
-          });
-        }
-      }
-    });
-
-    tx();
-  } catch (err) {
-    console.warn("Could not backfill lead activities:", err);
-  }
 }
 
 function seedInitialData(db: Database.Database) {
@@ -1366,14 +1275,17 @@ function seedInitialData(db: Database.Database) {
   }
 
   // Ensure all users have a password hash (default: password123)
-  const usersWithoutPassword = db.prepare("SELECT id FROM users WHERE password_hash IS NULL").all() as { id: string }[];
-  if (usersWithoutPassword.length > 0) {
-    const salt = crypto.randomBytes(16).toString("hex");
-    const hash = crypto.scryptSync("password123", salt, 64).toString("hex");
-    const updateStmt = db.prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?");
-    for (const u of usersWithoutPassword) {
-      updateStmt.run(hash, salt, u.id);
+  if (!hasMigration(db, "users_default_password_backfill_v1")) {
+    const usersWithoutPassword = db.prepare("SELECT id FROM users WHERE password_hash IS NULL").all() as { id: string }[];
+    if (usersWithoutPassword.length > 0) {
+      const salt = crypto.randomBytes(16).toString("hex");
+      const hash = crypto.scryptSync("password123", salt, 64).toString("hex");
+      const updateStmt = db.prepare("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?");
+      for (const u of usersWithoutPassword) {
+        updateStmt.run(hash, salt, u.id);
+      }
     }
+    markMigrationDone(db, "users_default_password_backfill_v1");
   }
 
   // Ensure crm_settings has seed_completed column (safe idempotent migration)
@@ -1849,7 +1761,11 @@ export function ensureSchemaAttributeIndex(db: Database.Database, keyName: strin
   }
 }
 
-export function withDbRetry<T>(fn: () => T, maxRetries = 3, baseDelayMs = 50): T {
+/**
+ * Executes a database operation with immediate retry on SQLITE_BUSY / locked contention.
+ * SQLite's native busy_timeout handles waiting without spinning the Node.js event loop.
+ */
+export function withDbRetry<T>(fn: () => T, maxRetries = 3, _baseDelayMs = 50): T {
   let attempt = 0;
   while (true) {
     try {
@@ -1864,15 +1780,6 @@ export function withDbRetry<T>(fn: () => T, maxRetries = 3, baseDelayMs = 50): T
 
       if (!isBusy || attempt > maxRetries) {
         throw error;
-      }
-
-      // Synchronous exponential backoff with random jitter to reduce contention
-      const jitter = Math.floor(Math.random() * 40);
-      const delay = baseDelayMs * Math.pow(2, attempt - 1) + jitter;
-      
-      const start = Date.now();
-      while (Date.now() - start < delay) {
-        // Micro busy-wait loop for sync thread execution
       }
     }
   }

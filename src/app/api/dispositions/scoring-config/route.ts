@@ -128,7 +128,7 @@ export async function PATCH(request: NextRequest) {
     // Only Admin or Team Lead can modify scoring policy algorithm weights
     if (!session.permissions.canManageCampaigns && !session.permissions.canManageSchema) {
       return NextResponse.json(
-        { error: "Access denied. Only Admins can modify lead ranking algorithm weights." },
+        { error: "Access denied. Only Admins or Team Leads can modify lead ranking algorithm weights." },
         { status: 403 }
       );
     }

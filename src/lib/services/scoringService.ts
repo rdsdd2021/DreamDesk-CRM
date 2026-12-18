@@ -1,5 +1,6 @@
 import { getDatabase, withDbRetry } from "@/lib/db/database";
 import type { JobProgressHelpers } from "@/lib/services/jobsService";
+import { MIN_CONNECTED_SEC, SQL_CALL_DIRECTION_CASE } from "@/lib/utils/callAnalytics";
 import {
   LeadScoringPolicyConfig,
   Disposition,
@@ -527,55 +528,16 @@ export class ScoringService {
           whatsapp_replies: 0,
         };
       } else {
-        const db = getDatabase();
-        const csRow = db
-          .prepare(
-            `SELECT
-               COUNT(*) as total_calls,
-               SUM(CASE WHEN duration_sec >= 5 THEN 1 ELSE 0 END) as connected_calls,
-               SUM(CASE WHEN duration_sec = 0 OR LOWER(COALESCE(call_type,'')) IN ('missed','rejected') THEN 1 ELSE 0 END) as not_received_calls,
-               SUM(CASE WHEN duration_sec BETWEEN 1 AND 4 THEN 1 ELSE 0 END) as short_drop_calls,
-               SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('incoming','inbound','in') AND duration_sec >= 5 THEN 1 ELSE 0 END) as inbound_connected,
-               COALESCE(SUM(duration_sec), 0) as total_duration_sec
-             FROM callsync_logs
-             WHERE lead_id = ?`
-          )
-          .get(lead.id) as any;
-        const waRow = db
-          .prepare(
-            `SELECT COUNT(*) as cnt
-             FROM whatsapp_messages wm
-             JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
-             WHERE wc.lead_id = ? AND wm.direction = 'inbound'`
-          )
-          .get(lead.id) as { cnt: number } | undefined;
-        let vbAnswered = 0;
-        let vbDtmfCount = 0;
-        try {
-          const vbRow = db
-            .prepare(
-              `SELECT
-                 SUM(CASE WHEN LOWER(COALESCE(status,'')) = 'answered' OR COALESCE(duration, 0) > 0 THEN 1 ELSE 0 END) as vb_answered,
-                 SUM(CASE WHEN dtmf IS NOT NULL AND TRIM(CAST(dtmf AS TEXT)) != '' THEN 1 ELSE 0 END) as vb_dtmf_count
-               FROM vb_campaign_leads
-               WHERE crm_lead_id = ?`
-            )
-            .get(lead.id) as { vb_answered?: number; vb_dtmf_count?: number } | undefined;
-          vbAnswered = Number(vbRow?.vb_answered || 0);
-          vbDtmfCount = Number(vbRow?.vb_dtmf_count || 0);
-        } catch {
-          // vb_campaign_leads table may not exist yet
-        }
-        callSyncStats = {
-          total_calls: Number(csRow?.total_calls || 0),
-          connected_calls: Number(csRow?.connected_calls || 0),
-          not_received_calls: Number(csRow?.not_received_calls || 0),
-          short_drop_calls: Number(csRow?.short_drop_calls || 0),
-          inbound_connected: Number(csRow?.inbound_connected || 0),
-          total_duration_sec: Number(csRow?.total_duration_sec || 0),
-          whatsapp_replies: Number(waRow?.cnt || 0),
-          vb_answered: vbAnswered,
-          vb_dtmf_count: vbDtmfCount,
+        callSyncStats = this.queryCallSyncStatsMap({ leadId: lead.id }).get(lead.id) || {
+          total_calls: 0,
+          connected_calls: 0,
+          not_received_calls: 0,
+          short_drop_calls: 0,
+          inbound_connected: 0,
+          total_duration_sec: 0,
+          whatsapp_replies: 0,
+          vb_answered: 0,
+          vb_dtmf_count: 0,
         };
       }
     }
@@ -803,6 +765,108 @@ export class ScoringService {
     return updated;
   }
 
+  private static queryCallSyncStatsMap(options: {
+    leadId?: number;
+    campaignId?: string | null;
+  }): Map<number, CallSyncStats> {
+    const db = getDatabase();
+    const { leadId, campaignId } = options;
+
+    let csWhere = "cs.lead_id IS NOT NULL";
+    let waWhere = "wc.lead_id IS NOT NULL";
+    let vbWhere = "crm_lead_id IS NOT NULL";
+    const params: any[] = [];
+
+    if (leadId !== undefined) {
+      csWhere = "cs.lead_id = ?";
+      waWhere = "wc.lead_id = ?";
+      vbWhere = "crm_lead_id = ?";
+      params.push(leadId);
+    } else if (campaignId) {
+      const sub = "IN (SELECT id FROM leads WHERE campaign_id = ?)";
+      csWhere = `cs.lead_id ${sub}`;
+      waWhere = `wc.lead_id ${sub}`;
+      vbWhere = `crm_lead_id ${sub}`;
+      params.push(campaignId);
+    }
+
+    const csRows = db
+      .prepare(
+        `SELECT
+           cs.lead_id,
+           COUNT(*) as total_calls,
+           SUM(CASE WHEN (${SQL_CALL_DIRECTION_CASE}) IN ('outbound', 'inbound') AND cs.duration_sec >= ${MIN_CONNECTED_SEC} THEN 1 ELSE 0 END) as connected_calls,
+           SUM(CASE WHEN cs.duration_sec = 0 OR (${SQL_CALL_DIRECTION_CASE}) IN ('missed', 'rejected') THEN 1 ELSE 0 END) as not_received_calls,
+           SUM(CASE WHEN (${SQL_CALL_DIRECTION_CASE}) IN ('outbound', 'inbound') AND cs.duration_sec BETWEEN 1 AND ${MIN_CONNECTED_SEC - 1} THEN 1 ELSE 0 END) as short_drop_calls,
+           SUM(CASE WHEN (${SQL_CALL_DIRECTION_CASE}) = 'inbound' AND cs.duration_sec >= ${MIN_CONNECTED_SEC} THEN 1 ELSE 0 END) as inbound_connected,
+           COALESCE(SUM(CASE WHEN (${SQL_CALL_DIRECTION_CASE}) IN ('outbound', 'inbound') AND cs.duration_sec >= ${MIN_CONNECTED_SEC} THEN cs.duration_sec ELSE 0 END), 0) as total_duration_sec
+         FROM callsync_logs cs
+         WHERE ${csWhere}
+         GROUP BY cs.lead_id`
+      )
+      .all(...params) as any[];
+
+    const waRows = db
+      .prepare(
+        `SELECT wc.lead_id, COUNT(*) as cnt
+         FROM whatsapp_messages wm
+         JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
+         WHERE ${waWhere} AND wm.direction = 'inbound'
+         GROUP BY wc.lead_id`
+      )
+      .all(...params) as Array<{ lead_id: number; cnt: number }>;
+    const waMap = new Map(waRows.map((w) => [Number(w.lead_id), Number(w.cnt || 0)]));
+
+    const vbMap = new Map<number, { vb_answered: number; vb_dtmf_count: number }>();
+    try {
+      const vbRows = db
+        .prepare(
+          `SELECT
+             crm_lead_id,
+             SUM(CASE WHEN LOWER(COALESCE(status,'')) = 'answered' OR COALESCE(duration, 0) > 0 THEN 1 ELSE 0 END) as vb_answered,
+             SUM(CASE WHEN dtmf IS NOT NULL AND TRIM(CAST(dtmf AS TEXT)) != '' THEN 1 ELSE 0 END) as vb_dtmf_count
+           FROM vb_campaign_leads
+           WHERE ${vbWhere}
+           GROUP BY crm_lead_id`
+        )
+        .all(...params) as Array<{ crm_lead_id: number; vb_answered: number; vb_dtmf_count: number }>;
+      for (const row of vbRows) {
+        vbMap.set(Number(row.crm_lead_id), {
+          vb_answered: Number(row.vb_answered || 0),
+          vb_dtmf_count: Number(row.vb_dtmf_count || 0),
+        });
+      }
+    } catch {
+      // vb_campaign_leads table may not exist yet
+    }
+
+    const callSyncMap = new Map<number, CallSyncStats>();
+    const allIds = new Set<number>([
+      ...csRows.map((r) => Number(r.lead_id)),
+      ...waMap.keys(),
+      ...vbMap.keys(),
+    ]);
+    const csById = new Map(csRows.map((r) => [Number(r.lead_id), r]));
+
+    for (const lid of allIds) {
+      const row = csById.get(lid);
+      const vb = vbMap.get(lid);
+      callSyncMap.set(lid, {
+        total_calls: Number(row?.total_calls || 0),
+        connected_calls: Number(row?.connected_calls || 0),
+        not_received_calls: Number(row?.not_received_calls || 0),
+        short_drop_calls: Number(row?.short_drop_calls || 0),
+        inbound_connected: Number(row?.inbound_connected || 0),
+        total_duration_sec: Number(row?.total_duration_sec || 0),
+        whatsapp_replies: waMap.get(lid) || 0,
+        vb_answered: vb?.vb_answered || 0,
+        vb_dtmf_count: vb?.vb_dtmf_count || 0,
+      });
+    }
+
+    return callSyncMap;
+  }
+
   /**
    * Preloads dispositions, sub-dispositions, call sync stats, WhatsApp replies, and campaign configs
    * for high-speed batch scoring.
@@ -830,103 +894,7 @@ export class ScoringService {
     const dispMap = new Map<string, Disposition>(disps.map((d) => [d.id, d]));
     const subDispMap = new Map<string, SubDisposition>(subDisps.map((s) => [s.id, s]));
 
-    const callSyncMap = new Map<number, CallSyncStats>();
-    const csRows = db
-      .prepare(
-        `SELECT
-           lead_id,
-           COUNT(*) as total_calls,
-           SUM(CASE WHEN duration_sec >= 5 THEN 1 ELSE 0 END) as connected_calls,
-           SUM(CASE WHEN duration_sec = 0 OR LOWER(COALESCE(call_type,'')) IN ('missed','rejected') THEN 1 ELSE 0 END) as not_received_calls,
-           SUM(CASE WHEN duration_sec BETWEEN 1 AND 4 THEN 1 ELSE 0 END) as short_drop_calls,
-           SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('incoming','inbound','in') AND duration_sec >= 5 THEN 1 ELSE 0 END) as inbound_connected,
-           COALESCE(SUM(duration_sec), 0) as total_duration_sec
-         FROM callsync_logs
-         WHERE lead_id IS NOT NULL
-         GROUP BY lead_id`
-      )
-      .all() as any[];
-
-    const waRows = db
-      .prepare(
-        `SELECT wc.lead_id, COUNT(*) as cnt
-         FROM whatsapp_messages wm
-         JOIN whatsapp_conversations wc ON wm.conversation_id = wc.id
-         WHERE wc.lead_id IS NOT NULL AND wm.direction = 'inbound'
-         GROUP BY wc.lead_id`
-      )
-      .all() as Array<{ lead_id: number; cnt: number }>;
-    const waMap = new Map(waRows.map((w) => [Number(w.lead_id), Number(w.cnt || 0)]));
-
-    const vbMap = new Map<number, { vb_answered: number; vb_dtmf_count: number }>();
-    try {
-      const vbRows = db
-        .prepare(
-          `SELECT
-             crm_lead_id,
-             SUM(CASE WHEN LOWER(COALESCE(status,'')) = 'answered' OR COALESCE(duration, 0) > 0 THEN 1 ELSE 0 END) as vb_answered,
-             SUM(CASE WHEN dtmf IS NOT NULL AND TRIM(CAST(dtmf AS TEXT)) != '' THEN 1 ELSE 0 END) as vb_dtmf_count
-           FROM vb_campaign_leads
-           WHERE crm_lead_id IS NOT NULL
-           GROUP BY crm_lead_id`
-        )
-        .all() as Array<{ crm_lead_id: number; vb_answered: number; vb_dtmf_count: number }>;
-      for (const row of vbRows) {
-        vbMap.set(Number(row.crm_lead_id), {
-          vb_answered: Number(row.vb_answered || 0),
-          vb_dtmf_count: Number(row.vb_dtmf_count || 0),
-        });
-      }
-    } catch {
-      // vb_campaign_leads table may not exist yet
-    }
-
-    for (const row of csRows) {
-      const lid = Number(row.lead_id);
-      const vb = vbMap.get(lid);
-      callSyncMap.set(lid, {
-        total_calls: Number(row.total_calls || 0),
-        connected_calls: Number(row.connected_calls || 0),
-        not_received_calls: Number(row.not_received_calls || 0),
-        short_drop_calls: Number(row.short_drop_calls || 0),
-        inbound_connected: Number(row.inbound_connected || 0),
-        total_duration_sec: Number(row.total_duration_sec || 0),
-        whatsapp_replies: waMap.get(lid) || 0,
-        vb_answered: vb?.vb_answered || 0,
-        vb_dtmf_count: vb?.vb_dtmf_count || 0,
-      });
-    }
-    for (const [lid, cnt] of waMap.entries()) {
-      if (!callSyncMap.has(lid)) {
-        const vb = vbMap.get(lid);
-        callSyncMap.set(lid, {
-          total_calls: 0,
-          connected_calls: 0,
-          not_received_calls: 0,
-          short_drop_calls: 0,
-          inbound_connected: 0,
-          total_duration_sec: 0,
-          whatsapp_replies: cnt,
-          vb_answered: vb?.vb_answered || 0,
-          vb_dtmf_count: vb?.vb_dtmf_count || 0,
-        });
-      }
-    }
-    for (const [lid, vb] of vbMap.entries()) {
-      if (!callSyncMap.has(lid)) {
-        callSyncMap.set(lid, {
-          total_calls: 0,
-          connected_calls: 0,
-          not_received_calls: 0,
-          short_drop_calls: 0,
-          inbound_connected: 0,
-          total_duration_sec: 0,
-          whatsapp_replies: 0,
-          vb_answered: vb.vb_answered,
-          vb_dtmf_count: vb.vb_dtmf_count,
-        });
-      }
-    }
+    const callSyncMap = this.queryCallSyncStatsMap({ campaignId });
 
     return {
       globalCfg,

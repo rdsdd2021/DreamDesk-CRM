@@ -1,3 +1,10 @@
+import type {
+  AnalyticsReportParams,
+  CallFilterRule,
+  CustomCallingRecency,
+  UserScope,
+} from "@/types/crm";
+
 /**
  * Shared Call Sync & IST (+05:30) date/direction helpers used across
  * CallSyncService, LeadsService, and DailyOpsService.
@@ -53,7 +60,17 @@ export function classifyCallDirection(callType?: string | null): CallDirection {
   return "outbound";
 }
 
-function getIstDateString(offsetDays = 0): string {
+/**
+ * Masks an API key or secret token for safe display in settings responses.
+ */
+export function maskKey(val?: string | null): string {
+  const s = val ? String(val).trim() : "";
+  if (!s) return "";
+  if (s.length <= 8) return "••••••••";
+  return `${s.slice(0, 4)}••••••••${s.slice(-4)}`;
+}
+
+export function getIstDateString(offsetDays = 0): string {
   const now = new Date(Date.now() + IST_OFFSET_MS + offsetDays * 86400 * 1000);
   return now.toISOString().slice(0, 10);
 }
@@ -178,5 +195,101 @@ export function resolveIstDateRange(
     endUtcIso: null,
     startIstDate: null,
     endIstDate: null,
+  };
+}
+
+/**
+ * Parses URLSearchParams into AnalyticsReportParams, normalizing multi-select
+ * facet_* parameters and custom call/recency rules.
+ */
+export function parseAnalyticsSearchParams(
+  searchParams: URLSearchParams,
+  userScope: UserScope
+): AnalyticsReportParams {
+  const splitCsv = (raw: string | null | undefined): string[] =>
+    raw ? raw.split(",").map((v) => v.trim()).filter(Boolean) : [];
+
+  const facets: Record<string, string[]> = {};
+  const callingRecencySet = new Set<string>(splitCsv(searchParams.get("calling_recency")));
+  const callVolumeSet = new Set<string>(splitCsv(searchParams.get("call_volume")));
+  const statusSet = new Set<string>(splitCsv(searchParams.get("status")));
+  const campaignSet = new Set<string>(splitCsv(searchParams.get("campaign_id")));
+  const dispositionSet = new Set<string>(splitCsv(searchParams.get("disposition_id")));
+  const assignedSet = new Set<string>(splitCsv(searchParams.get("assigned_to")));
+
+  for (const [key, value] of searchParams.entries()) {
+    if (!key.startsWith("facet_") || !value) continue;
+    const fieldName = key.slice("facet_".length).replace(/[^a-zA-Z0-9_]/g, "");
+    const vals = splitCsv(value);
+    if (!fieldName || vals.length === 0) continue;
+
+    if (fieldName === "calling_recency") {
+      vals.forEach((v) => callingRecencySet.add(v));
+    } else if (fieldName === "call_volume") {
+      vals.forEach((v) => callVolumeSet.add(v));
+    } else if (fieldName === "status") {
+      vals.forEach((v) => statusSet.add(v));
+    } else if (fieldName === "campaign_id") {
+      vals.forEach((v) => campaignSet.add(v));
+    } else if (fieldName === "disposition_id") {
+      vals.forEach((v) => dispositionSet.add(v));
+    } else if (fieldName === "assigned_to") {
+      vals.forEach((v) => assignedSet.add(v));
+    } else {
+      facets[fieldName] = facets[fieldName] ? [...facets[fieldName], ...vals] : vals;
+    }
+  }
+
+  let custom_recency: CustomCallingRecency | undefined;
+  const rawCustomRecency = searchParams.get("custom_recency");
+  if (rawCustomRecency) {
+    try {
+      const parsed = JSON.parse(rawCustomRecency);
+      if (parsed && typeof parsed === "object" && parsed.mode) {
+        custom_recency = parsed as CustomCallingRecency;
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  let call_rules: CallFilterRule[] | undefined;
+  const rawCallRules = searchParams.get("call_rules");
+  if (rawCallRules) {
+    try {
+      const parsed = JSON.parse(rawCallRules);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        call_rules = parsed as CallFilterRule[];
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+
+  const assigned_to = !userScope.canViewAllLeads
+    ? userScope.userId
+    : assignedSet.size > 0
+      ? Array.from(assignedSet).join(",")
+      : undefined;
+
+  const minScoreRaw = searchParams.get("min_score");
+  const dateModeRaw = searchParams.get("date_mode");
+
+  return {
+    date_preset: searchParams.get("date_preset") || undefined,
+    date_from: searchParams.get("date_from") || undefined,
+    date_to: searchParams.get("date_to") || undefined,
+    date_mode: dateModeRaw === "created" ? "created" : "activity",
+    assigned_to,
+    campaign_id: campaignSet.size > 0 ? Array.from(campaignSet).join(",") : undefined,
+    status: statusSet.size > 0 ? Array.from(statusSet).join(",") : undefined,
+    stream: searchParams.get("stream") || undefined,
+    disposition_id: dispositionSet.size > 0 ? Array.from(dispositionSet).join(",") : undefined,
+    min_score: minScoreRaw ? parseInt(minScoreRaw, 10) : undefined,
+    calling_recency: callingRecencySet.size > 0 ? Array.from(callingRecencySet) : undefined,
+    call_volume: callVolumeSet.size > 0 ? Array.from(callVolumeSet) : undefined,
+    custom_recency,
+    call_rules,
+    facets: Object.keys(facets).length > 0 ? facets : undefined,
   };
 }

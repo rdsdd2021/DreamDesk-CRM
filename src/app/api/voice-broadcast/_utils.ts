@@ -4,23 +4,13 @@ import type { ChannelSlot, VbCampaign, VbDidMode, VbSettings } from "@/lib/modul
 
 export function requireVoiceBroadcastAuth(
   request: NextRequest,
-  allowedRoles: string[] = ["admin", "team_lead"]
+  _allowedRoles: string[] = ["admin", "team_lead"]
 ) {
-  const { session, errorResponse } = AuthService.requireAuth(request);
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return {
       session: null,
       response: NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status }),
-    };
-  }
-
-  if (!allowedRoles.includes(session.user.role)) {
-    return {
-      session: null,
-      response: NextResponse.json(
-        { error: "Forbidden: insufficient permissions for voice broadcast." },
-        { status: 403 }
-      ),
     };
   }
 

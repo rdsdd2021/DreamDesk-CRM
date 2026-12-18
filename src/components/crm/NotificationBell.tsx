@@ -129,7 +129,11 @@ export function NotificationBell({ currentUser, onNavigateToTasks }: Notificatio
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000); // 30s fallback; instant via SSE
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchNotifications();
+      }
+    }, 30000); // 30s fallback; instant via SSE
     const onNotifSync = () => {
       fetchNotifications();
     };
