@@ -1538,7 +1538,7 @@ export class CallSyncService {
       this.ensureDismissedTable(db);
 
       const cutoff24hIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const cutoff15mIso = new Date(Date.now() - this.SYNC_GRACE_MS).toISOString();
+      const cutoff60sIso = new Date(Date.now() - 60_000).toISOString();
       let autoLoggedRnr = 0;
       let clearedCooldowns = 0;
 
@@ -1614,7 +1614,7 @@ export class CallSyncService {
                )
              ORDER BY cs.lead_id ASC, cs.call_timestamp DESC, cs.id DESC`
           )
-          .all(cutoff24hIso, cutoff15mIso) as any[];
+          .all(cutoff24hIso, cutoff60sIso) as any[];
 
         const protectedStages = new Set(["admitted", "interested", "not interested", "lost", "unreachable"]);
         const nowMs = Date.now();
@@ -2259,6 +2259,7 @@ export class CallSyncService {
                 cs.call_timestamp, cs.matched_label, cs.contact_number
          FROM callsync_logs cs
          WHERE cs.lead_id IN (${placeholders})
+           AND COALESCE(cs.duration_sec, 0) > 0
            AND cs.id = (
              SELECT id FROM callsync_logs c2
              WHERE c2.lead_id = cs.lead_id
@@ -2268,8 +2269,11 @@ export class CallSyncService {
            AND NOT EXISTS (
              SELECT 1 FROM lead_activities la
              WHERE la.lead_id = cs.lead_id
-               AND la.activity_type = 'disposition'
-               AND datetime(la.created_at) >= datetime(cs.call_timestamp)
+               AND la.activity_type IN ('disposition', 'call_attempt')
+               AND (
+                 datetime(la.created_at) >= datetime(cs.call_timestamp)
+                 OR la.metadata LIKE '%"call_log_id":' || cs.id || '%'
+               )
            )`
       )
       .all(...leadIds) as any[];

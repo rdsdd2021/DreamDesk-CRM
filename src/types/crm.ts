@@ -1106,6 +1106,10 @@ export interface ScoreBreakdown {
     whatsapp_pts: number;
     not_received_calls: number;
     not_received_penalty: number;
+    vb_answered?: number;
+    vb_answered_pts?: number;
+    vb_dtmf_count?: number;
+    vb_dtmf_pts?: number;
   };
   matched_rules: Array<{
     id: string;
@@ -1147,6 +1151,8 @@ export interface LeadScoringPolicyConfig {
   points_per_inbound_callback?: number;
   points_per_whatsapp_reply?: number;
   penalty_per_not_received?: number;
+  points_per_vb_answered?: number;
+  points_per_vb_dtmf?: number;
   rules?: ScoringRule[];
   health_pillars?: HealthPillarConfig[];
   auto_hide_zero_weight?: boolean;

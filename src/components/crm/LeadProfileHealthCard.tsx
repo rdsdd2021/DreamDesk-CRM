@@ -105,28 +105,35 @@ export function LeadProfileHealthCard({
   const outcomesSubtitle =
     lead.disposition_name || lead.status || "No disposition yet";
 
-  // Pillar 3: Engagement (call + talk + inbound + WA points normalized 0-100)
+  // Pillar 3: Engagement (call + talk + inbound + WA + VB points normalized 0-100)
   const actDetails = breakdown?.activity_details;
   const engagementPts = actDetails
     ? (actDetails.connected_pts || 0) +
       (actDetails.duration_pts || 0) +
       (actDetails.inbound_pts || 0) +
-      (actDetails.whatsapp_pts || 0)
+      (actDetails.whatsapp_pts || 0) +
+      (actDetails.vb_answered_pts || 0) +
+      (actDetails.vb_dtmf_pts || 0)
     : 0;
   const maxEngagementPts =
     Number(config?.max_connected_call_points ?? 16) +
     Number(config?.max_talk_duration_points ?? 14) +
     Number(config?.points_per_inbound_callback ?? 6) +
-    Number(config?.points_per_whatsapp_reply ?? 5);
+    Number(config?.points_per_whatsapp_reply ?? 5) +
+    Number(config?.points_per_vb_answered ?? 3) +
+    Number(config?.points_per_vb_dtmf ?? 8);
   const engagementScore =
     maxEngagementPts > 0
       ? clampScore((engagementPts / maxEngagementPts) * 100)
       : 0;
   const connectedCalls = actDetails?.connected_calls ?? 0;
   const waReplies = actDetails?.whatsapp_replies ?? 0;
+  const vbAnswered = actDetails?.vb_answered ?? 0;
+  const vbDtmfCount = actDetails?.vb_dtmf_count ?? 0;
+  const vbCount = Math.max(vbAnswered, vbDtmfCount);
   const engagementSubtitle = `${connectedCalls} connected · ${waReplies} WA ${
     waReplies === 1 ? "reply" : "replies"
-  }`;
+  }${vbCount > 0 ? ` · ${vbCount} VB` : ""}`;
 
   // Pillar 4: Reachability (100 - attempt_penalty - not_received_penalty)
   const attempts = breakdown?.attempt_count ?? lead.attempt_count ?? 0;

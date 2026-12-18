@@ -104,6 +104,24 @@ function parseMeta(raw: any): Record<string, any> | null {
   }
 }
 
+function TimelinePointsBadge({ points, title }: { points: number; title?: string }) {
+  if (!points || points === 0) return null;
+  const isPositive = points > 0;
+  return (
+    <span
+      title={title}
+      className={cn(
+        "inline-flex items-center px-1.5 h-4 rounded-md border text-[10px] font-medium tabular-nums shrink-0",
+        isPositive
+          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20"
+          : "bg-rose-500/10 text-rose-700 dark:text-rose-400 border-rose-500/20"
+      )}
+    >
+      {isPositive ? `+${points} pts` : `${points} pts`}
+    </span>
+  );
+}
+
 function toUtcDate(iso: string): Date {
   const s = String(iso || "").trim();
   if (!s) return new Date(NaN);
@@ -580,6 +598,13 @@ const VERIFICATION_DESCRIPTIONS: Record<string, string> = {
   auto_rnr: "Auto-Synced RNR: Automatically logged from an unanswered CallSync call attempt.",
 };
 
+function resolvePairedVerificationStatus(meta: Record<string, any> | null) {
+  if (!meta) return undefined;
+  return meta.call_verified === "pending" || meta.call_verified === undefined
+    ? true
+    : meta.call_verified;
+}
+
 function VerificationPill({ status, meta }: { status: any; meta?: Record<string, any> | null }) {
   const state = getVerificationState(status, meta);
   if (!state) return null;
@@ -679,7 +704,19 @@ export function LeadTimeline({
   onAddNote,
   dispositions,
   onDispositionAttached,
+  scoringConfig,
 }: LeadTimelineProps) {
+  const cfg = scoringConfig as (LeadScoringPolicyConfig & {
+    points_per_vb_answered?: number;
+    points_per_vb_dtmf?: number;
+  }) | null | undefined;
+  const connectedPts = Number(cfg?.points_per_connected_call ?? 4);
+  const inboundPts = Number(cfg?.points_per_inbound_callback ?? 6);
+  const waReplyPts = Number(cfg?.points_per_whatsapp_reply ?? 5);
+  const notReceivedPenalty = Number(cfg?.penalty_per_not_received ?? 3);
+  const vbAnsweredPts = Number(cfg?.points_per_vb_answered ?? 3);
+  const vbDtmfPts = Number(cfg?.points_per_vb_dtmf ?? 8);
+  const attemptPenalty = Number(cfg?.attempt_penalty ?? 5);
   const [filter, setFilter] = useState<TabFilter>("all");
   const [search, setSearch] = useState("");
   const [noteInput, setNoteInput] = useState("");
@@ -1249,6 +1286,22 @@ export function LeadTimeline({
                     const latestDispMeta = latestDisp ? parseMeta(latestDisp.metadata) : null;
                     const latestAttemptNum = latestDisp ? extractAttemptCount(latestDisp, latestDispMeta) : null;
                     const latestRing = Number(latestMeta?.ring_sec || 0);
+                    const groupTotalPts = entry.items.reduce((sum, sub) => {
+                      if (sub.kind === "call_session") {
+                        return sum - notReceivedPenalty;
+                      }
+                      if (sub.kind === "outcome_session") {
+                        const sdMeta = parseMeta(sub.dispAct.metadata);
+                        const pts =
+                          sdMeta?.score !== undefined && sdMeta?.score !== null
+                            ? Number(sdMeta.score)
+                            : String(sub.dispAct.activity_type) === "call_attempt"
+                            ? -attemptPenalty
+                            : 0;
+                        return sum + pts;
+                      }
+                      return sum;
+                    }, 0);
 
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
@@ -1279,6 +1332,7 @@ export function LeadTimeline({
                                   Latest Ring {latestRing}s
                                 </span>
                               )}
+                              <TimelinePointsBadge points={groupTotalPts} />
                             </div>
                             <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums shrink-0">
                               <span>{timeRange}</span>
@@ -1309,7 +1363,13 @@ export function LeadTimeline({
                                               {sub.dispAct.new_value}
                                             </Badge>
                                           )}
-                                          {sdMeta && <VerificationPill status={sdMeta.call_verified} meta={sdMeta} />}
+                                          {sdMeta && (
+                                            <VerificationPill
+                                              status={resolvePairedVerificationStatus(sdMeta)}
+                                              meta={sdMeta}
+                                            />
+                                          )}
+                                          <TimelinePointsBadge points={-notReceivedPenalty} />
                                         </div>
                                         <div className="flex items-center gap-1.5 shrink-0">
                                           {!sub.dispAct && (
@@ -1338,12 +1398,24 @@ export function LeadTimeline({
                                 }
                                 if (sub.kind === "outcome_session") {
                                   const sdMeta = parseMeta(sub.dispAct.metadata);
+                                  const subPts =
+                                    sdMeta?.score !== undefined && sdMeta?.score !== null
+                                      ? Number(sdMeta.score)
+                                      : String(sub.dispAct.activity_type) === "call_attempt"
+                                      ? -attemptPenalty
+                                      : 0;
                                   return (
                                     <div key={sub.key} className="rounded-md border border-border/60 bg-muted/15 px-3 py-2 space-y-1">
                                       <div className="flex items-center justify-between gap-2">
                                         <div className="flex items-center gap-1.5 flex-wrap">
                                           <span className="text-xs font-medium text-foreground">{sub.dispAct.title}</span>
-                                          {sdMeta && <VerificationPill status={sdMeta.call_verified} meta={sdMeta} />}
+                                          {sdMeta && (
+                                            <VerificationPill
+                                              status={resolvePairedVerificationStatus(sdMeta)}
+                                              meta={sdMeta}
+                                            />
+                                          )}
+                                          <TimelinePointsBadge points={subPts} />
                                         </div>
                                         <span className="text-[11px] text-muted-foreground tabular-nums">
                                           {formatClock(sub.timestamp)}
@@ -1383,6 +1455,24 @@ export function LeadTimeline({
                     const iconClass = isUnreachDisp ? "text-muted-foreground" : callVisual.iconClass;
 
                     const isCrossCaller = Boolean(cMeta.cross_caller || dMeta?.cross_caller);
+                    const isInboundCall =
+                      callType === "incoming" ||
+                      callType === "inbound" ||
+                      callType === "in" ||
+                      callType.includes("incoming") ||
+                      callType.includes("inbound");
+                    const isMissedOrZero = dur === 0 || callType.includes("miss") || callType.includes("reject");
+                    const callPts = isVoiceBroadcast
+                      ? (cMeta.dtmf !== undefined && cMeta.dtmf !== null && String(cMeta.dtmf).trim() !== "" ? vbDtmfPts : 0) +
+                        (String(cMeta.status || "").toLowerCase() === "answered" || dur > 0 ? vbAnsweredPts : 0)
+                      : dur >= 5
+                      ? connectedPts + (isInboundCall ? inboundPts : 0)
+                      : isMissedOrZero
+                      ? -notReceivedPenalty
+                      : 0;
+                    const dispPts =
+                      dMeta?.score !== undefined && dMeta?.score !== null ? Number(dMeta.score) : 0;
+                    const totalCallPts = callPts + dispPts;
 
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
@@ -1446,7 +1536,12 @@ export function LeadTimeline({
                                   </span>
                                 </Badge>
                               )}
-                              {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
+                              {dMeta && (
+                                <VerificationPill
+                                  status={resolvePairedVerificationStatus(dMeta)}
+                                  meta={dMeta}
+                                />
+                              )}
                               {cMeta.never_attended === 1 && (
                                 <Badge
                                   variant="outline"
@@ -1455,6 +1550,7 @@ export function LeadTimeline({
                                   Never Attended
                                 </Badge>
                               )}
+                              <TimelinePointsBadge points={totalCallPts} />
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -1636,6 +1732,12 @@ export function LeadTimeline({
 
                     const NodeIcon = isUnreach ? PhoneOff : Sparkles;
                     const iconClass = isUnreach ? "text-muted-foreground" : "text-emerald-600 dark:text-emerald-400";
+                    const outcomePts =
+                      dMeta?.score !== undefined && dMeta?.score !== null
+                        ? Number(dMeta.score)
+                        : String(dispAct.activity_type) === "call_attempt"
+                        ? -attemptPenalty
+                        : 0;
 
                     return (
                       <div key={entry.key} className="relative flex items-start gap-3">
@@ -1670,6 +1772,7 @@ export function LeadTimeline({
                                 </Badge>
                               )}
                               {dMeta && <VerificationPill status={dMeta.call_verified} meta={dMeta} />}
+                              <TimelinePointsBadge points={outcomePts} />
                             </div>
                             <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
                               {formatClock(entry.timestamp)}
@@ -1779,6 +1882,23 @@ export function LeadTimeline({
                   const waSentCount = Number(meta?.message_count_out ?? 0);
                   const waRecvCount = Number(meta?.message_count_in ?? 0);
                   const waActionKey = Number(meta?.session_id) || Number(meta?.conversation_id) || act.id;
+                  const actTypeLower = String(act.activity_type || "").toLowerCase();
+                  const singleDispPts =
+                    dMeta?.score !== undefined && dMeta?.score !== null ? Number(dMeta.score) : 0;
+                  const singlePts = isVoiceBroadcast
+                    ? (meta?.dtmf !== undefined && meta?.dtmf !== null && String(meta.dtmf).trim() !== "" ? vbDtmfPts : 0) +
+                      (String(meta?.status || "").toLowerCase() === "answered" || Number(meta?.duration || meta?.duration_sec || 0) > 0 ? vbAnsweredPts : 0) +
+                      singleDispPts
+                    : actTypeLower === "whatsapp"
+                    ? (waRecvCount > 0 || String(meta?.direction || "").toLowerCase() === "inbound" ? waReplyPts : 0) +
+                      singleDispPts
+                    : actTypeLower === "disposition" || actTypeLower === "call_attempt"
+                    ? meta?.score !== undefined && meta?.score !== null
+                      ? Number(meta.score)
+                      : actTypeLower === "call_attempt"
+                      ? -attemptPenalty
+                      : 0
+                    : singleDispPts;
 
                   return (
                     <div key={entry.key} className="relative flex items-start gap-3">
@@ -1851,6 +1971,7 @@ export function LeadTimeline({
                             {(act.activity_type === "disposition" || String(act.activity_type) === "call_attempt") && meta && (
                               <VerificationPill status={meta.call_verified} meta={meta} />
                             )}
+                            <TimelinePointsBadge points={singlePts} />
                           </div>
                           <div className="flex items-center gap-1.5 shrink-0">
                             {isWaSession && waStatusRaw === "active" && meta?.conversation_id && (

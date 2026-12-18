@@ -35,6 +35,8 @@ export const DEFAULT_SCORING_CONFIG: LeadScoringPolicyConfig = {
   points_per_inbound_callback: 6,
   points_per_whatsapp_reply: 5,
   penalty_per_not_received: 3,
+  points_per_vb_answered: 3,
+  points_per_vb_dtmf: 8,
   rules: [],
   health_pillars: DEFAULT_HEALTH_PILLARS.map((p) => ({ ...p })),
   auto_hide_zero_weight: true,
@@ -51,6 +53,8 @@ interface CallSyncStats {
   total_duration_sec: number;
   total_calls: number;
   whatsapp_replies: number;
+  vb_answered?: number;
+  vb_dtmf_count?: number;
 }
 
 export interface ScoringCaches {
@@ -149,6 +153,8 @@ function normalizeConfig(
     points_per_inbound_callback: Number(parsed.points_per_inbound_callback ?? fallback.points_per_inbound_callback ?? 6),
     points_per_whatsapp_reply: Number(parsed.points_per_whatsapp_reply ?? fallback.points_per_whatsapp_reply ?? 5),
     penalty_per_not_received: Number(parsed.penalty_per_not_received ?? fallback.penalty_per_not_received ?? 3),
+    points_per_vb_answered: Number(parsed.points_per_vb_answered ?? fallback.points_per_vb_answered ?? 3),
+    points_per_vb_dtmf: Number(parsed.points_per_vb_dtmf ?? fallback.points_per_vb_dtmf ?? 8),
     rules:
       parsed.rules !== undefined
         ? normalizeRules(parsed.rules)
@@ -504,7 +510,9 @@ export class ScoringService {
       (cfg.points_per_talk_minute || 0) !== 0 ||
       (cfg.points_per_inbound_callback || 0) !== 0 ||
       (cfg.points_per_whatsapp_reply || 0) !== 0 ||
-      (cfg.penalty_per_not_received || 0) !== 0
+      (cfg.penalty_per_not_received || 0) !== 0 ||
+      (cfg.points_per_vb_answered || 0) !== 0 ||
+      (cfg.points_per_vb_dtmf || 0) !== 0
     );
     const needsCallSync = hasActivityWeights || enabledRules.some((r) => r.source === "call_sync");
     if (needsCallSync && !callSyncStats && lead.id) {
@@ -541,6 +549,23 @@ export class ScoringService {
              WHERE wc.lead_id = ? AND wm.direction = 'inbound'`
           )
           .get(lead.id) as { cnt: number } | undefined;
+        let vbAnswered = 0;
+        let vbDtmfCount = 0;
+        try {
+          const vbRow = db
+            .prepare(
+              `SELECT
+                 SUM(CASE WHEN LOWER(COALESCE(status,'')) = 'answered' OR COALESCE(duration, 0) > 0 THEN 1 ELSE 0 END) as vb_answered,
+                 SUM(CASE WHEN dtmf IS NOT NULL AND TRIM(CAST(dtmf AS TEXT)) != '' THEN 1 ELSE 0 END) as vb_dtmf_count
+               FROM vb_campaign_leads
+               WHERE crm_lead_id = ?`
+            )
+            .get(lead.id) as { vb_answered?: number; vb_dtmf_count?: number } | undefined;
+          vbAnswered = Number(vbRow?.vb_answered || 0);
+          vbDtmfCount = Number(vbRow?.vb_dtmf_count || 0);
+        } catch {
+          // vb_campaign_leads table may not exist yet
+        }
         callSyncStats = {
           total_calls: Number(csRow?.total_calls || 0),
           connected_calls: Number(csRow?.connected_calls || 0),
@@ -549,6 +574,8 @@ export class ScoringService {
           inbound_connected: Number(csRow?.inbound_connected || 0),
           total_duration_sec: Number(csRow?.total_duration_sec || 0),
           whatsapp_replies: Number(waRow?.cnt || 0),
+          vb_answered: vbAnswered,
+          vb_dtmf_count: vbDtmfCount,
         };
       }
     }
@@ -577,8 +604,12 @@ export class ScoringService {
       csSafe.whatsapp_replies > 0 ? Number(cfg.points_per_whatsapp_reply ?? 5) : 0;
     const notReceivedPenalty =
       csSafe.not_received_calls * Number(cfg.penalty_per_not_received ?? 3);
+    const vbAnsweredPts =
+      (csSafe.vb_answered || 0) > 0 ? Number(cfg.points_per_vb_answered ?? 3) : 0;
+    const vbDtmfPts =
+      (csSafe.vb_dtmf_count || 0) > 0 ? Number(cfg.points_per_vb_dtmf ?? 8) : 0;
     const activityPart =
-      connectedPts + durationPts + inboundPts + whatsappPts - notReceivedPenalty;
+      connectedPts + durationPts + inboundPts + whatsappPts + vbAnsweredPts + vbDtmfPts - notReceivedPenalty;
 
     let rulesPart = 0;
     const matchedRules: Array<{ id: string; label: string; points: number }> = [];
@@ -650,6 +681,10 @@ export class ScoringService {
           whatsapp_pts: whatsappPts,
           not_received_calls: csSafe.not_received_calls,
           not_received_penalty: notReceivedPenalty,
+          vb_answered: csSafe.vb_answered || 0,
+          vb_answered_pts: vbAnsweredPts,
+          vb_dtmf_count: csSafe.vb_dtmf_count || 0,
+          vb_dtmf_pts: vbDtmfPts,
         },
         matched_rules: matchedRules,
         attempt_count: attempts,
@@ -823,8 +858,32 @@ export class ScoringService {
       .all() as Array<{ lead_id: number; cnt: number }>;
     const waMap = new Map(waRows.map((w) => [Number(w.lead_id), Number(w.cnt || 0)]));
 
+    const vbMap = new Map<number, { vb_answered: number; vb_dtmf_count: number }>();
+    try {
+      const vbRows = db
+        .prepare(
+          `SELECT
+             crm_lead_id,
+             SUM(CASE WHEN LOWER(COALESCE(status,'')) = 'answered' OR COALESCE(duration, 0) > 0 THEN 1 ELSE 0 END) as vb_answered,
+             SUM(CASE WHEN dtmf IS NOT NULL AND TRIM(CAST(dtmf AS TEXT)) != '' THEN 1 ELSE 0 END) as vb_dtmf_count
+           FROM vb_campaign_leads
+           WHERE crm_lead_id IS NOT NULL
+           GROUP BY crm_lead_id`
+        )
+        .all() as Array<{ crm_lead_id: number; vb_answered: number; vb_dtmf_count: number }>;
+      for (const row of vbRows) {
+        vbMap.set(Number(row.crm_lead_id), {
+          vb_answered: Number(row.vb_answered || 0),
+          vb_dtmf_count: Number(row.vb_dtmf_count || 0),
+        });
+      }
+    } catch {
+      // vb_campaign_leads table may not exist yet
+    }
+
     for (const row of csRows) {
       const lid = Number(row.lead_id);
+      const vb = vbMap.get(lid);
       callSyncMap.set(lid, {
         total_calls: Number(row.total_calls || 0),
         connected_calls: Number(row.connected_calls || 0),
@@ -833,10 +892,13 @@ export class ScoringService {
         inbound_connected: Number(row.inbound_connected || 0),
         total_duration_sec: Number(row.total_duration_sec || 0),
         whatsapp_replies: waMap.get(lid) || 0,
+        vb_answered: vb?.vb_answered || 0,
+        vb_dtmf_count: vb?.vb_dtmf_count || 0,
       });
     }
     for (const [lid, cnt] of waMap.entries()) {
       if (!callSyncMap.has(lid)) {
+        const vb = vbMap.get(lid);
         callSyncMap.set(lid, {
           total_calls: 0,
           connected_calls: 0,
@@ -845,6 +907,23 @@ export class ScoringService {
           inbound_connected: 0,
           total_duration_sec: 0,
           whatsapp_replies: cnt,
+          vb_answered: vb?.vb_answered || 0,
+          vb_dtmf_count: vb?.vb_dtmf_count || 0,
+        });
+      }
+    }
+    for (const [lid, vb] of vbMap.entries()) {
+      if (!callSyncMap.has(lid)) {
+        callSyncMap.set(lid, {
+          total_calls: 0,
+          connected_calls: 0,
+          not_received_calls: 0,
+          short_drop_calls: 0,
+          inbound_connected: 0,
+          total_duration_sec: 0,
+          whatsapp_replies: 0,
+          vb_answered: vb.vb_answered,
+          vb_dtmf_count: vb.vb_dtmf_count,
         });
       }
     }

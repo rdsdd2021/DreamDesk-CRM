@@ -96,6 +96,8 @@ const DEFAULT_CONFIG: LeadScoringPolicyConfig = {
   max_talk_duration_points: 14,
   points_per_inbound_callback: 6,
   points_per_whatsapp_reply: 5,
+  points_per_vb_answered: 3,
+  points_per_vb_dtmf: 8,
   penalty_per_not_received: 3,
   rules: [],
   health_pillars: DEFAULT_HEALTH_PILLARS,
@@ -820,10 +822,10 @@ export function ScoringEnginePanel({
             Activity &amp; CallSync Signals (Auto-Applied on Call Log / Reply)
           </span>
           <p className="text-[10px] text-muted-foreground">
-            Adjusts score automatically from CallSync connected calls (&ge;5s), talk minutes, inbound callbacks, WhatsApp replies, and unreceived calls.
+            Adjusts score automatically from CallSync connected calls (&ge;5s), talk minutes, inbound callbacks, WhatsApp replies, Voice Broadcast answered/DTMF, and unreceived calls.
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           <div className="space-y-1">
             <label className="text-[10px] font-medium text-muted-foreground block">Connected Call (+pts)</label>
             <Input
@@ -872,6 +874,32 @@ export function ScoringEnginePanel({
               value={config.points_per_whatsapp_reply ?? 5}
               onChange={(e) =>
                 setConfig((prev) => ({ ...prev, points_per_whatsapp_reply: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">VB Answered (+pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={30}
+              value={config.points_per_vb_answered ?? 3}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, points_per_vb_answered: Math.max(0, Number(e.target.value) || 0) }))
+              }
+              className="h-7 text-xs font-mono"
+            />
+          </div>
+          <div className="space-y-1">
+            <label className="text-[10px] font-medium text-muted-foreground block">VB DTMF (+pts)</label>
+            <Input
+              type="number"
+              min={0}
+              max={30}
+              value={config.points_per_vb_dtmf ?? 8}
+              onChange={(e) =>
+                setConfig((prev) => ({ ...prev, points_per_vb_dtmf: Math.max(0, Number(e.target.value) || 0) }))
               }
               className="h-7 text-xs font-mono"
             />
