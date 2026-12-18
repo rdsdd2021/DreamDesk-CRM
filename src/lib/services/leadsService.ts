@@ -97,6 +97,7 @@ export class LeadsService {
   private static _schemaCountsCache: { data: Map<string, number>; timestamp: number } | null = null;
   private static _analyticsReportCacheMap = new Map<string, { data: AnalyticsReportData; timestamp: number }>();
   private static _performanceMetricsCache: { data: { leaderboard: CounselorMetric[]; funnel: FunnelStage[] }; timestamp: number } | null = null;
+  private static _prewarmingFacets = false;
   private static readonly CACHE_TTL_MS = 300_000; // 5m TTL
   private static readonly SCHEMA_COUNTS_TTL_MS = 600000; // 10m TTL
   private static readonly ANALYTICS_CACHE_TTL_MS = 15000; // 15s TTL
@@ -122,20 +123,34 @@ export class LeadsService {
       }
       LeadsService._summaryCacheMap.clear();
       LeadsService._schemaCountsCache = null;
-      return;
-    }
-    // Scoped invalidation: clear entries belonging to this user without wiping other active sessions
-    if (clearFacets) {
-      for (const key of LeadsService._facetCacheMap.keys()) {
+    } else {
+      // Scoped invalidation: clear entries belonging to this user without wiping other active sessions
+      if (clearFacets) {
+        for (const key of LeadsService._facetCacheMap.keys()) {
+          if (key.includes(userId)) {
+            LeadsService._facetCacheMap.delete(key);
+          }
+        }
+      }
+      for (const key of LeadsService._summaryCacheMap.keys()) {
         if (key.includes(userId)) {
-          LeadsService._facetCacheMap.delete(key);
+          LeadsService._summaryCacheMap.delete(key);
         }
       }
     }
-    for (const key of LeadsService._summaryCacheMap.keys()) {
-      if (key.includes(userId)) {
-        LeadsService._summaryCacheMap.delete(key);
-      }
+
+    if (clearFacets && !LeadsService._prewarmingFacets) {
+      LeadsService._prewarmingFacets = true;
+      setImmediate(() => {
+        try {
+          LeadsService.computeDynamicFacets({}, undefined);
+          LeadsService.getUnfilteredSummaryStats(undefined);
+        } catch {
+          // Ignore background pre-warm errors
+        } finally {
+          LeadsService._prewarmingFacets = false;
+        }
+      });
     }
   }
 
@@ -172,17 +187,30 @@ export class LeadsService {
 
     const { whereClause, queryParams } = this.buildWhereClause(params, undefined, userScope);
 
-    // 1. Get filtered total count
-    const countSql = `
-      SELECT COUNT(*) as count 
-      FROM leads 
-      LEFT JOIN users ON leads.assigned_to = users.id
-      LEFT JOIN campaigns ON leads.campaign_id = campaigns.id
-      LEFT JOIN dispositions ON leads.disposition_id = dispositions.id
-      ${whereClause}
-    `;
-    const countResult = db.prepare(countSql).get(queryParams) as { count: number };
-    const total = countResult.count;
+    // 1. Get filtered total count (reuse cached unfiltered total when no filters/scope restrict it; otherwise only join tables referenced in WHERE)
+    let total: number;
+    if (!whereClause && !this.hasActiveFilters(params) && (!userScope || userScope.canViewAllLeads)) {
+      total = this.getUnfilteredSummaryStats(userScope).totalLeads;
+    } else {
+      let countJoins = "";
+      if (whereClause.includes("users.")) {
+        countJoins += " LEFT JOIN users ON leads.assigned_to = users.id";
+      }
+      if (whereClause.includes("campaigns.")) {
+        countJoins += " LEFT JOIN campaigns ON leads.campaign_id = campaigns.id";
+      }
+      if (whereClause.includes("dispositions.")) {
+        countJoins += " LEFT JOIN dispositions ON leads.disposition_id = dispositions.id";
+      }
+      const countSql = `
+        SELECT COUNT(*) as count
+        FROM leads
+        ${countJoins}
+        ${whereClause}
+      `;
+      const countResult = db.prepare(countSql).get(queryParams) as { count: number };
+      total = countResult.count;
+    }
 
     // 2. Fetch paginated records
     const sortColumn = this.sanitizeSortColumn(params.sort_by);
@@ -822,7 +850,10 @@ export class LeadsService {
     });
 
     // 4b. Calling Recency Facet (Calculated dynamically across active filters)
-    const SQL_CALLED_7D = `((leads.last_attempt_at IS NOT NULL AND datetime(leads.last_attempt_at, 'localtime') >= datetime('now', 'localtime', '-7 days')) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND datetime(cl.call_timestamp, 'localtime') >= datetime('now', 'localtime', '-7 days')))`;
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const sevenDaysAgoUtcSql = new Date(sevenDaysAgoMs).toISOString().replace("T", " ").slice(0, 19);
+    const sevenDaysAgoUtcIso = new Date(sevenDaysAgoMs).toISOString();
+    const SQL_CALLED_7D = `((leads.last_attempt_at IS NOT NULL AND leads.last_attempt_at >= @seven_days_ago_utc) OR EXISTS (SELECT 1 FROM callsync_logs cl WHERE cl.lead_id = leads.id AND cl.call_timestamp >= @seven_days_ago_iso))`;
     try {
       const { whereClause: recencyWhere, queryParams: recencyParams } = this.buildWhereClause(params, "calling_recency", userScope);
       const recencyJoins = getJoinClause(recencyWhere);
@@ -836,7 +867,11 @@ export class LeadsService {
         FROM leads
         ${recencyJoins}
         ${recencyWhere}
-      `).get(recencyParams) as any;
+      `).get({
+        ...recencyParams,
+        seven_days_ago_utc: sevenDaysAgoUtcSql,
+        seven_days_ago_iso: sevenDaysAgoUtcIso,
+      }) as any;
 
       facetGroups.push({
         key_name: "calling_recency",
@@ -853,22 +888,42 @@ export class LeadsService {
       console.error("Failed to compute calling_recency facet:", recErr);
     }
 
-    // 4c. Call Volume & Connection Facet (Calculated dynamically across active filters)
-    const SQL_DIALLED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN LOWER(COALESCE(cl.call_type,'')) IN ('dialled','outgoing','outbound') THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
-    const SQL_CONNECTED_COUNT = `(SELECT COALESCE(SUM(CASE WHEN COALESCE(cl.duration_sec, 0) >= 5 THEN 1 ELSE 0 END), 0) FROM callsync_logs cl WHERE cl.lead_id = leads.id)`;
+    // 4c. Call Volume & Connection Facet (Single-pass GROUP BY lead_id aggregation)
     try {
       const { whereClause: volWhere, queryParams: volParams } = this.buildWhereClause(params, "call_volume", userScope);
-      const volJoins = getJoinClause(volWhere);
-      const volStats = db.prepare(`
-        SELECT 
-          SUM(CASE WHEN ${SQL_DIALLED_COUNT} >= 1 AND ${SQL_CONNECTED_COUNT} = 0 THEN 1 ELSE 0 END) as dialled_1_unreceived,
-          SUM(CASE WHEN ${SQL_DIALLED_COUNT} >= 5 AND ${SQL_CONNECTED_COUNT} = 0 THEN 1 ELSE 0 END) as dialled_5_unreceived,
-          SUM(CASE WHEN ${SQL_DIALLED_COUNT} >= 10 AND ${SQL_CONNECTED_COUNT} >= 5 THEN 1 ELSE 0 END) as dialled_10_received_5,
-          SUM(CASE WHEN ${SQL_CONNECTED_COUNT} >= 1 THEN 1 ELSE 0 END) as received_1_plus
-        FROM leads
-        ${volJoins}
-        ${volWhere}
-      `).get(volParams) as any;
+      const clAggSubquery = `
+        SELECT
+          lead_id,
+          SUM(CASE WHEN LOWER(COALESCE(call_type,'')) IN ('dialled','outgoing','outbound') THEN 1 ELSE 0 END) as dialled,
+          SUM(CASE WHEN COALESCE(duration_sec, 0) >= 5 THEN 1 ELSE 0 END) as connected
+        FROM callsync_logs
+        WHERE lead_id IS NOT NULL
+        GROUP BY lead_id
+      `;
+      let volStats: any;
+      if (!volWhere) {
+        volStats = db.prepare(`
+          SELECT
+            SUM(CASE WHEN dialled >= 1 AND connected = 0 THEN 1 ELSE 0 END) as dialled_1_unreceived,
+            SUM(CASE WHEN dialled >= 5 AND connected = 0 THEN 1 ELSE 0 END) as dialled_5_unreceived,
+            SUM(CASE WHEN dialled >= 10 AND connected >= 5 THEN 1 ELSE 0 END) as dialled_10_received_5,
+            SUM(CASE WHEN connected >= 1 THEN 1 ELSE 0 END) as received_1_plus
+          FROM (${clAggSubquery})
+        `).get();
+      } else {
+        const volJoins = getJoinClause(volWhere);
+        volStats = db.prepare(`
+          SELECT
+            SUM(CASE WHEN COALESCE(cl_agg.dialled, 0) >= 1 AND COALESCE(cl_agg.connected, 0) = 0 THEN 1 ELSE 0 END) as dialled_1_unreceived,
+            SUM(CASE WHEN COALESCE(cl_agg.dialled, 0) >= 5 AND COALESCE(cl_agg.connected, 0) = 0 THEN 1 ELSE 0 END) as dialled_5_unreceived,
+            SUM(CASE WHEN COALESCE(cl_agg.dialled, 0) >= 10 AND COALESCE(cl_agg.connected, 0) >= 5 THEN 1 ELSE 0 END) as dialled_10_received_5,
+            SUM(CASE WHEN COALESCE(cl_agg.connected, 0) >= 1 THEN 1 ELSE 0 END) as received_1_plus
+          FROM leads
+          ${volJoins}
+          LEFT JOIN (${clAggSubquery}) cl_agg ON cl_agg.lead_id = leads.id
+          ${volWhere}
+        `).get(volParams);
+      }
 
       facetGroups.push({
         key_name: "call_volume",

@@ -81,11 +81,11 @@ export function CampaignDistributionCard({
 
   return (
     <div
-      className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5 space-y-2"
+      className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 space-y-1.5"
       data-target-campaign={targetCampaignName || undefined}
     >
       {/* Headline */}
-      <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
         <div className="font-medium text-foreground">
           <span>
             {preview.different_campaign_count.toLocaleString()}{" "}
@@ -104,7 +104,7 @@ export function CampaignDistributionCard({
       </div>
 
       {/* Proportional Segmented Bar */}
-      <div className="h-2 w-full rounded-full overflow-hidden flex bg-muted/50">
+      <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-muted/50">
         {top3.map((camp, idx) => {
           if (camp.count <= 0 || totalForBar <= 0) return null;
           const pct = (camp.count / totalForBar) * 100;

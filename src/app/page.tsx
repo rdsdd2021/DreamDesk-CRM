@@ -841,6 +841,8 @@ export default function CRMPage() {
   const syncDebounceRef = useRef<any>(null);
   const lastFacetKeyRef = useRef<string>("");
   const facetReqIdRef = useRef<number>(0);
+  const facetsCountRef = useRef<number>(0);
+  facetsCountRef.current = facets.length;
 
   const fetchLeads = useCallback(async (silent = false) => {
     if (!currentUser) return;
@@ -850,6 +852,31 @@ export default function CRMPage() {
       const leadParams = new URLSearchParams(params);
       leadParams.set("include_facets", "0");
 
+      const res = await fetch(`/api/leads?${leadParams.toString()}`);
+      if (res.status === 401) {
+        router.push("/login?reason=deactivated");
+        return;
+      }
+      const data: LeadsResponse = await res.json();
+
+      setLeads(data.leads || []);
+      setTotalFilteredCount(data.total || 0);
+      setTotalPages(data.totalPages || 1);
+      if (data.facets && data.facets.length > 0) {
+        setFacets(data.facets);
+        if (data.summary) {
+          setSummary(data.summary);
+        }
+        if (data.globalSummary) {
+          setGlobalSummary(data.globalSummary);
+          setTotalCount(data.globalSummary.totalLeads);
+        } else if (data.summary && !data.summary.isFiltered) {
+          setGlobalSummary(data.summary);
+          setTotalCount(data.summary.totalLeads);
+        }
+      }
+      if (!silent) setLoading(false);
+
       const facetParams = new URLSearchParams(params);
       facetParams.delete("page");
       facetParams.delete("limit");
@@ -857,7 +884,7 @@ export default function CRMPage() {
       facetParams.delete("sortOrder");
       const facetKey = facetParams.toString();
 
-      if (page === 1 || facetKey !== lastFacetKeyRef.current) {
+      if (facetKey !== lastFacetKeyRef.current || facetsCountRef.current === 0) {
         lastFacetKeyRef.current = facetKey;
         const reqId = ++facetReqIdRef.current;
         const bgParams = new URLSearchParams(params);
@@ -885,30 +912,6 @@ export default function CRMPage() {
           .catch((bgErr) => {
             console.error("Failed to fetch lead facets:", bgErr);
           });
-      }
-
-      const res = await fetch(`/api/leads?${leadParams.toString()}`);
-      if (res.status === 401) {
-        router.push("/login?reason=deactivated");
-        return;
-      }
-      const data: LeadsResponse = await res.json();
-
-      setLeads(data.leads || []);
-      setTotalFilteredCount(data.total || 0);
-      setTotalPages(data.totalPages || 1);
-      if (data.facets && data.facets.length > 0) {
-        setFacets(data.facets);
-        if (data.summary) {
-          setSummary(data.summary);
-        }
-        if (data.globalSummary) {
-          setGlobalSummary(data.globalSummary);
-          setTotalCount(data.globalSummary.totalLeads);
-        } else if (data.summary && !data.summary.isFiltered) {
-          setGlobalSummary(data.summary);
-          setTotalCount(data.summary.totalLeads);
-        }
       }
     } catch (err) {
       console.error("Failed to fetch leads:", err);

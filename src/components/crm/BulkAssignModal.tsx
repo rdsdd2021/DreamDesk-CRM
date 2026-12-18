@@ -453,7 +453,7 @@ export function BulkAssignModal({
   return (
     <>
     <Dialog open={isOpen} onOpenChange={(open) => !open && handleModalClose()}>
-      <DialogContent className="sm:max-w-xl p-0 overflow-hidden border border-border/80 shadow-2xl rounded-xl">
+      <DialogContent className="sm:max-w-2xl p-0 overflow-hidden border border-border/80 shadow-2xl rounded-xl">
         {/* ========================================================================= */}
         {/* VIEW 1: LIVE ALLOCATION COCKPIT (PROGRESS & TELEMETRY)                    */}
         {/* ========================================================================= */}
@@ -687,135 +687,132 @@ export function BulkAssignModal({
           /* VIEW 2: ALLOCATION CONFIGURATION FORM                                     */
           /* ========================================================================= */
           <>
-            <DialogHeader className="p-3.5 pb-2.5 bg-muted/40 border-b border-border/60">
+            <DialogHeader className="px-4 py-2.5 bg-muted/40 border-b border-border/60">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
                   <Users className="w-3.5 h-3.5" />
                 </div>
-                <div>
-                  <DialogTitle className="text-base font-bold tracking-tight text-foreground">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <DialogTitle className="text-sm font-bold tracking-tight text-foreground">
                     Bulk Lead Allocation
                   </DialogTitle>
-                  <DialogDescription className="text-xs text-muted-foreground mt-0.5">
+                  <DialogDescription className="text-xs text-muted-foreground">
                     Targeting <span className="font-semibold text-foreground">{availableCount.toLocaleString()} leads</span>
-                    {isAllFilteredSelected ? " (all matching leads in current query)" : " selected from table"}
+                    {isAllFilteredSelected ? " (all matching)" : " selected"}
                   </DialogDescription>
                 </div>
               </div>
             </DialogHeader>
 
-            {errorMessage && (
-              <div className="mx-4 mt-3 p-2.5 rounded-lg bg-destructive/10 text-destructive border border-destructive/20 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0" />
-                <span className="font-medium">{errorMessage}</span>
-              </div>
-            )}
-
-            {/* Named Assignment & Saved Filter Snapshot */}
-            <div className="mx-4 mt-3 p-3 rounded-xl border border-border/80 bg-muted/30 space-y-2">
-              <div className="space-y-1">
-                <label className="text-xs font-semibold text-foreground">
-                  Assignment Name <span className="text-muted-foreground font-normal">(tracked for Team Lead reports &amp; caller claiming)</span>
-                </label>
-                <Input
-                  value={assignmentName}
-                  onChange={(e) => setAssignmentName(e.target.value)}
-                  placeholder="e.g. Delhi NEET Morning Batch..."
-                  className="h-9 text-xs bg-background border-border/80 font-medium"
-                />
-              </div>
-
-              {/* Campaign Selector (Required) */}
-              <div className="space-y-1 pt-0.5">
-                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                  <Megaphone className="w-3.5 h-3.5 text-primary" />
-                  <span>Target Campaign <span className="text-destructive">*</span></span>
-                </label>
-                <select
-                  value={selectedCampaignId}
-                  onChange={(e) => {
-                    setSelectedCampaignId(e.target.value);
-                    setErrorMessage(null);
-                  }}
-                  disabled={loadingCampaigns}
-                  className="w-full h-9 rounded-lg border border-border/80 bg-background px-3 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
-                >
-                  <option value="">
-                    {loadingCampaigns ? "Loading campaigns..." : "Select a Campaign (required)..."}
-                  </option>
-                  {campaigns.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.channel})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {selectedCampaignId && (
-                <CampaignDistributionCard
-                  preview={campaignPreview}
-                  targetCampaignName={campaigns.find((c) => c.id === selectedCampaignId)?.name || "Selected Campaign"}
-                  loading={loadingCampaignPreview}
-                  skipOtherCampaigns={skipOtherCampaigns}
-                  onToggleSkipOtherCampaigns={(checked) => setSkipOtherCampaigns(checked)}
-                />
+            <div className="overflow-y-auto max-h-[75vh] px-4 py-3 space-y-2.5">
+              {errorMessage && (
+                <div className="p-2 rounded-lg bg-destructive/10 text-destructive border border-destructive/20 text-xs flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span className="font-medium">{errorMessage}</span>
+                </div>
               )}
 
-              <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1.5">
-                <span className="font-semibold text-foreground">Saved Filter:</span>
-                {currentFilterParams.search && (
-                  <Badge variant="outline" className="text-[10px]">Search: &ldquo;{currentFilterParams.search}&rdquo;</Badge>
-                )}
-                {currentFilterParams.status?.map((s) => (
-                  <Badge key={s} variant="outline" className="text-[10px]">Stage: {s}</Badge>
-                ))}
-                {currentFilterParams.campaign_id?.map((c) => (
-                  <Badge key={c} variant="outline" className="text-[10px]">Campaign: {c}</Badge>
-                ))}
-                {currentFilterParams.disposition_id?.map((d) => (
-                  <Badge key={d} variant="outline" className="text-[10px]">Disp: {d}</Badge>
-                ))}
-                {Object.entries(currentFilterParams.facets || {}).flatMap(([k, vals]) =>
-                  (vals || []).map((v) => (
-                    <Badge key={`${k}-${v}`} variant="outline" className="text-[10px]">{k}: {v}</Badge>
-                  ))
-                )}
-                {!currentFilterParams.search &&
-                  !currentFilterParams.status?.length &&
-                  !currentFilterParams.campaign_id?.length &&
-                  !currentFilterParams.disposition_id?.length &&
-                  !Object.values(currentFilterParams.facets || {}).some((v) => v?.length) && (
-                    <span className="italic">All matching leads (no extra filter)</span>
-                  )}
-              </div>
-            </div>
+              {/* Named Assignment & Target Campaign (2-column compact row) */}
+              <div className="p-2.5 rounded-xl border border-border/80 bg-muted/25 space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-foreground">
+                      Assignment Name
+                    </label>
+                    <Input
+                      value={assignmentName}
+                      onChange={(e) => setAssignmentName(e.target.value)}
+                      placeholder="e.g. Delhi Morning Batch..."
+                      className="h-8 text-xs bg-background border-border/80 font-medium"
+                    />
+                  </div>
 
-            {/* 7-Day Counselor Ownership Protection Notice */}
-            <div className="mx-4 mt-2.5 p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-xs space-y-1">
-              <div className="flex items-center gap-1.5 font-semibold text-blue-700 dark:text-blue-300">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>7-Day Counselor Ownership Policy Protection Active</span>
-              </div>
-              <p className="text-[11px] text-muted-foreground leading-relaxed">
-                Leads with recorded calls or dispositions in the last 7 days are protected from reassignment.
-                {isPrivileged
-                  ? " As an Administrator or Admissions Team Leader, you can choose whether to override this lock for target leads."
-                  : " Protected leads will be automatically skipped from reassignment to safeguard counselor effort."}
-              </p>
-              {isPrivileged && (
-                <label className="flex items-center gap-2 pt-1 cursor-pointer select-none">
-                  <Checkbox
-                    checked={overridePolicy}
-                    onCheckedChange={(c) => setOverridePolicy(Boolean(c))}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-foreground flex items-center gap-1">
+                      <Megaphone className="w-3 h-3 text-primary" />
+                      <span>Target Campaign <span className="text-destructive">*</span></span>
+                    </label>
+                    <select
+                      value={selectedCampaignId}
+                      onChange={(e) => {
+                        setSelectedCampaignId(e.target.value);
+                        setErrorMessage(null);
+                      }}
+                      disabled={loadingCampaigns}
+                      className="w-full h-8 rounded-lg border border-border/80 bg-background px-2.5 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
+                    >
+                      <option value="">
+                        {loadingCampaigns ? "Loading campaigns..." : "Select a Campaign (required)..."}
+                      </option>
+                      {campaigns.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.channel})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {selectedCampaignId && (
+                  <CampaignDistributionCard
+                    preview={campaignPreview}
+                    targetCampaignName={campaigns.find((c) => c.id === selectedCampaignId)?.name || "Selected Campaign"}
+                    loading={loadingCampaignPreview}
+                    skipOtherCampaigns={skipOtherCampaigns}
+                    onToggleSkipOtherCampaigns={(checked) => setSkipOtherCampaigns(checked)}
                   />
-                  <span className="text-[11px] font-semibold text-foreground">
-                    Override 7-day call lock for protected leads (generates audit trail entries)
-                  </span>
-                </label>
-              )}
-            </div>
+                )}
 
-            <div className="p-5 overflow-y-auto max-h-[65vh]">
+                {(currentFilterParams.search ||
+                  currentFilterParams.status?.length ||
+                  currentFilterParams.campaign_id?.length ||
+                  currentFilterParams.disposition_id?.length ||
+                  Object.values(currentFilterParams.facets || {}).some((v) => v?.length)) && (
+                  <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-1">
+                    <span className="font-semibold text-foreground">Filter:</span>
+                    {currentFilterParams.search && (
+                      <Badge variant="outline" className="text-[10px] py-0">Search: &ldquo;{currentFilterParams.search}&rdquo;</Badge>
+                    )}
+                    {currentFilterParams.status?.map((s) => (
+                      <Badge key={s} variant="outline" className="text-[10px] py-0">Stage: {s}</Badge>
+                    ))}
+                    {currentFilterParams.campaign_id?.map((c) => (
+                      <Badge key={c} variant="outline" className="text-[10px] py-0">Campaign: {c}</Badge>
+                    ))}
+                    {currentFilterParams.disposition_id?.map((d) => (
+                      <Badge key={d} variant="outline" className="text-[10px] py-0">Disp: {d}</Badge>
+                    ))}
+                    {Object.entries(currentFilterParams.facets || {}).flatMap(([k, vals]) =>
+                      (vals || []).map((v) => (
+                        <Badge key={`${k}-${v}`} variant="outline" className="text-[10px] py-0">{k}: {v}</Badge>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact 1-row 7-Day Counselor Ownership Protection Banner */}
+              <div className="px-2.5 py-1.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-medium text-blue-700 dark:text-blue-300">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    7-day call lock active
+                    {!isPrivileged && " (protected leads skipped)"}
+                  </span>
+                </div>
+                {isPrivileged && (
+                  <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                    <Checkbox
+                      checked={overridePolicy}
+                      onCheckedChange={(c) => setOverridePolicy(Boolean(c))}
+                    />
+                    <span className="font-semibold text-foreground">
+                      Override lock (audit logged)
+                    </span>
+                  </label>
+                )}
+              </div>
+
               <Tabs
                 value={activeTab}
                 onValueChange={(v) => {
@@ -823,7 +820,7 @@ export function BulkAssignModal({
                   setErrorMessage(null);
                 }}
               >
-                <TabsList className="grid grid-cols-3 mb-4 h-10 p-1 bg-muted/60 rounded-xl">
+                <TabsList className="grid grid-cols-3 mb-2.5 h-9 p-1 bg-muted/60 rounded-xl">
                   <TabsTrigger value="auto" className="text-xs gap-1.5 font-semibold rounded-lg">
                     <Shuffle className="w-3.5 h-3.5 text-primary" />
                     <span>Auto Balance</span>
@@ -839,63 +836,50 @@ export function BulkAssignModal({
                 </TabsList>
 
                 {/* TAB 1: AUTO BALANCE (ROUND ROBIN) */}
-                <TabsContent value="auto" className="space-y-4 m-0">
-                  <div className="bg-primary/5 border border-primary/20 rounded-xl p-3 text-xs space-y-1">
-                    <div className="font-semibold text-primary flex items-center gap-1.5">
-                      <Shuffle className="w-3.5 h-3.5" />
-                      <span>Even Distribution (Round-Robin)</span>
-                    </div>
-                    <p className="text-muted-foreground text-[11px] leading-relaxed">
-                      Leads will be distributed equally among the selected counselors.
-                    </p>
-                  </div>
-
+                <TabsContent value="auto" className="space-y-2.5 m-0">
                   {/* Quantity Selection */}
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-foreground">
-                      Number of Leads to Distribute
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setAutoAssignType("all")}
-                        className={`p-2.5 rounded-lg border text-left text-xs transition-colors ${
-                          autoAssignType === "all"
-                            ? "border-primary bg-primary/10 font-semibold text-primary"
-                            : "border-border hover:bg-accent text-muted-foreground"
-                        }`}
-                      >
-                        <div>All Matching Leads</div>
-                        <div className="text-sm font-bold text-foreground">
-                          {availableCount.toLocaleString()}
-                        </div>
-                      </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAutoAssignType("all")}
+                      className={`px-3 py-2 rounded-lg border text-left text-xs flex items-center justify-between transition-colors ${
+                        autoAssignType === "all"
+                          ? "border-primary bg-primary/10 font-semibold text-primary"
+                          : "border-border hover:bg-accent text-muted-foreground"
+                      }`}
+                    >
+                      <span>All Matching Leads</span>
+                      <span className="text-sm font-bold text-foreground">
+                        {availableCount.toLocaleString()}
+                      </span>
+                    </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setAutoAssignType("custom")}
-                        className={`p-2.5 rounded-lg border text-left text-xs transition-colors ${
-                          autoAssignType === "custom"
-                            ? "border-primary bg-primary/10 font-semibold text-primary"
-                            : "border-border hover:bg-accent text-muted-foreground"
-                        }`}
-                      >
-                        <div>Specific Count</div>
-                        <Input
-                          type="number"
-                          value={autoCustomCount}
-                          onChange={(e) => setAutoCustomCount(parseInt(e.target.value, 10) || 0)}
-                          min={1}
-                          max={availableCount}
-                          className="h-7 mt-1 text-xs font-bold"
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </button>
+                    <div
+                      onClick={() => setAutoAssignType("custom")}
+                      className={`px-3 py-1.5 rounded-lg border text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        autoAssignType === "custom"
+                          ? "border-primary bg-primary/10 font-semibold text-primary"
+                          : "border-border hover:bg-accent text-muted-foreground"
+                      }`}
+                    >
+                      <span className="shrink-0">Specific Count</span>
+                      <Input
+                        type="number"
+                        value={autoCustomCount}
+                        onChange={(e) => {
+                          setAutoAssignType("custom");
+                          setAutoCustomCount(parseInt(e.target.value, 10) || 0);
+                        }}
+                        min={1}
+                        max={availableCount}
+                        className="h-7 w-24 text-xs font-bold text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      />
                     </div>
                   </div>
 
                   {/* Counselors Selection */}
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <label className="text-xs font-semibold text-foreground">
                         Select Counselors ({selectedCounselorIds.length} of {users.length})
@@ -910,19 +894,19 @@ export function BulkAssignModal({
                       </Button>
                     </div>
 
-                    <div className="border border-border/80 rounded-xl divide-y divide-border/60 max-h-48 overflow-y-auto bg-card">
+                    <div className="border border-border/80 rounded-xl divide-y divide-border/60 max-h-36 overflow-y-auto bg-card">
                       {users.map((counselor) => {
                         const isSelected = selectedCounselorIds.includes(counselor.id);
                         return (
                           <div
                             key={counselor.id}
                             onClick={() => toggleCounselorSelection(counselor.id)}
-                            className="flex items-center justify-between p-2.5 hover:bg-muted/40 cursor-pointer transition-colors"
+                            className="flex items-center justify-between px-2.5 py-1.5 hover:bg-muted/40 cursor-pointer transition-colors"
                           >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-center gap-2">
                               <Checkbox checked={isSelected} />
                               <div
-                                className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0"
+                                className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
                                 style={{ backgroundColor: counselor.avatar_color || "#3b82f6" }}
                               >
                                 {counselor.name.charAt(0)}
@@ -942,33 +926,23 @@ export function BulkAssignModal({
                 </TabsContent>
 
                 {/* TAB 2: QUOTA BASED */}
-                <TabsContent value="quota" className="space-y-4 m-0">
-                  <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-3 text-xs space-y-1">
-                    <div className="font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                      <Sliders className="w-3.5 h-3.5" />
-                      <span>Capacity-Based Quota Allocation</span>
-                    </div>
-                    <p className="text-muted-foreground text-[11px]">
-                      Specify exact lead counts for each counselor according to shift capacity.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
+                <TabsContent value="quota" className="space-y-2.5 m-0">
+                  <div className="space-y-1.5">
                     <div className="flex items-center justify-between text-xs">
-                      <span>Total Allocated:</span>
+                      <span className="text-muted-foreground">Total Allocated:</span>
                       <span className="font-bold text-foreground">
                         {totalQuotaAllocated.toLocaleString()} / {availableCount.toLocaleString()} leads ({quotaPercent}%)
                       </span>
                     </div>
-                    <Progress value={quotaPercent} className="h-2 rounded-full" />
+                    <Progress value={quotaPercent} className="h-1.5 rounded-full" />
                   </div>
 
-                  <div className="border border-border/80 rounded-xl divide-y divide-border/60 max-h-48 overflow-y-auto bg-card">
+                  <div className="border border-border/80 rounded-xl divide-y divide-border/60 max-h-40 overflow-y-auto bg-card">
                     {users.map((counselor) => (
-                      <div key={counselor.id} className="flex items-center justify-between p-2.5">
-                        <div className="flex items-center gap-2.5">
+                      <div key={counselor.id} className="flex items-center justify-between px-2.5 py-1.5">
+                        <div className="flex items-center gap-2">
                           <div
-                            className="w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white shrink-0"
+                            className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
                             style={{ backgroundColor: counselor.avatar_color || "#3b82f6" }}
                           >
                             {counselor.name.charAt(0)}
@@ -989,18 +963,8 @@ export function BulkAssignModal({
                 </TabsContent>
 
                 {/* TAB 3: SINGLE COUNSELOR */}
-                <TabsContent value="single" className="space-y-4 m-0">
-                  <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-3 text-xs space-y-1">
-                    <div className="font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
-                      <UserCheck className="w-3.5 h-3.5" />
-                      <span>Dedicated Counselor Assignment</span>
-                    </div>
-                    <p className="text-muted-foreground text-[11px]">
-                      Assign all or a specific batch of leads directly to a single counselor.
-                    </p>
-                  </div>
-
-                  <div className="space-y-2">
+                <TabsContent value="single" className="space-y-2.5 m-0">
+                  <div className="space-y-1">
                     <label className="text-xs font-semibold text-foreground">Target Counselor</label>
                     <select
                       value={singleUserId || (users[0]?.id ?? "")}
@@ -1008,7 +972,7 @@ export function BulkAssignModal({
                         setSingleUserId(e.target.value);
                         setErrorMessage(null);
                       }}
-                      className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
+                      className="w-full h-8 rounded-lg border border-border bg-background px-2.5 text-xs font-medium focus:ring-1 focus:ring-primary cursor-pointer"
                     >
                       {users.length === 0 && (
                         <option value="">No counselors found</option>
@@ -1021,64 +985,63 @@ export function BulkAssignModal({
                     </select>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-xs font-semibold text-foreground">Quantity to Assign</label>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSingleAssignType("all")}
-                        className={`p-2.5 rounded-lg border text-left text-xs transition-colors ${
-                          singleAssignType === "all"
-                            ? "border-primary bg-primary/10 font-semibold text-primary"
-                            : "border-border hover:bg-accent text-muted-foreground"
-                        }`}
-                      >
-                        <div>All Matching Leads</div>
-                        <div className="text-sm font-bold text-foreground">
-                          {availableCount.toLocaleString()}
-                        </div>
-                      </button>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSingleAssignType("all")}
+                      className={`px-3 py-2 rounded-lg border text-left text-xs flex items-center justify-between transition-colors ${
+                        singleAssignType === "all"
+                          ? "border-primary bg-primary/10 font-semibold text-primary"
+                          : "border-border hover:bg-accent text-muted-foreground"
+                      }`}
+                    >
+                      <span>All Matching Leads</span>
+                      <span className="text-sm font-bold text-foreground">
+                        {availableCount.toLocaleString()}
+                      </span>
+                    </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setSingleAssignType("custom")}
-                        className={`p-2.5 rounded-lg border text-left text-xs transition-colors ${
-                          singleAssignType === "custom"
-                            ? "border-primary bg-primary/10 font-semibold text-primary"
-                            : "border-border hover:bg-accent text-muted-foreground"
-                        }`}
-                      >
-                        <div>Specific Count</div>
-                        <Input
-                          type="number"
-                          value={singleCustomCount}
-                          onChange={(e) => setSingleCustomCount(parseInt(e.target.value, 10) || 0)}
-                          min={1}
-                          max={availableCount}
-                          className="h-7 mt-1 text-xs font-bold"
-                          onClick={(e) => e.stopPropagation()}
-                        />
-                      </button>
+                    <div
+                      onClick={() => setSingleAssignType("custom")}
+                      className={`px-3 py-1.5 rounded-lg border text-left text-xs flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                        singleAssignType === "custom"
+                          ? "border-primary bg-primary/10 font-semibold text-primary"
+                          : "border-border hover:bg-accent text-muted-foreground"
+                      }`}
+                    >
+                      <span className="shrink-0">Specific Count</span>
+                      <Input
+                        type="number"
+                        value={singleCustomCount}
+                        onChange={(e) => {
+                          setSingleAssignType("custom");
+                          setSingleCustomCount(parseInt(e.target.value, 10) || 0);
+                        }}
+                        min={1}
+                        max={availableCount}
+                        className="h-7 w-24 text-xs font-bold text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      />
                     </div>
                   </div>
                 </TabsContent>
               </Tabs>
 
               {/* Task Automation Option */}
-              <div className="mt-4 pt-3 border-t border-border/60 space-y-2">
+              <div className="pt-2 border-t border-border/60">
                 <label className="flex items-center gap-2 cursor-pointer select-none">
                   <Checkbox
                     checked={createFollowupTask}
                     onCheckedChange={(c) => setCreateFollowupTask(Boolean(c))}
                   />
-                  <span className="text-xs font-semibold text-foreground">
+                  <span className="text-xs font-medium text-foreground">
                     Automatically generate prioritized follow-up task for counselors
                   </span>
                 </label>
               </div>
             </div>
 
-            <DialogFooter className="p-4 bg-muted/30 border-t border-border/60 flex items-center justify-between sm:justify-between">
+            <DialogFooter className="px-4 py-2.5 bg-muted/30 border-t border-border/60 flex items-center justify-between sm:justify-between">
               <Button
                 variant="outline"
                 size="sm"
