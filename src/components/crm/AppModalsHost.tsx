@@ -33,6 +33,7 @@ import { SystemDiagnosticsDrawer } from "@/components/crm/SystemDiagnosticsDrawe
 import { WorkspaceSettingsModal } from "@/components/crm/WorkspaceSettingsModal";
 import { ApiKeysDialog } from "@/components/crm/ApiKeysDialog";
 import { GlobalAiCopilotDrawer } from "@/components/crm/GlobalAiCopilotDrawer";
+import { AddLeadModal } from "@/components/crm/AddLeadModal";
 import { Sheet, SheetContent, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 
 export interface InlineImpactState {
@@ -92,6 +93,8 @@ export interface AppModalsHostProps {
   setIsCommandCenterOpen: (open: boolean) => void;
   isAssignModalOpen: boolean;
   setIsAssignModalOpen: (open: boolean) => void;
+  isAddLeadModalOpen: boolean;
+  setIsAddLeadModalOpen: (open: boolean) => void;
   isBulkTagsModalOpen: boolean;
   setIsBulkTagsModalOpen: (open: boolean) => void;
   isBulkCampaignModalOpen: boolean;
@@ -196,6 +199,8 @@ export function AppModalsHost({
   setIsCommandCenterOpen,
   isAssignModalOpen,
   setIsAssignModalOpen,
+  isAddLeadModalOpen,
+  setIsAddLeadModalOpen,
   isBulkTagsModalOpen,
   setIsBulkTagsModalOpen,
   isBulkCampaignModalOpen,
@@ -263,6 +268,35 @@ export function AppModalsHost({
           if (canAccessView("import") && permissions?.canImportLeads) {
             setCurrentView("import");
           }
+        }}
+        onOpenAddLead={
+          currentUser?.role === "admin"
+            ? () => setIsAddLeadModalOpen(true)
+            : undefined
+        }
+      />
+
+      {/* Admin Add Single Lead Modal */}
+      <AddLeadModal
+        isOpen={isAddLeadModalOpen}
+        onClose={() => setIsAddLeadModalOpen(false)}
+        users={users}
+        campaigns={campaigns}
+        schemaMeta={schemaMeta}
+        stageOptions={stageOptions}
+        entityLabel={workspaceConfig.entity_singular || "Lead"}
+        onLeadCreated={(created, keepOpen) => {
+          showToast(
+            `${workspaceConfig.entity_singular || "Lead"} ${created.lead_code} (${created.name}) added`,
+            "success"
+          );
+          fetchLeads(true);
+          if (!keepOpen) {
+            setSelectedLeadForDetail(created);
+          }
+        }}
+        onOpenExistingLead={(existing) => {
+          setSelectedLeadForDetail(existing);
         }}
       />
 

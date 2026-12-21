@@ -466,6 +466,7 @@ export default function CRMPage() {
 
   // Modals & Sheets
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [isAddLeadModalOpen, setIsAddLeadModalOpen] = useState(false);
   const [isTeamModalOpen, setIsTeamModalOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isTasksModalOpen, setIsTasksModalOpen] = useState(false);
@@ -2325,6 +2326,7 @@ export default function CRMPage() {
                 onAutoDistribute={!isTelecaller ? () => handleAutoDistribute(250) : undefined}
                 isAutoDistributing={isAutoDistributing}
                 onOpenImport={!isTelecaller ? () => setCurrentView("import") : undefined}
+                onOpenAddLead={currentUser?.role === "admin" ? () => setIsAddLeadModalOpen(true) : undefined}
                 onOpenDuplicates={!isTelecaller ? () => setIsDuplicatesModalOpen(true) : undefined}
                 onOpenShortcuts={() => setIsShortcutsOpen(true)}
                 canManageTeam={!isTelecaller && permissions?.canManageTeam}
@@ -2642,6 +2644,8 @@ export default function CRMPage() {
         setIsCommandCenterOpen={setIsCommandCenterOpen}
         isAssignModalOpen={isAssignModalOpen}
         setIsAssignModalOpen={setIsAssignModalOpen}
+        isAddLeadModalOpen={isAddLeadModalOpen}
+        setIsAddLeadModalOpen={setIsAddLeadModalOpen}
         isBulkTagsModalOpen={isBulkTagsModalOpen}
         setIsBulkTagsModalOpen={setIsBulkTagsModalOpen}
         isBulkCampaignModalOpen={isBulkCampaignModalOpen}

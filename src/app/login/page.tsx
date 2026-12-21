@@ -15,13 +15,16 @@ import {
   Moon,
   Loader2,
   ShieldCheck,
+  Server,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   getSafeNextUrl,
+  isNativeApp,
   notifyNativeLogout,
   notifyNativeTheme,
+  openNativeCallSyncSetup,
   syncAuthToNative,
 } from "@/lib/nativeBridge";
 
@@ -35,6 +38,7 @@ export default function LoginPage() {
   const [rememberMe, setRememberMe] = useState(true);
   const [isDark, setIsDark] = useState(true);
   const [wasDeactivated, setWasDeactivated] = useState(false);
+  const [inNativeApp, setInNativeApp] = useState(false);
   const [geoLocation, setGeoLocation] = useState<{
     latitude?: number;
     longitude?: number;
@@ -57,6 +61,7 @@ export default function LoginPage() {
     } catch {}
     setIsDark(isDarkMode);
     notifyNativeTheme(isDarkMode);
+    setInNativeApp(isNativeApp());
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -277,6 +282,17 @@ export default function LoginPage() {
                 </>
               )}
             </Button>
+
+            {inNativeApp && (
+              <button
+                type="button"
+                onClick={() => openNativeCallSyncSetup()}
+                className="w-full h-9 rounded-xl border border-border/80 bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Server className="w-3.5 h-3.5" />
+                <span>Change Server URL</span>
+              </button>
+            )}
           </form>
 
           {/* Footer Security Badge & Version */}

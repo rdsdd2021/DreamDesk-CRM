@@ -4375,6 +4375,7 @@ export class LeadsService {
       attributes?: Record<string, any>;
       alternate_contacts?: LeadAlternateContact[];
       allow_duplicate?: boolean;
+      source?: "manual" | "api";
     },
     currentUser?: User | null
   ) {
@@ -4390,7 +4391,7 @@ export class LeadsService {
       if (existing.length > 0) {
         const err: any = new Error(`Lead already exists with this phone (${existing[0].lead_code})`);
         err.status = 409;
-        err.existingLead = existing[0];
+        err.existingLead = this.getLeadById(existing[0].id) || existing[0];
         throw err;
       }
     }
@@ -4399,6 +4400,10 @@ export class LeadsService {
     const leadCode = `LD-${String(maxId + 1).padStart(6, "0")}`;
     const waNorm = input.whatsapp_phone ? normalizeAndValidatePhone(String(input.whatsapp_phone), defaultCc) : null;
     const whatsappPhone = waNorm?.valid ? waNorm.e164 : input.whatsapp_phone || null;
+    const normalizedAssignee =
+      input.assigned_to && input.assigned_to !== "unassigned" ? input.assigned_to : null;
+    const normalizedCampaign = input.campaign_id ? input.campaign_id : null;
+    const source = input.source === "manual" ? "manual" : "api";
 
     const res = db
       .prepare(
@@ -4414,8 +4419,8 @@ export class LeadsService {
         norm.digits,
         input.email || null,
         whatsappPhone,
-        input.campaign_id || null,
-        input.assigned_to || null,
+        normalizedCampaign,
+        normalizedAssignee,
         input.status || "New",
         JSON.stringify(Array.isArray(input.tags) ? input.tags : []),
         JSON.stringify(input.attributes && typeof input.attributes === "object" ? input.attributes : {}),
@@ -4423,6 +4428,7 @@ export class LeadsService {
       );
 
     const leadId = Number(res.lastInsertRowid);
+    this.invalidateCache();
     try {
       CallSyncService.relinkUnmatchedCalls([leadId]);
     } catch {
@@ -4431,10 +4437,10 @@ export class LeadsService {
     this.logLeadActivity({
       lead_id: leadId,
       activity_type: "created",
-      title: "Lead Created via API",
+      title: source === "manual" ? "Lead Created Manually" : "Lead Created via API",
       description: `Lead ${leadCode} created (${norm.e164})`,
       performed_by_id: currentUser?.id || null,
-      performed_by_name: currentUser?.name || "API",
+      performed_by_name: currentUser?.name || (source === "manual" ? "Admin" : "API"),
       performed_by_role: currentUser?.role || "admin",
     });
 

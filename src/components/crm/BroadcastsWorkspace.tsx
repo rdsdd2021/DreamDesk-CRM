@@ -72,16 +72,6 @@ export function BroadcastsWorkspace({
   onOpenWhatsAppSetup,
 }: BroadcastsWorkspaceProps) {
   const [activeTab, setActiveTab] = useState<"team" | "voice" | "whatsapp">("team");
-  const [waConfigured, setWaConfigured] = useState<boolean>(false);
-
-  useEffect(() => {
-    fetch("/api/wa-broadcast/campaigns", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (d?.capabilities?.configured) setWaConfigured(true);
-      })
-      .catch(() => {});
-  }, []);
   const [broadcasts, setBroadcasts] = useState<BroadcastRecord[]>([]);
   const [eligibleUsers, setEligibleUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
@@ -257,12 +247,10 @@ export function BroadcastsWorkspace({
               <PhoneCall className="w-3.5 h-3.5" />
               <span>Voice / IVR Broadcasts</span>
             </TabsTrigger>
-            {waConfigured && (
-              <TabsTrigger value="whatsapp" className="text-xs px-3 gap-1.5 cursor-pointer">
-                <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
-                <span>WhatsApp Broadcasts</span>
-              </TabsTrigger>
-            )}
+            <TabsTrigger value="whatsapp" className="text-xs px-3 gap-1.5 cursor-pointer">
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+              <span>WhatsApp Bulk</span>
+            </TabsTrigger>
           </TabsList>
         </div>
 
@@ -677,16 +665,14 @@ export function BroadcastsWorkspace({
           <VoiceBroadcastPanel currentUser={currentUser} onShowToast={onShowToast} />
         </TabsContent>
 
-        {waConfigured && (
-          <TabsContent value="whatsapp" className="pt-1">
-            <WaBroadcastPanel
-              currentUser={currentUser}
-              onShowToast={(msg, tp) => onShowToast?.(msg, tp || "success")}
-              onSelectLeadById={onSelectLeadById}
-              onOpenWhatsAppSetup={onOpenWhatsAppSetup}
-            />
-          </TabsContent>
-        )}
+        <TabsContent value="whatsapp" className="pt-1">
+          <WaBroadcastPanel
+            currentUser={currentUser}
+            onShowToast={(msg, tp) => onShowToast?.(msg, tp || "success")}
+            onSelectLeadById={onSelectLeadById}
+            onOpenWhatsAppSetup={onOpenWhatsAppSetup}
+          />
+        </TabsContent>
       </Tabs>
     </div>
   );

@@ -181,6 +181,11 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = await request.json();
+    const source = body?.source === "manual" ? "manual" : "api";
+    if (source === "manual" && session.user.role !== "admin") {
+      return NextResponse.json({ error: "Only admins can manually add leads" }, { status: 403 });
+    }
+
     if (!body?.name || !body?.phone) {
       return NextResponse.json({ error: "Fields 'name' and 'phone' are required" }, { status: 400 });
     }
@@ -198,6 +203,7 @@ export async function POST(request: NextRequest) {
         attributes: body.attributes,
         alternate_contacts: body.alternate_contacts,
         allow_duplicate: Boolean(body.allow_duplicate),
+        source,
       },
       session.user
     );

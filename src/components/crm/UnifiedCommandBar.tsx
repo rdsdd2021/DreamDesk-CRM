@@ -87,6 +87,7 @@ interface UnifiedCommandBarProps {
   onAutoDistribute?: () => void;
   isAutoDistributing?: boolean;
   onOpenImport?: () => void;
+  onOpenAddLead?: () => void;
   onOpenDuplicates?: () => void;
   onGenerateTestData?: () => void;
   onOpenShortcuts?: () => void;
@@ -125,6 +126,7 @@ export function UnifiedCommandBar({
   onAutoDistribute,
   isAutoDistributing = false,
   onOpenImport,
+  onOpenAddLead,
   onOpenDuplicates,
   onGenerateTestData,
   onOpenShortcuts,
@@ -443,6 +445,19 @@ export function UnifiedCommandBar({
             </DropdownMenuContent>
           </DropdownMenu>
           </div>
+
+          {/* Admin Add Single Lead Button */}
+          {onOpenAddLead && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={onOpenAddLead}
+              className="h-7 px-2.5 text-xs font-medium rounded-md cursor-pointer gap-1 shadow-none shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Lead</span>
+            </Button>
+          )}
 
           {/* Standalone Claim Fresh Leads Button */}
           {onClaimLeads && (

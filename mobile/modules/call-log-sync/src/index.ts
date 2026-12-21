@@ -40,6 +40,27 @@ export interface NativeSyncHealth {
   lastSyncAtMs: number;
   lastError: string;
   deviceId: string;
+  backfillCompleted?: boolean;
+  backfillStatus?: "idle" | "scanning" | "syncing" | "done" | "error";
+  backfillTotal?: number;
+  backfillDone?: number;
+  backfillInserted?: number;
+  backfillMatched?: number;
+  backfillOldestMs?: number;
+  backfillNewestMs?: number;
+  backfillCompletedAtMs?: number;
+}
+
+export interface NativeBackfillProgress {
+  backfillStatus: "idle" | "scanning" | "syncing" | "done" | "error";
+  backfillTotal: number;
+  backfillDone: number;
+  backfillInserted: number;
+  backfillMatched: number;
+  backfillOldestMs: number;
+  backfillNewestMs: number;
+  backfillCompleted: boolean;
+  backfillCompletedAtMs: number;
 }
 
 export interface NativeLatestCall {
@@ -74,6 +95,8 @@ interface CallLogSyncNativeModule {
   requestBatteryOptimizationExemption(): boolean;
   requestOverlayPermission(): boolean;
   syncNow(): Promise<NativeSyncHealth>;
+  startFullBackfill(): Promise<NativeSyncHealth>;
+  addListener?(eventName: "onBackfillProgress", listener: (ev: NativeBackfillProgress) => void): { remove(): void };
   getLatestWorkSimCall(sinceMs: number): NativeLatestCall | null;
 }
 

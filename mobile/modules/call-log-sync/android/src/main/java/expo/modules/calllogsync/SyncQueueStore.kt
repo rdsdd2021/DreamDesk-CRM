@@ -15,7 +15,9 @@ data class QueuedCall(
   val contactName: String?,
   val simLabel: String?,
   val expectingRecording: Boolean,
-  val retryCount: Int
+  val retryCount: Int,
+  val metadataJson: String? = null,
+  val isBackfill: Boolean = false
 )
 
 data class QueuedRecording(
@@ -45,7 +47,9 @@ class SyncQueueStore(context: Context) :
         sim_label TEXT,
         expecting_recording INTEGER NOT NULL DEFAULT 0,
         retry_count INTEGER NOT NULL DEFAULT 0,
-        next_retry_at INTEGER NOT NULL DEFAULT 0
+        next_retry_at INTEGER NOT NULL DEFAULT 0,
+        metadata_json TEXT,
+        is_backfill INTEGER NOT NULL DEFAULT 0
       )
       """.trimIndent()
     )
@@ -60,7 +64,9 @@ class SyncQueueStore(context: Context) :
         file_name TEXT NOT NULL,
         mime_type TEXT NOT NULL,
         retry_count INTEGER NOT NULL DEFAULT 0,
-        next_retry_at INTEGER NOT NULL DEFAULT 0
+        next_retry_at INTEGER NOT NULL DEFAULT 0,
+        metadata_json TEXT,
+        is_backfill INTEGER NOT NULL DEFAULT 0
       )
       """.trimIndent()
     )
@@ -85,7 +91,14 @@ class SyncQueueStore(context: Context) :
   }
 
   override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-    // Future migrations go here
+    if (oldVersion < 2) {
+      try {
+        db.execSQL("ALTER TABLE pending_calls ADD COLUMN metadata_json TEXT")
+      } catch (_: Exception) {}
+      try {
+        db.execSQL("ALTER TABLE pending_calls ADD COLUMN is_backfill INTEGER NOT NULL DEFAULT 0")
+      } catch (_: Exception) {}
+    }
   }
 
   fun enqueueCall(call: QueuedCall) {
@@ -99,6 +112,8 @@ class SyncQueueStore(context: Context) :
       if (!call.contactName.isNullOrBlank()) put("contact_name", call.contactName) else putNull("contact_name")
       if (!call.simLabel.isNullOrBlank()) put("sim_label", call.simLabel) else putNull("sim_label")
       put("expecting_recording", if (call.expectingRecording) 1 else 0)
+      if (!call.metadataJson.isNullOrBlank()) put("metadata_json", call.metadataJson) else putNull("metadata_json")
+      put("is_backfill", if (call.isBackfill) 1 else 0)
     }
     writableDatabase.insertWithOnConflict("pending_calls", null, cv, SQLiteDatabase.CONFLICT_IGNORE)
   }
@@ -109,10 +124,11 @@ class SyncQueueStore(context: Context) :
     val cursor = readableDatabase.rawQuery(
       """
       SELECT client_call_id, contact_number, call_type, call_timestamp_ms, duration_sec,
-             ring_sec, contact_name, sim_label, expecting_recording, retry_count
+             ring_sec, contact_name, sim_label, expecting_recording, retry_count,
+             metadata_json, is_backfill
       FROM pending_calls
       WHERE next_retry_at <= ?
-      ORDER BY call_timestamp_ms ASC
+      ORDER BY call_timestamp_ms DESC
       LIMIT ?
       """.trimIndent(),
       arrayOf(now.toString(), limit.toString())
@@ -130,7 +146,9 @@ class SyncQueueStore(context: Context) :
             contactName = if (c.isNull(6)) null else c.getString(6),
             simLabel = if (c.isNull(7)) null else c.getString(7),
             expectingRecording = c.getInt(8) == 1,
-            retryCount = c.getInt(9)
+            retryCount = c.getInt(9),
+            metadataJson = if (c.isNull(10)) null else c.getString(10),
+            isBackfill = if (c.isNull(11)) false else c.getInt(11) == 1
           )
         )
       }
@@ -269,6 +287,6 @@ class SyncQueueStore(context: Context) :
 
   companion object {
     private const val DB_NAME = "dreamdesk_callsync_queue.db"
-    private const val DB_VERSION = 1
+    private const val DB_VERSION = 2
   }
 }

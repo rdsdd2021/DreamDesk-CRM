@@ -24,6 +24,7 @@ import {
   Phone,
   GraduationCap,
   MessageSquare,
+  UserPlus,
 } from "lucide-react";
 
 interface CommandCenterProps {
@@ -32,6 +33,7 @@ interface CommandCenterProps {
   onSelectView: (view: string) => void;
   onSelectLead: (lead: Lead) => void;
   onOpenImport: () => void;
+  onOpenAddLead?: () => void;
   onOpenGenerate?: () => void;
   allowedViews?: string[];
   canImportLeads?: boolean;
@@ -43,6 +45,7 @@ export function CommandCenter({
   onSelectView,
   onSelectLead,
   onOpenImport,
+  onOpenAddLead,
   onOpenGenerate,
   allowedViews = ["leads"],
   canImportLeads = false,
@@ -246,12 +249,25 @@ export function CommandCenter({
           </CommandGroup>
         )}
 
-        {(canImportLeads || onOpenGenerate) && (
+        {(canImportLeads || onOpenAddLead || onOpenGenerate) && (
           <>
             <CommandSeparator />
 
             {/* Quick Operations */}
             <CommandGroup heading="Quick Operations">
+              {onOpenAddLead && (
+                <CommandItem
+                  onSelect={() => {
+                    onOpenAddLead();
+                    onOpenChange(false);
+                  }}
+                  className="text-xs cursor-pointer"
+                >
+                  <UserPlus className="w-4 h-4 mr-2 text-primary" />
+                  <span>Add Single Lead</span>
+                </CommandItem>
+              )}
+
               {canImportLeads && canView("import") && (
                 <CommandItem
                   onSelect={() => {

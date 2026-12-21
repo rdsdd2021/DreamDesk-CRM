@@ -34,6 +34,10 @@ export interface NormalizedCallInput {
   callbackAfterSec?: number | null;
   deviceId?: string | null;
   expectingRecording?: boolean;
+  metadataJson?: string | null;
+  geocodedLocation?: string | null;
+  countryIso?: string | null;
+  isBackfill?: boolean;
 }
 
 export interface IngestCallResult {
@@ -60,6 +64,11 @@ export interface MobileDeviceHeartbeatInput {
   pending_recordings_count?: number;
   last_call_at?: string | null;
   last_error?: string | null;
+  backfill_status?: string | null;
+  backfill_total?: number | null;
+  backfill_done?: number | null;
+  backfill_oldest_at?: string | null;
+  backfill_newest_at?: string | null;
 }
 
 function formatUtcIsoToIstString(iso: string): string {
@@ -616,6 +625,7 @@ export class CallSyncService {
     callTimestampIso: string;
     source?: string;
     simLabel?: string | null;
+    isBackfill?: boolean;
   }) {
     const db = getDatabase();
     const title = buildCallTitle(params.callType, params.durationSec, params.ringSec);
@@ -689,9 +699,10 @@ export class CallSyncService {
       caller_name: callerDisplayName,
       cross_caller: isCrossCaller,
       call_timestamp: params.callTimestampIso,
+      is_backfill: Boolean(params.isBackfill),
     });
 
-    if (isCrossCaller && leadRow) {
+    if (isCrossCaller && leadRow && !params.isBackfill) {
       this.notifyCrossCallerCall({
         leadId: leadRow.id,
         leadName: leadRow.name,
@@ -1109,8 +1120,9 @@ export class CallSyncService {
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
               duration_sec, ring_sec, note, attempt_summary, recording_url,
               remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec,
-              source, recording_status, recording_storage, device_id
-            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              source, recording_status, recording_storage, device_id,
+              metadata_json, geocoded_location, country_iso
+            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             hash,
@@ -1136,7 +1148,10 @@ export class CallSyncService {
             options.source,
             recordingStatus,
             recordingStorage,
-            item.deviceId || null
+            item.deviceId || null,
+            item.metadataJson || null,
+            item.geocodedLocation || null,
+            item.countryIso || null
           );
         const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
         synced++;
@@ -1159,8 +1174,9 @@ export class CallSyncService {
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
               duration_sec, ring_sec, note, attempt_summary, recording_url,
               remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec,
-              source, recording_status, recording_storage, device_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              source, recording_status, recording_storage, device_id,
+              metadata_json, geocoded_location, country_iso
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             hash,
@@ -1188,7 +1204,10 @@ export class CallSyncService {
             options.source,
             recordingStatus,
             recordingStorage,
-            item.deviceId || null
+            item.deviceId || null,
+            item.metadataJson || null,
+            item.geocodedLocation || null,
+            item.countryIso || null
           );
         const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
 
@@ -1212,6 +1231,7 @@ export class CallSyncService {
             callTimestampIso,
             source: activitySource,
             simLabel: item.simLabel || null,
+            isBackfill: Boolean(item.isBackfill),
           });
         }
         const lRow = leadMetaStmt.get(primaryTarget.leadId) as any;
@@ -1328,8 +1348,10 @@ export class CallSyncService {
         user_id, device_id, device_model, android_version, app_version,
         work_sim_slot, work_sim_label, recording_enabled, recording_folder_configured,
         battery_exempt, pending_calls_count, pending_recordings_count,
-        last_sync_at, last_call_at, last_error, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, CURRENT_TIMESTAMP)
+        last_sync_at, last_call_at, last_error,
+        backfill_status, backfill_total, backfill_done, backfill_oldest_at, backfill_newest_at,
+        updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(user_id, device_id) DO UPDATE SET
         device_model = COALESCE(excluded.device_model, mobile_sync_devices.device_model),
         android_version = COALESCE(excluded.android_version, mobile_sync_devices.android_version),
@@ -1344,6 +1366,11 @@ export class CallSyncService {
         last_sync_at = CURRENT_TIMESTAMP,
         last_call_at = COALESCE(excluded.last_call_at, mobile_sync_devices.last_call_at),
         last_error = excluded.last_error,
+        backfill_status = COALESCE(excluded.backfill_status, mobile_sync_devices.backfill_status),
+        backfill_total = CASE WHEN excluded.backfill_total > 0 THEN excluded.backfill_total ELSE mobile_sync_devices.backfill_total END,
+        backfill_done = CASE WHEN excluded.backfill_done > 0 THEN excluded.backfill_done ELSE mobile_sync_devices.backfill_done END,
+        backfill_oldest_at = COALESCE(excluded.backfill_oldest_at, mobile_sync_devices.backfill_oldest_at),
+        backfill_newest_at = COALESCE(excluded.backfill_newest_at, mobile_sync_devices.backfill_newest_at),
         updated_at = CURRENT_TIMESTAMP`
     ).run(
       userId,
@@ -1361,7 +1388,12 @@ export class CallSyncService {
       Math.max(0, Number(device.pending_calls_count || 0)),
       Math.max(0, Number(device.pending_recordings_count || 0)),
       device.last_call_at || null,
-      device.last_error || null
+      device.last_error || null,
+      device.backfill_status || null,
+      Math.max(0, Number(device.backfill_total || 0)),
+      Math.max(0, Number(device.backfill_done || 0)),
+      device.backfill_oldest_at || null,
+      device.backfill_newest_at || null
     );
   }
 

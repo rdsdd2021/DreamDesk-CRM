@@ -97,6 +97,42 @@ class SyncPrefs(context: Context) {
     get() = prefs.getLong("lastNotifiedId", -1L)
     set(v) = prefs.edit().putLong("lastNotifiedId", v).apply()
 
+  var backfillCompleted: Boolean
+    get() = prefs.getBoolean("backfillCompleted", false)
+    set(v) = prefs.edit().putBoolean("backfillCompleted", v).apply()
+
+  var backfillStatus: String
+    get() = prefs.getString("backfillStatus", "idle") ?: "idle"
+    set(v) = prefs.edit().putString("backfillStatus", v).apply()
+
+  var backfillTotal: Int
+    get() = prefs.getInt("backfillTotal", 0)
+    set(v) = prefs.edit().putInt("backfillTotal", v).apply()
+
+  var backfillDone: Int
+    get() = prefs.getInt("backfillDone", 0)
+    set(v) = prefs.edit().putInt("backfillDone", v).apply()
+
+  var backfillInserted: Int
+    get() = prefs.getInt("backfillInserted", 0)
+    set(v) = prefs.edit().putInt("backfillInserted", v).apply()
+
+  var backfillMatched: Int
+    get() = prefs.getInt("backfillMatched", 0)
+    set(v) = prefs.edit().putInt("backfillMatched", v).apply()
+
+  var backfillOldestMs: Long
+    get() = prefs.getLong("backfillOldestMs", 0L)
+    set(v) = prefs.edit().putLong("backfillOldestMs", v).apply()
+
+  var backfillNewestMs: Long
+    get() = prefs.getLong("backfillNewestMs", 0L)
+    set(v) = prefs.edit().putLong("backfillNewestMs", v).apply()
+
+  var backfillCompletedAtMs: Long
+    get() = prefs.getLong("backfillCompletedAtMs", 0L)
+    set(v) = prefs.edit().putLong("backfillCompletedAtMs", v).apply()
+
   fun clearAuth() {
     prefs.edit()
       .putString("sessionCookie", "")

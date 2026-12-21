@@ -666,6 +666,15 @@ export function CallSyncPanel({
                           >
                             {d.battery_exempt ? "Bat Exempt" : "Bat Restricted"}
                           </Badge>
+                          {d.backfill_status === "syncing" || d.backfill_status === "scanning" ? (
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 text-primary border-primary/40">
+                              History: {d.backfill_done || 0}/{d.backfill_total || "?"}
+                            </Badge>
+                          ) : d.backfill_oldest_at ? (
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 text-emerald-600 border-emerald-500/30">
+                              Since {new Date(d.backfill_oldest_at).toLocaleDateString([], { day: "numeric", month: "short", year: "2-digit" })}
+                            </Badge>
+                          ) : null}
                           {(d.pending_calls_count > 0 || d.pending_recordings_count > 0) && (
                             <Badge variant="outline" className="text-[10px] h-4 px-1.5 text-amber-600 border-amber-500/40">
                               Q: {d.pending_calls_count}c / {d.pending_recordings_count}r

@@ -25,6 +25,8 @@ class CallLogSyncModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("CallLogSync")
 
+    Events("onBackfillProgress")
+
     OnActivityResult { _, payload ->
       if (payload.requestCode != REQUEST_CODE_PICK_FOLDER) return@OnActivityResult
       val promise = pendingFolderPromise ?: return@OnActivityResult
@@ -221,6 +223,21 @@ class CallLogSyncModule : Module() {
       }.start()
     }
 
+    AsyncFunction("startFullBackfill") { promise: Promise ->
+      Thread {
+        try {
+          CallSyncWorker.executeFullBackfill(ctx) { progress ->
+            try {
+              sendEvent("onBackfillProgress", progress)
+            } catch (_: Exception) {}
+          }
+        } catch (_: Exception) {
+          // status persisted inside SyncPrefs
+        }
+        promise.resolve(buildHealthMap())
+      }.start()
+    }
+
     Function("getLatestWorkSimCall") { sinceMs: Double ->
       val hasCallLog = ContextCompat.checkSelfPermission(
         ctx, Manifest.permission.READ_CALL_LOG
@@ -297,7 +314,16 @@ class CallLogSyncModule : Module() {
       "pendingRecordingsCount" to pendingRecs,
       "lastSyncAtMs" to prefs.lastSyncAtMs.toDouble(),
       "lastError" to prefs.lastError,
-      "deviceId" to prefs.deviceId
+      "deviceId" to prefs.deviceId,
+      "backfillCompleted" to prefs.backfillCompleted,
+      "backfillStatus" to prefs.backfillStatus,
+      "backfillTotal" to prefs.backfillTotal,
+      "backfillDone" to prefs.backfillDone,
+      "backfillInserted" to prefs.backfillInserted,
+      "backfillMatched" to prefs.backfillMatched,
+      "backfillOldestMs" to prefs.backfillOldestMs.toDouble(),
+      "backfillNewestMs" to prefs.backfillNewestMs.toDouble(),
+      "backfillCompletedAtMs" to prefs.backfillCompletedAtMs.toDouble()
     )
   }
 

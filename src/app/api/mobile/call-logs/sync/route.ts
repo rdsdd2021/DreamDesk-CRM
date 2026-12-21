@@ -32,6 +32,8 @@ export async function POST(request: NextRequest) {
       CallSyncService.upsertMobileDeviceHeartbeat(session.user.id, device);
     }
 
+    const isBackfillBatch = Boolean(body?.is_backfill);
+
     const normalized: NormalizedCallInput[] = rawCalls.map((c: any) => {
       const tsMs = Number(c?.call_timestamp_ms);
       const callTimestampIso =
@@ -40,6 +42,40 @@ export async function POST(request: NextRequest) {
           : c?.call_timestamp
           ? new Date(String(c.call_timestamp)).toISOString()
           : new Date().toISOString();
+
+      let metadataJson: string | null = null;
+      let geocodedLocation: string | null = null;
+      let countryIso: string | null = null;
+      if (c?.metadata && typeof c.metadata === "object") {
+        try {
+          metadataJson = JSON.stringify(c.metadata);
+          if (typeof c.metadata.geocoded_location === "string" && c.metadata.geocoded_location.trim()) {
+            geocodedLocation = c.metadata.geocoded_location.trim();
+          }
+          if (typeof c.metadata.country_iso === "string" && c.metadata.country_iso.trim()) {
+            countryIso = c.metadata.country_iso.trim().toUpperCase();
+          }
+        } catch {
+          metadataJson = null;
+        }
+      } else if (typeof c?.metadata_json === "string" && c.metadata_json.trim()) {
+        const rawMetaJson = c.metadata_json.trim();
+        metadataJson = rawMetaJson;
+        try {
+          const parsed = JSON.parse(rawMetaJson);
+          if (typeof parsed?.geocoded_location === "string" && parsed.geocoded_location.trim()) {
+            geocodedLocation = parsed.geocoded_location.trim();
+          }
+          if (typeof parsed?.country_iso === "string" && parsed.country_iso.trim()) {
+            countryIso = parsed.country_iso.trim().toUpperCase();
+          }
+        } catch {
+          // ignore malformed metadata JSON
+        }
+      }
+
+      const ageMs = Date.now() - new Date(callTimestampIso).getTime();
+      const callIsBackfill = Boolean(c?.is_backfill || isBackfillBatch || ageMs > 24 * 3600 * 1000);
 
       return {
         clientCallId: c?.client_call_id ? String(c.client_call_id) : undefined,
@@ -60,18 +96,24 @@ export async function POST(request: NextRequest) {
         simLabel: c?.sim_label ? String(c.sim_label).trim() : device?.work_sim_label || null,
         deviceId: device?.device_id ? String(device.device_id) : null,
         expectingRecording: Boolean(c?.expecting_recording),
+        metadataJson,
+        geocodedLocation,
+        countryIso,
+        isBackfill: callIsBackfill,
       };
     });
 
     const ingestResult = await CallSyncService.ingestCalls(normalized, {
       source: "mobile_app",
       updateSyncSettings: false,
-      runAutoProcess: true,
+      runAutoProcess: !isBackfillBatch,
     });
 
     CallSyncService.ensureAutoSyncStarted();
 
-    const autoDummyLimit = Math.max(0, Number(process.env.AUTO_CREATE_DUMMY_LEADS_LIMIT || 0));
+    const autoDummyLimit = isBackfillBatch
+      ? 0
+      : Math.max(0, Number(process.env.AUTO_CREATE_DUMMY_LEADS_LIMIT || 0));
     let autoCreatedLeads: any[] = [];
     if (autoDummyLimit > 0) {
       const createdRes = CallSyncService.autoCreateDummyLeadsFromRecentCalls(

@@ -21,6 +21,7 @@ import { useTheme } from "../context/ThemeContext";
 import { DEFAULT_SERVER_URL, MobileApiClient } from "../api/mobileApiClient";
 import { SERVER_PRESETS } from "./WebAppShellScreen";
 import {
+  NativeBackfillProgress,
   NativeCallSync,
   NativeDeviceBrandInfo,
   NativeSimInfo,
@@ -106,6 +107,24 @@ function extractHost(url: string): string {
   return url.replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
 }
 
+function formatBackfillSpan(oldestMs?: number): string {
+  if (!oldestMs || oldestMs <= 0) return "";
+  const dateStr = new Date(oldestMs).toLocaleDateString([], {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+  const diffDays = Math.max(0, Math.floor((Date.now() - oldestMs) / (86400 * 1000)));
+  if (diffDays >= 60) {
+    const months = Math.floor(diffDays / 30);
+    return `${dateStr} (${months} month${months === 1 ? "" : "s"} ago)`;
+  }
+  if (diffDays >= 1) {
+    return `${dateStr} (${diffDays} day${diffDays === 1 ? "" : "s"} ago)`;
+  }
+  return `${dateStr} (today)`;
+}
+
 export function CallSyncSetupScreen() {
   const { colors } = useTheme();
   const navigation = useNavigation<any>();
@@ -121,6 +140,8 @@ export function CallSyncSetupScreen() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [savedServerUrl, setSavedServerUrl] = useState(DEFAULT_SERVER_URL);
   const [savingServer, setSavingServer] = useState(false);
+  const [backfillState, setBackfillState] = useState<NativeBackfillProgress | null>(null);
+  const [backfilling, setBackfilling] = useState(false);
 
   const slideAnim = useRef(new Animated.Value(0)).current;
   const fadeAnim = useRef(new Animated.Value(1)).current;
@@ -142,7 +163,19 @@ export function CallSyncSetupScreen() {
         setSavedServerUrl(url);
       })
       .catch(() => {});
-  }, [refreshState]);
+
+    if (!isNative) return;
+    const sub = NativeCallSync.addBackfillProgressListener((ev) => {
+      setBackfillState(ev);
+      if (ev.backfillStatus === "scanning" || ev.backfillStatus === "syncing") {
+        setBackfilling(true);
+      } else {
+        setBackfilling(false);
+        refreshState();
+      }
+    });
+    return () => sub.remove();
+  }, [refreshState, isNative]);
 
   const animateToStep = (nextIndex: number) => {
     if (nextIndex < 0 || nextIndex >= WIZARD_STEPS.length || nextIndex === stepIndex) return;
@@ -339,6 +372,47 @@ export function CallSyncSetupScreen() {
       setSyncing(false);
     }
   };
+
+  const handleStartFullBackfill = async () => {
+    if (sims.length >= 2 && (health?.workSimSlot ?? -1) < 0) {
+      Alert.alert(
+        "Select Work SIM First",
+        "Pick your Work SIM in Step 2 so Personal SIM history is never uploaded."
+      );
+      animateToStep(1);
+      return;
+    }
+    setBackfilling(true);
+    try {
+      const next = await NativeCallSync.startFullBackfill();
+      if (next) {
+        setHealth(next);
+        setBackfillState({
+          backfillStatus: next.backfillStatus || "done",
+          backfillTotal: next.backfillTotal || 0,
+          backfillDone: next.backfillDone || 0,
+          backfillInserted: next.backfillInserted || 0,
+          backfillMatched: next.backfillMatched || 0,
+          backfillOldestMs: next.backfillOldestMs || 0,
+          backfillNewestMs: next.backfillNewestMs || 0,
+          backfillCompleted: Boolean(next.backfillCompleted),
+          backfillCompletedAtMs: next.backfillCompletedAtMs || 0,
+        });
+      }
+    } catch {
+      // status persisted inside SyncPrefs
+    } finally {
+      setBackfilling(false);
+      refreshState();
+    }
+  };
+
+  const bfStatus = backfillState?.backfillStatus ?? health?.backfillStatus ?? "idle";
+  const bfTotal = backfillState?.backfillTotal ?? health?.backfillTotal ?? 0;
+  const bfDone = backfillState?.backfillDone ?? health?.backfillDone ?? 0;
+  const bfOldestMs = backfillState?.backfillOldestMs ?? health?.backfillOldestMs ?? 0;
+  const bfActive = backfilling || bfStatus === "scanning" || bfStatus === "syncing";
+  const bfPct = bfTotal > 0 ? Math.min(100, Math.round((bfDone / bfTotal) * 100)) : bfActive ? 10 : 0;
 
   const currentStep = WIZARD_STEPS[stepIndex];
   const isCurrentDone = stepCompleted[currentStep.key];
@@ -874,6 +948,90 @@ export function CallSyncSetupScreen() {
                     </TouchableOpacity>
                   )}
                 </View>
+
+                {isNative && (
+                  <View
+                    style={[
+                      styles.hintPanel,
+                      {
+                        backgroundColor: colors.background,
+                        borderColor: bfStatus === "done" ? colors.success + "44" : colors.border,
+                        gap: 8,
+                        marginTop: 2,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: "700", color: colors.textPrimary }}>
+                        Full History Backfill
+                      </Text>
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: bfStatus === "done" ? colors.success : colors.primary }}>
+                        {bfStatus === "scanning"
+                          ? "Scanning…"
+                          : bfStatus === "syncing"
+                          ? `${bfPct}% (${bfDone}/${bfTotal})`
+                          : bfStatus === "done"
+                          ? `${bfTotal} calls`
+                          : "Ready"}
+                      </Text>
+                    </View>
+
+                    {(bfActive || bfTotal > 0) && (
+                      <View
+                        style={{
+                          height: 6,
+                          width: "100%",
+                          borderRadius: 99,
+                          backgroundColor: colors.cardMuted,
+                          overflow: "hidden",
+                        }}
+                      >
+                        <View
+                          style={{
+                            height: "100%",
+                            width: `${bfStatus === "done" ? 100 : bfPct}%`,
+                            borderRadius: 99,
+                            backgroundColor: bfStatus === "done" ? colors.success : colors.primary,
+                          }}
+                        />
+                      </View>
+                    )}
+
+                    <Text style={{ fontSize: 11.5, color: colors.textMuted, lineHeight: 16 }}>
+                      {bfOldestMs > 0
+                        ? `Synced back to ${formatBackfillSpan(bfOldestMs)}`
+                        : "Imports all Work-SIM call logs available on this phone (3–4+ months if retained) with full metadata."}
+                    </Text>
+
+                    <TouchableOpacity
+                      disabled={bfActive}
+                      onPress={() => void handleStartFullBackfill()}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.cardBtn,
+                        {
+                          minHeight: 40,
+                          backgroundColor: bfStatus === "done" ? colors.successMuted : colors.primaryMuted,
+                          borderColor: bfStatus === "done" ? colors.success + "55" : colors.primary + "44",
+                        },
+                      ]}
+                    >
+                      {bfActive ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+                      <Text
+                        style={[
+                          styles.cardBtnText,
+                          { fontSize: 12.5, color: bfStatus === "done" ? colors.success : colors.primary },
+                        ]}
+                      >
+                        {bfActive
+                          ? "Syncing History…"
+                          : bfStatus === "done"
+                          ? "Re-Sync Full History"
+                          : "Sync Full History"}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
               </>
             )}
           </View>

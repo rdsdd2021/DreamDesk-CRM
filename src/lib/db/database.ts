@@ -811,6 +811,9 @@ function initializeSchema(db: Database.Database) {
     ["recording_local_path", "TEXT"],
     ["recording_mime", "TEXT"],
     ["device_id", "TEXT"],
+    ["metadata_json", "TEXT"],
+    ["geocoded_location", "TEXT"],
+    ["country_iso", "TEXT"],
   ];
   for (const [col, def] of callSyncMigrations) {
     if (!callSyncColNames.has(col)) {
@@ -860,6 +863,21 @@ function initializeSchema(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_mobile_sync_devices_user ON mobile_sync_devices(user_id, last_sync_at DESC);
   `);
+
+  const mobileDevCols = db.prepare("PRAGMA table_info(mobile_sync_devices)").all() as { name: string }[];
+  const mobileDevColNames = new Set(mobileDevCols.map((c) => c.name));
+  const mobileDevMigrations: [string, string][] = [
+    ["backfill_status", "TEXT DEFAULT 'idle'"],
+    ["backfill_total", "INTEGER NOT NULL DEFAULT 0"],
+    ["backfill_done", "INTEGER NOT NULL DEFAULT 0"],
+    ["backfill_oldest_at", "DATETIME"],
+    ["backfill_newest_at", "DATETIME"],
+  ];
+  for (const [col, def] of mobileDevMigrations) {
+    if (!mobileDevColNames.has(col)) {
+      db.exec(`ALTER TABLE mobile_sync_devices ADD COLUMN ${col} ${def};`);
+    }
+  }
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS call_log_watches (

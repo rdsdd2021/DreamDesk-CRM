@@ -2,6 +2,7 @@ import Constants from "expo-constants";
 import {
   CallLogSyncNative,
   isNativeCallSyncAvailable,
+  NativeBackfillProgress,
   NativeDeviceBrandInfo,
   NativeLatestCall,
   NativeSimInfo,
@@ -10,6 +11,7 @@ import {
 } from "../../modules/call-log-sync/src";
 
 export type {
+  NativeBackfillProgress,
   NativeDeviceBrandInfo,
   NativeLatestCall,
   NativeSimInfo,
@@ -319,6 +321,30 @@ export const NativeCallSync = {
       return await CallLogSyncNative.syncNow();
     } catch {
       return null;
+    }
+  },
+
+  async startFullBackfill(): Promise<NativeSyncHealth | null> {
+    if (!CallLogSyncNative || typeof CallLogSyncNative.startFullBackfill !== "function") {
+      return null;
+    }
+    try {
+      return await CallLogSyncNative.startFullBackfill();
+    } catch {
+      return null;
+    }
+  },
+
+  addBackfillProgressListener(
+    listener: (ev: NativeBackfillProgress) => void
+  ): { remove: () => void } {
+    if (!CallLogSyncNative || typeof CallLogSyncNative.addListener !== "function") {
+      return { remove: () => {} };
+    }
+    try {
+      return CallLogSyncNative.addListener("onBackfillProgress", listener);
+    } catch {
+      return { remove: () => {} };
     }
   },
 
