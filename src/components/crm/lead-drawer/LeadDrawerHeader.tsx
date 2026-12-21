@@ -1,45 +1,33 @@
 "use client";
 
-import React from "react";
-import { Lead, User, Campaign } from "@/types/crm";
+import React, { useMemo, useState } from "react";
+import { Lead, User, Campaign, SchemaMeta } from "@/types/crm";
 import { SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
-import { InfoTip } from "@/components/ui/InfoTip";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { appToast } from "@/components/ui/FeedbackProvider";
 import { LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Phone,
   Mail,
-  Calendar,
-  UserCheck,
-  Tag,
   Clock,
   MessageSquare,
   PhoneCall,
-  Target,
   CheckCircle2,
   AlertCircle,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Copy,
   Check,
-  RotateCw,
-  Bookmark,
   Plus,
-  Lock,
-  ShieldAlert,
   Eye,
   Loader2,
+  Pencil,
+  X,
+  Search,
 } from "lucide-react";
 
 export interface LeadDrawerHeaderProps {
@@ -96,14 +84,486 @@ export interface LeadDrawerHeaderProps {
   switchingContactId: string | null;
   handlePromoteContact: (contactId: string) => void;
   handleSetWhatsAppContact: (contactId: string) => void;
+  priorityScore?: number;
+  schemaMeta?: SchemaMeta[];
+  onFieldUpdated?: (field: string, value: string) => void;
+}
+
+function ScoreTicks({ score }: { score: number }) {
+  const clamped = Math.max(0, Math.min(100, Math.round(score)));
+  const filled = Math.round(clamped / 10);
+  const barColor =
+    clamped >= 70
+      ? "bg-emerald-500"
+      : clamped >= 40
+      ? "bg-amber-400"
+      : "bg-[var(--brand-orange)]";
+
+  return (
+    <span className="inline-flex items-center gap-1.5" title={`Lead Score: ${clamped}/100`}>
+      <span className="inline-flex items-center gap-[2px]" aria-hidden="true">
+        {Array.from({ length: 10 }).map((_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "w-[3px] h-2.5 rounded-full",
+              i < filled ? barColor : "bg-border"
+            )}
+          />
+        ))}
+      </span>
+      <span className="text-[11px] font-mono font-bold tabular-nums text-foreground">
+        {clamped}
+      </span>
+    </span>
+  );
+}
+
+export interface LeadPropertiesSectionProps {
+  lead: Lead;
+  schemaMeta?: SchemaMeta[];
+  onFieldUpdated?: (field: string, value: string) => void;
+  successToast: boolean;
+  toastMessage: string;
+  onViewCallback: () => void;
+  unmaskedPhone: string | null;
+  isUnmasking: boolean;
+  handleUnmaskPhone: () => void;
+  copiedField: string | null;
+  handleCopyText: (text: string, fieldName: string) => void;
+  isDialing: boolean;
+  handleStartCall: (contactId?: string) => void;
+  handleWhatsAppContact: (phone?: string) => void;
+  switchingContactId: string | null;
+  handlePromoteContact: (contactId: string) => void;
+  handleSetWhatsAppContact: (contactId: string) => void;
+  onToggleAddContact?: () => void;
+}
+
+export function LeadPropertiesSection({
+  lead,
+  schemaMeta = [],
+  onFieldUpdated,
+  successToast,
+  toastMessage,
+  onViewCallback,
+  unmaskedPhone,
+  isUnmasking,
+  handleUnmaskPhone,
+  copiedField,
+  handleCopyText,
+  isDialing,
+  handleStartCall,
+  handleWhatsAppContact,
+  switchingContactId,
+  handlePromoteContact,
+  handleSetWhatsAppContact,
+}: LeadPropertiesSectionProps) {
+  const [detailSearch, setDetailSearch] = useState("");
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const [draftValue, setDraftValue] = useState("");
+  const [savingKey, setSavingKey] = useState<string | null>(null);
+
+  const displayPhone =
+    unmaskedPhone ||
+    lead.phone ||
+    (lead as any).phone_masked ||
+    "No phone";
+
+  // Build ordered, compact lead detail entries from schemaMeta + raw_attributes
+  const leadDetailEntries = useMemo(() => {
+    const attrs = lead.raw_attributes || {};
+    const seen = new Set<string>();
+    const items: Array<{ key: string; label: string; value: string; editable: boolean }> = [];
+
+    for (const meta of schemaMeta) {
+      if (meta.is_visible === 0) continue;
+      const raw = attrs[meta.key_name];
+      if (raw === undefined || raw === null || String(raw).trim() === "") continue;
+      seen.add(meta.key_name);
+      items.push({
+        key: meta.key_name,
+        label: meta.display_label,
+        value: String(raw).trim(),
+        editable: true,
+      });
+    }
+
+    for (const [k, raw] of Object.entries(attrs)) {
+      if (seen.has(k) || k.startsWith("_")) continue;
+      if (raw === undefined || raw === null || String(raw).trim() === "") continue;
+      const meta = schemaMeta.find((m) => m.key_name === k);
+      items.push({
+        key: k,
+        label: meta ? meta.display_label : k.replace(/_/g, " "),
+        value: String(raw).trim(),
+        editable: true,
+      });
+    }
+
+    if (lead.email && String(lead.email).trim() !== "") {
+      items.push({
+        key: "__email",
+        label: "Email",
+        value: String(lead.email).trim(),
+        editable: false,
+      });
+    }
+
+    return items;
+  }, [lead.raw_attributes, lead.email, schemaMeta]);
+
+  const filteredEntries = useMemo(() => {
+    if (!detailSearch.trim()) return leadDetailEntries;
+    const q = detailSearch.toLowerCase();
+    return leadDetailEntries.filter(
+      (item) =>
+        item.label.toLowerCase().includes(q) ||
+        item.value.toLowerCase().includes(q)
+    );
+  }, [leadDetailEntries, detailSearch]);
+
+  const startEdit = (key: string, currentVal: string) => {
+    setEditingKey(key);
+    setDraftValue(currentVal);
+  };
+
+  const cancelEdit = () => {
+    setEditingKey(null);
+    setDraftValue("");
+  };
+
+  const saveEdit = async (key: string) => {
+    try {
+      setSavingKey(key);
+      const res = await fetch(`/api/leads/${lead.id}/field`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ field: key, value: draftValue.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to update field");
+      onFieldUpdated?.(key, draftValue.trim());
+      appToast.success("Detail updated");
+      setEditingKey(null);
+      setDraftValue("");
+    } catch (err: any) {
+      appToast.error(err.message || "Could not update detail");
+    } finally {
+      setSavingKey(null);
+    }
+  };
+
+  return (
+    <div className="space-y-3.5">
+      {/* Feedback Toast */}
+      {successToast && (
+        <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate">{toastMessage}</span>
+        </div>
+      )}
+
+      {/* Callback Reminder Pill */}
+      {lead.callback_at && (
+        <button
+          type="button"
+          onClick={onViewCallback}
+          className="w-full text-left rounded-xl bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 px-3 py-2 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+        >
+          <span className="flex items-center gap-1.5 text-amber-800 dark:text-amber-200 font-medium truncate">
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {new Date(lead.callback_at).toLocaleString([], {
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
+          </span>
+          <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300 shrink-0">
+            Callback
+          </span>
+        </button>
+      )}
+
+      {/* Pending CallSync Disposition Alert */}
+      {lead.pending_call_disposition && (
+        <div className="rounded-xl bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-[11px] text-rose-700 dark:text-rose-300 flex items-start gap-2">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span>
+            <strong>Pending outcome:</strong>{" "}
+            {lead.pending_call_disposition.duration_sec}s call needs logging.
+          </span>
+        </div>
+      )}
+
+      {/* Slim Primary Phone Strip */}
+      <div className="rounded-xl border border-border/80 bg-card px-3 py-2 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Phone className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+          <span className="font-mono text-[12px] font-semibold text-foreground tabular-nums truncate">
+            {displayPhone}
+          </span>
+        </div>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {!unmaskedPhone && lead.phone && (
+            <button
+              type="button"
+              onClick={handleUnmaskPhone}
+              disabled={isUnmasking}
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              title="Reveal phone"
+              aria-label="Reveal phone"
+            >
+              {isUnmasking ? (
+                <Loader2 className="w-3 h-3 animate-spin" />
+              ) : (
+                <Eye className="w-3 h-3" />
+              )}
+            </button>
+          )}
+          {displayPhone !== "No phone" && (
+            <button
+              type="button"
+              onClick={() => handleCopyText(displayPhone, "phone")}
+              className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+              title="Copy phone"
+              aria-label="Copy phone"
+            >
+              {copiedField === "phone" ? (
+                <Check className="w-3 h-3 text-emerald-600" />
+              ) : (
+                <Copy className="w-3 h-3" />
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Compact Detailed Lead Details Grid */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+            Lead Details
+          </span>
+          <span className="text-[10px] font-mono text-muted-foreground/80 tabular-nums">
+            {filteredEntries.length} fields
+          </span>
+        </div>
+
+        {leadDetailEntries.length > 6 && (
+          <div className="relative">
+            <Search className="w-3 h-3 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              value={detailSearch}
+              onChange={(e) => setDetailSearch(e.target.value)}
+              placeholder="Filter details..."
+              className="h-7 pl-7 text-[11px] rounded-lg"
+            />
+          </div>
+        )}
+
+        {filteredEntries.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border bg-card/50 p-3 text-center text-xs text-muted-foreground">
+            No matching lead details.
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            {filteredEntries.map((item) => {
+              const isWide = item.value.length > 22 || item.key === "__email";
+              const isEditing = editingKey === item.key;
+              const isSaving = savingKey === item.key;
+
+              return (
+                <div
+                  key={item.key}
+                  className={cn(
+                    "group rounded-xl border border-border/75 bg-card px-2.5 py-2 transition-colors hover:border-border",
+                    (isWide || isEditing) && "col-span-2"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-medium text-muted-foreground capitalize truncate">
+                      {item.label}
+                    </span>
+                    {!isEditing && (
+                      <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {item.editable && (
+                          <button
+                            type="button"
+                            onClick={() => startEdit(item.key, item.value)}
+                            className="p-0.5 rounded text-muted-foreground hover:text-[var(--brand-orange)] cursor-pointer"
+                            title={`Edit ${item.label}`}
+                            aria-label={`Edit ${item.label}`}
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(item.value, item.key)}
+                          className="p-0.5 rounded text-muted-foreground hover:text-foreground cursor-pointer"
+                          title={`Copy ${item.label}`}
+                          aria-label={`Copy ${item.label}`}
+                        >
+                          {copiedField === item.key ? (
+                            <Check className="w-2.5 h-2.5 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-2.5 h-2.5" />
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {isEditing ? (
+                    <div className="mt-1 flex items-center gap-1">
+                      <Input
+                        autoFocus
+                        value={draftValue}
+                        disabled={isSaving}
+                        onChange={(e) => setDraftValue(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            saveEdit(item.key);
+                          }
+                          if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            cancelEdit();
+                          }
+                        }}
+                        className="h-7 text-xs px-2 rounded-lg"
+                      />
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={() => saveEdit(item.key)}
+                        className="h-7 w-7 rounded-lg bg-[var(--brand-orange)] text-white flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-60"
+                        aria-label="Save"
+                      >
+                        {isSaving ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Check className="w-3 h-3" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={cancelEdit}
+                        className="h-7 w-7 rounded-lg border border-border bg-card text-muted-foreground flex items-center justify-center shrink-0 cursor-pointer"
+                        aria-label="Cancel"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!item.editable}
+                      onClick={() => item.editable && startEdit(item.key, item.value)}
+                      className={cn(
+                        "mt-0.5 text-left text-[12px] font-semibold text-foreground leading-snug break-words w-full tabular-nums",
+                        item.editable ? "cursor-pointer" : "cursor-default"
+                      )}
+                      title={item.editable ? `Click to edit ${item.label}` : item.value}
+                    >
+                      {item.value}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Alternate Contacts */}
+      {lead.alternate_contacts && lead.alternate_contacts.length > 0 && (
+        <div className="pt-2 border-t border-border/70 space-y-2">
+          <div className="text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground flex items-center justify-between">
+            <span>Alternate Numbers</span>
+            <span className="font-mono">{lead.alternate_contacts.length}</span>
+          </div>
+          <div className="space-y-1.5">
+            {lead.alternate_contacts.map((cnt) => (
+              <div
+                key={cnt.id}
+                className="p-2.5 rounded-xl border border-border/80 bg-card space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-muted text-foreground">
+                    {cnt.label}
+                  </span>
+                  <span className="font-mono text-xs font-medium tabular-nums text-foreground">
+                    {cnt.phone}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="brand"
+                    disabled={isDialing}
+                    onClick={() => handleStartCall(cnt.id)}
+                    className="rounded-lg h-6 px-2 text-[11px]"
+                  >
+                    <PhoneCall className="w-3 h-3" />
+                    <span>Call</span>
+                  </Button>
+                  {cnt.whatsapp_status !== "invalid" && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      onClick={() => handleWhatsAppContact(cnt.phone)}
+                      className="rounded-lg h-6 px-2 text-[11px]"
+                    >
+                      <MessageSquare className="w-3 h-3 text-emerald-600" />
+                      <span>WA</span>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="ghost"
+                    disabled={switchingContactId === cnt.id}
+                    onClick={() => handlePromoteContact(cnt.id)}
+                    className="rounded-lg h-6 px-1.5 text-[10px] text-muted-foreground"
+                  >
+                    Primary
+                  </Button>
+                  {!(
+                    cnt.is_whatsapp ||
+                    (lead.whatsapp_phone && lead.whatsapp_phone === cnt.phone)
+                  ) && (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={switchingContactId === cnt.id}
+                      onClick={() => handleSetWhatsAppContact(cnt.id)}
+                      className="rounded-lg h-6 px-1.5 text-[10px] text-muted-foreground"
+                    >
+                      Set WA
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function LeadDrawerHeader({
   lead,
-  users,
-  campaigns,
-  currentUser,
-  isExemptRole,
   isNavigationLocked,
   hasPrevLead,
   hasNextLead,
@@ -113,16 +573,8 @@ export function LeadDrawerHeader({
   displayIndex,
   displayTotal,
   initials,
-  stageOptions,
   getStatusTone,
   getDispTone,
-  onUpdateLeadStatus,
-  onAssignLead,
-  handleCampaignChange,
-  updatingCampaign,
-  fetchActivities,
-  fetchLockStatus,
-  setPendingImpact,
   isDialing,
   handleStartCall,
   handleWhatsAppContact,
@@ -136,766 +588,248 @@ export function LeadDrawerHeader({
   handleUnmaskPhone,
   copiedField,
   handleCopyText,
-  leadLockInfo,
-  leadTags,
   switchingContactId,
   handlePromoteContact,
   handleSetWhatsAppContact,
+  priorityScore,
+  schemaMeta = [],
+  onFieldUpdated,
 }: LeadDrawerHeaderProps) {
+  const effectiveScore =
+    typeof priorityScore === "number"
+      ? priorityScore
+      : typeof lead.priority_score === "number"
+      ? lead.priority_score
+      : 0;
+
+  const displayPhone =
+    unmaskedPhone ||
+    lead.phone ||
+    (lead as any).phone_masked ||
+    "No phone";
+
   return (
-    <aside className="w-full md:w-[300px] lg:w-[320px] shrink-0 max-h-[42vh] md:max-h-none border-b md:border-b-0 md:border-r border-border bg-muted/20 overflow-y-auto p-3.5 space-y-3">
-      {/* Top Metadata & Lead Stepper Row */}
-      <div className="flex items-center justify-between gap-2 pr-9 md:pr-0">
-        <span className="font-mono text-[11px] font-medium text-foreground bg-background border border-border px-1.5 py-0.5 rounded-md shrink-0 select-all tabular-nums">
-          {lead.lead_code}
-        </span>
+    <>
+      {/* ── DESKTOP LEFT IDENTITY RAIL ── */}
+      <aside className="hidden md:flex md:w-[300px] md:shrink-0 border-r border-border bg-muted/20 dark:bg-muted/10 flex-col overflow-y-auto p-4 gap-3.5">
+        {/* Top Row: Lead Code + Prev/Next */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[11px] font-medium px-2 py-0.5 rounded-md bg-card border border-border text-muted-foreground">
+            {lead.lead_code}
+          </span>
 
-        {onPrevLead && onNextLead && (
-          <div
-            className={cn(
-              "flex items-center gap-0.5 rounded-md border bg-background px-0.5 py-0.5 shrink-0 whitespace-nowrap transition-colors",
-              isNavigationLocked ? "border-foreground/40 ring-1 ring-foreground/15" : "border-border"
-            )}
-          >
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.97]"
-              disabled={!hasPrevLead || isNavigationLocked}
-              onClick={() => {
-                if (isNavigationLocked) {
-                  appToast.error("Please save or log the call outcome before navigating.");
-                  return;
-                }
-                setSlideDirection("prev");
-                onPrevLead();
-              }}
-              title={
-                isNavigationLocked
-                  ? "Save outcome to unlock navigation"
-                  : "Previous Lead (Shortcut: [ or Alt+Left)"
-              }
-              aria-label="Previous Lead"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </Button>
-            <span className="text-[11px] text-muted-foreground px-1.5 tabular-nums font-medium select-none whitespace-nowrap">
-              {displayIndex} / {displayTotal}
-            </span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-6 w-6 rounded-md hover:bg-muted shrink-0 text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition-all duration-150 active:scale-[0.97]"
-              disabled={!hasNextLead || isNavigationLocked}
-              onClick={() => {
-                if (isNavigationLocked) {
-                  appToast.error("Please save or log the call outcome before navigating.");
-                  return;
-                }
-                setSlideDirection("next");
-                onNextLead();
-              }}
-              title={
-                isNavigationLocked
-                  ? "Save outcome to unlock navigation"
-                  : "Next Lead (Shortcut: ] or Alt+Right)"
-              }
-              aria-label="Next Lead"
-            >
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {/* Compact Identity Header */}
-      <div
-        key={lead.id}
-        className="flex items-start justify-between gap-2.5 animate-in fade-in duration-150"
-      >
-        <div className="flex items-start gap-2.5 min-w-0 flex-1">
-          <div className="w-11 h-11 md:w-9 md:h-9 rounded-lg bg-background text-foreground font-semibold text-sm md:text-xs flex items-center justify-center border border-border shrink-0">
-            {initials}
-          </div>
-          <div className="min-w-0 flex-1 space-y-1">
-            <SheetTitle className="text-base md:text-[15px] font-semibold tracking-tight text-foreground leading-snug truncate">
-              {lead.name || "Student Profile"}
-            </SheetTitle>
-            <SheetDescription className="sr-only">
-              Lead record details, call outcome logger, timeline, and attributes for{" "}
-              {lead.name || lead.lead_code}.
-            </SheetDescription>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <StatusDotBadge
-                tone={getStatusTone(lead.status)}
-                className="h-6 md:h-5 px-2 md:px-1.5 text-xs md:text-[11px]"
+          {(hasPrevLead || hasNextLead) && (
+            <div className="inline-flex items-center rounded-lg border border-border bg-card p-0.5">
+              <button
+                type="button"
+                disabled={!hasPrevLead || isNavigationLocked}
+                onClick={() => {
+                  if (isNavigationLocked) {
+                    appToast.error("Please save or log the call outcome before navigating.");
+                    return;
+                  }
+                  setSlideDirection("prev");
+                  onPrevLead?.();
+                }}
+                aria-label="Previous Lead"
+                className="h-6 w-6 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
               >
-                <span>{lead.status || "New"}</span>
-              </StatusDotBadge>
-              {(lead.attempt_count || 0) > 0 && (
-                <StatusDotBadge
-                  tone={(lead.attempt_count || 0) >= 3 ? "danger" : "warning"}
-                  className="h-6 md:h-5 px-2 md:px-1.5 text-xs md:text-[11px] tabular-nums"
-                  title={`${lead.attempt_count} dial attempt(s)`}
-                >
-                  <span>Att {lead.attempt_count || 0}/3</span>
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[10px] font-mono tabular-nums px-1.5 text-muted-foreground whitespace-nowrap">
+                {displayIndex} / {displayTotal}
+              </span>
+              <button
+                type="button"
+                disabled={!hasNextLead || isNavigationLocked}
+                onClick={() => {
+                  if (isNavigationLocked) {
+                    appToast.error("Please save or log the call outcome before navigating.");
+                    return;
+                  }
+                  setSlideDirection("next");
+                  onNextLead?.();
+                }}
+                aria-label="Next Lead"
+                className="h-6 w-6 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Identity */}
+        <div key={lead.id} className="space-y-2.5 animate-in fade-in duration-150">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#1A1D21] dark:bg-white text-white dark:text-[#1A1D21] font-bold text-sm flex items-center justify-center shrink-0 shadow-xs">
+              {initials}
+            </div>
+            <div className="min-w-0 flex-1">
+              <SheetTitle className="text-[15px] font-bold tracking-tight text-foreground leading-snug truncate">
+                {lead.name || "Student Profile"}
+              </SheetTitle>
+              <SheetDescription className="sr-only">
+                Lead details, call outcome logger, timeline, and WhatsApp for{" "}
+                {lead.name || lead.lead_code}.
+              </SheetDescription>
+              <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+                <StatusDotBadge tone={getStatusTone(lead.status)} className="h-5 px-1.5 text-[10px]">
+                  <span>{lead.status || "New"}</span>
                 </StatusDotBadge>
-              )}
+                <ScoreTicks score={effectiveScore} />
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Mobile Stage & Campaign beside Candidate Name */}
-        <div className="flex md:hidden flex-col items-end gap-1 shrink-0 max-w-[44%]">
-          {isExemptRole ? (
-            <Select
-              value={lead.status || "New"}
-              onValueChange={(val) => {
-                if (val) {
-                  onUpdateLeadStatus(lead.id, val);
-                  setTimeout(() => fetchActivities(lead.id), 350);
-                }
-              }}
-            >
-              <SelectTrigger className="h-7 px-2 text-[11px] font-medium rounded-md border-border bg-background max-w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {stageOptions.map((s) => (
-                  <SelectItem key={s} value={s} className="text-xs">
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Badge
-              variant="outline"
-              className="h-6 px-2 text-[11px] font-medium border-border bg-background truncate max-w-full"
-            >
-              <Tag className="w-3 h-3 mr-1 text-muted-foreground shrink-0" />
-              <span className="truncate">{lead.status || "New"}</span>
-            </Badge>
-          )}
-          {isExemptRole ? (
-            <Select
-              value={lead.campaign_id || "unassigned"}
-              onValueChange={(val) => {
-                if (val !== null) handleCampaignChange(val);
-              }}
-              disabled={updatingCampaign}
-            >
-              <SelectTrigger className="h-7 px-2 text-[11px] font-medium rounded-md border-border bg-background max-w-full">
-                <SelectValue placeholder="Campaign" className="min-w-0 overflow-hidden">
-                  <span className="truncate">
-                    {campaigns.find((c) => c.id === lead.campaign_id)?.name ||
-                      (lead as any).campaign_name ||
-                      "No Campaign"}
-                  </span>
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="unassigned" className="text-xs text-muted-foreground">
-                  None (Unattributed)
-                </SelectItem>
-                {campaigns.map((c) => (
-                  <SelectItem key={c.id} value={c.id} className="text-xs">
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : (
-            <Badge
-              variant="secondary"
-              className="h-6 px-2 text-[11px] font-normal truncate max-w-full"
-            >
-              <Target className="w-3 h-3 mr-1 text-muted-foreground shrink-0" />
-              <span className="truncate">
-                {campaigns.find((c) => c.id === lead.campaign_id)?.name ||
-                  (lead as any).campaign_name ||
-                  "Unattributed"}
-              </span>
-            </Badge>
-          )}
-        </div>
-      </div>
-
-      {/* Compact 4-Button Quick Action Strip */}
-      <div className="grid grid-cols-4 gap-2 md:gap-1.5">
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => handleStartCall()}
-          disabled={isDialing || !lead.phone}
-          aria-label="Call student"
-          title="Call Student"
-          className="h-10 md:h-7 px-2 rounded-md bg-foreground hover:bg-foreground/90 text-background shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
-        >
-          {isDialing ? (
-            <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" />
-          ) : (
-            <PhoneCall className="w-3.5 h-3.5 md:w-3 md:h-3" />
-          )}
-          <span>Call</span>
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={!lead.phone}
-          onClick={onOpenWhatsAppPrimary}
-          aria-label="WhatsApp student"
-          title="WhatsApp Student"
-          className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
-        >
-          <MessageSquare className="w-3.5 h-3.5 md:w-3 md:h-3" />
-          <span>WA</span>
-        </Button>
-        {lead.email ? (
-          <a
-            href={`mailto:${lead.email}`}
-            className="inline-flex items-center justify-center gap-1.5 md:gap-1 h-10 md:h-7 px-2 rounded-md text-xs md:text-[11px] font-medium border border-border bg-background hover:bg-muted text-foreground transition-all duration-150 active:scale-[0.97]"
-            title={`Email ${lead.email}`}
-          >
-            <Mail className="w-3.5 h-3.5 md:w-3 md:h-3 text-muted-foreground" />
-            <span>Email</span>
-          </a>
-        ) : (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled
-            className="h-10 md:h-7 px-2 rounded-md border-border bg-background text-muted-foreground shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium"
-          >
-            <Mail className="w-3.5 h-3.5 md:w-3 md:h-3" />
-            <span>Email</span>
-          </Button>
-        )}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={onToggleAddContact}
-          className="h-10 md:h-7 px-2 rounded-md border-border text-foreground bg-background hover:bg-muted shadow-none gap-1.5 md:gap-1 text-xs md:text-[11px] font-medium cursor-pointer transition-all duration-150 active:scale-[0.97]"
-          title="Add alternate phone number"
-        >
-          <Plus className="w-3.5 h-3.5 md:w-3 md:h-3" />
-          <span>Add #</span>
-        </Button>
-      </div>
-
-      {/* Inline Confirmation Toast & Status Banners */}
-      {successToast && (
-        <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-xs font-medium flex items-center gap-2 animate-in fade-in slide-in-from-top-1 duration-150">
-          <CheckCircle2 className="w-3.5 h-3.5 text-foreground shrink-0" />
-          <span className="leading-snug">{toastMessage}</span>
-        </div>
-      )}
-
-      {isNavigationLocked && (
-        <div className="px-2.5 py-1.5 rounded-md bg-background border border-foreground/30 text-foreground text-[11px] flex items-center gap-1.5">
-          <Lock className="w-3 h-3 text-muted-foreground shrink-0" />
-          <span className="font-medium">Outcome required to unlock navigation</span>
-        </div>
-      )}
-
-      {lead.is_reassigned && (
-        <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-[11px] space-y-1">
-          <div className="flex items-center justify-between gap-1.5 flex-wrap">
-            <span className="font-medium flex items-center gap-1">
-              <RotateCw className="w-3 h-3 text-muted-foreground shrink-0" />
-              <span>Reassigned (Uncalled)</span>
-            </span>
-            {lead.previous_disposition_name && (
-              <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-foreground">
-                Prev: {lead.previous_disposition_name}
-              </span>
-            )}
-          </div>
-          {lead.previous_counselor_name && (
-            <div className="text-muted-foreground">From {lead.previous_counselor_name}</div>
-          )}
-          {lead.previous_notes && (
-            <p className="text-muted-foreground line-clamp-2 leading-snug">
-              Last note: {lead.previous_notes}
-            </p>
-          )}
-        </div>
-      )}
-
-      {lead.callback_at && (
-        <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-[11px] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 min-w-0 tabular-nums">
-            <Clock className="w-3 h-3 text-muted-foreground shrink-0" />
-            <span className="truncate">
-              Callback:{" "}
-              <strong className="font-medium">
-                {new Date(lead.callback_at).toLocaleString([], {
-                  dateStyle: "medium",
-                  timeStyle: "short",
-                })}
-              </strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={onViewCallback}
-            className="text-[11px] font-medium text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-          >
-            View
-          </button>
-        </div>
-      )}
-
-      {lead.pending_call_disposition && (
-        <div className="px-2.5 py-2 rounded-md bg-background border border-border text-foreground text-[11px] flex items-start gap-1.5 leading-snug">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0 text-muted-foreground mt-0.5" />
-          <span>
-            <strong>Pending Disposition:</strong> {lead.pending_call_disposition.call_type} call (
-            {lead.pending_call_disposition.duration_sec}s on{" "}
-            {lead.pending_call_disposition.matched_label || "Primary"}) has no saved outcome.
-          </span>
-        </div>
-      )}
-
-      {/* Pinned Attribute Rows (icon | label | value) */}
-      <div className="pt-1 border-t border-border divide-y divide-border/60">
-        {/* Disposition */}
-        <div className="py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-            <CheckCircle2 className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Disposition</span>
-          </span>
-          <div className="min-w-0 space-y-1">
-            {lead.disposition_name ? (
-              <StatusDotBadge
-                tone={getDispTone()}
-                className="max-w-full h-7 md:h-5 text-xs md:text-[11px]"
-              >
+          {/* Current Outcome inline pill (if logged) */}
+          {lead.disposition_name && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <StatusDotBadge tone={getDispTone()} className="max-w-full h-5 px-2 text-[10px]">
                 <span className="truncate">{lead.disposition_name}</span>
               </StatusDotBadge>
-            ) : (
-              <span className="text-sm md:text-[13px] text-muted-foreground">—</span>
-            )}
-            {lead.sub_disposition_name && (
-              <div
-                className="text-xs md:text-[11px] text-muted-foreground truncate"
-                title={lead.sub_disposition_name}
-              >
-                {lead.sub_disposition_name}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Primary Phone */}
-        <div className="py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-            <Phone className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
-            <span className="truncate">{lead.phone_label || "Phone"}</span>
-          </span>
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center justify-between gap-1">
-              <span className="text-sm md:text-[13px] font-medium text-foreground tabular-nums truncate">
-                {unmaskedPhone || lead.phone || "—"}
-              </span>
-              <div className="flex items-center gap-0.5 shrink-0">
-                {(currentUser?.role === "admin" || currentUser?.role === "team_lead") &&
-                  !unmaskedPhone &&
-                  lead.phone && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={handleUnmaskPhone}
-                      disabled={isUnmasking}
-                      className="h-8 md:h-6 px-2 md:px-1.5 text-xs md:text-[11px] font-medium text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
-                      title="Unmask raw phone for compliance"
-                    >
-                      {isUnmasking ? (
-                        <Loader2 className="w-3.5 h-3.5 md:w-3 md:h-3 animate-spin" />
-                      ) : (
-                        <Eye className="w-3.5 h-3.5 md:w-3 md:h-3" />
-                      )}
-                      <span>Reveal</span>
-                    </Button>
-                  )}
-                {(currentUser?.role === "admin" || unmaskedPhone) && lead.phone && (
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    onClick={() => handleCopyText(unmaskedPhone || lead.phone!, "phone")}
-                    className="h-8 w-8 md:h-6 md:w-6 cursor-pointer text-muted-foreground hover:text-foreground"
-                    title="Copy Phone"
-                    aria-label="Copy Phone"
-                  >
-                    {copiedField === "phone" ? (
-                      <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground animate-action-pop" />
-                    ) : (
-                      <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
-                    )}
-                  </Button>
-                )}
-              </div>
+              {lead.sub_disposition_name && (
+                <span className="text-[10px] text-muted-foreground truncate">
+                  · {lead.sub_disposition_name}
+                </span>
+              )}
             </div>
-            <span className="inline-block text-[10px] text-muted-foreground bg-background border border-border rounded px-1 py-0">
-              Primary
-            </span>
-          </div>
-        </div>
-
-        {/* Email (hidden on mobile when empty) */}
-        <div
-          className={cn(
-            "py-3 md:py-2 grid grid-cols-[100px_1fr] items-center gap-2 text-sm md:text-xs",
-            !lead.email && "hidden md:grid"
           )}
-        >
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <Mail className="w-4 h-4 md:w-3.5 md:h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Email</span>
-          </span>
-          <div className="min-w-0 flex items-center justify-between gap-1">
-            <span
-              className="text-sm md:text-[13px] text-foreground truncate"
-              title={lead.email || undefined}
+
+          {/* Primary Actions */}
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="brand"
+              size="sm"
+              disabled={isDialing || !lead.phone}
+              onClick={() => handleStartCall()}
+              className="flex-1 h-8 rounded-xl text-xs font-semibold gap-1.5"
             >
-              {lead.email || "—"}
-            </span>
-            {lead.email && (
-              <Button
-                size="icon"
-                variant="ghost"
-                onClick={() => handleCopyText(lead.email!, "email")}
-                className="h-8 w-8 md:h-6 md:w-6 shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-                title="Copy Email"
-                aria-label="Copy Email"
+              {isDialing ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Phone className="w-3.5 h-3.5" />
+              )}
+              <span>Call</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onOpenWhatsAppPrimary}
+              className="h-8 px-2.5 rounded-xl text-xs font-semibold gap-1"
+              title="Open WhatsApp"
+            >
+              <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+              <span>WA</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              disabled={!lead.email}
+              onClick={() => {
+                if (lead.email) window.location.href = `mailto:${lead.email}`;
+              }}
+              className="h-8 w-8 rounded-xl"
+              title="Email lead"
+              aria-label="Email lead"
+            >
+              <Mail className="w-3.5 h-3.5" />
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              onClick={onToggleAddContact}
+              className="h-8 w-8 rounded-xl"
+              title="Add alternate number"
+              aria-label="Add alternate number"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        </div>
+
+        <LeadPropertiesSection
+          lead={lead}
+          schemaMeta={schemaMeta}
+          onFieldUpdated={onFieldUpdated}
+          successToast={successToast}
+          toastMessage={toastMessage}
+          onViewCallback={onViewCallback}
+          unmaskedPhone={unmaskedPhone}
+          isUnmasking={isUnmasking}
+          handleUnmaskPhone={handleUnmaskPhone}
+          copiedField={copiedField}
+          handleCopyText={handleCopyText}
+          isDialing={isDialing}
+          handleStartCall={handleStartCall}
+          handleWhatsAppContact={handleWhatsAppContact}
+          switchingContactId={switchingContactId}
+          handlePromoteContact={handlePromoteContact}
+          handleSetWhatsAppContact={handleSetWhatsAppContact}
+        />
+      </aside>
+
+      {/* ── MOBILE COMPACT 2-ROW STICKY HEADER ── */}
+      <div className="flex md:hidden flex-col border-b border-border bg-card shrink-0">
+        <div className="px-3.5 pt-3 pb-2 pr-12 flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[#1A1D21] dark:bg-white text-white dark:text-[#1A1D21] font-bold text-xs flex items-center justify-center shrink-0">
+            {initials}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="text-sm font-bold text-foreground truncate">
+                {lead.name || "Student Profile"}
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground shrink-0 tabular-nums">
+                {displayIndex}/{displayTotal}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 mt-0.5">
+              <StatusDotBadge tone={getStatusTone(lead.status)} className="h-4.5 px-1.5 text-[10px]">
+                <span>{lead.status || "New"}</span>
+              </StatusDotBadge>
+              <ScoreTicks score={effectiveScore} />
+            </div>
+          </div>
+        </div>
+
+        {/* Row 2: Phone snippet + Quick Add Contact */}
+        <div className="px-3.5 pb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1 min-w-0 text-xs font-mono text-muted-foreground">
+            <Phone className="w-3 h-3 shrink-0" />
+            <span className="truncate tabular-nums">{displayPhone}</span>
+            {displayPhone !== "No phone" && (
+              <button
+                type="button"
+                onClick={() => handleCopyText(displayPhone, "phone")}
+                className="p-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                aria-label="Copy phone"
               >
-                {copiedField === "email" ? (
-                  <Check className="w-3.5 h-3.5 md:w-3 md:h-3 text-foreground animate-action-pop" />
+                {copiedField === "phone" ? (
+                  <Check className="w-3 h-3 text-emerald-600" />
                 ) : (
-                  <Copy className="w-3.5 h-3.5 md:w-3 md:h-3" />
+                  <Copy className="w-3 h-3" />
                 )}
-              </Button>
+              </button>
             )}
           </div>
-        </div>
 
-        {/* Assigned Counselor (hidden on mobile for counselors) */}
-        <div
-          className={cn(
-            "py-3 md:py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-sm md:text-xs",
-            !isExemptRole && "hidden md:grid"
-          )}
-        >
-          <span className="flex items-center gap-1.5 text-muted-foreground pt-1.5">
-            <UserCheck className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Counselor</span>
-          </span>
-          <div className="min-w-0 space-y-1">
-            <Select
-              value={lead.assigned_to || "unassigned"}
-              disabled={!isExemptRole && Boolean(leadLockInfo?.isLocked)}
-              onValueChange={async (val) => {
-                if (val !== null && isExemptRole) {
-                  const targetUserId = val === "unassigned" ? null : val;
-                  const assignArg = val === "unassigned" ? "" : val;
-                  const targetLabel =
-                    val === "unassigned"
-                      ? "Unassigned Pool"
-                      : users.find((u) => u.id === val)?.name || "Selected Counselor";
-
-                  const applyAssign = async () => {
-                    onAssignLead(lead.id, assignArg);
-                    setTimeout(() => {
-                      fetchActivities(lead.id);
-                      fetchLockStatus();
-                    }, 400);
-                  };
-
-                  try {
-                    const res = await fetch("/api/leads/impact-preview", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({
-                        action: "assign_change",
-                        lead_ids: [lead.id],
-                        target_user_id: targetUserId,
-                      }),
-                    });
-                    if (res.ok) {
-                      const preview: LeadImpactPreview = await res.json();
-                      if (preview.has_clashes) {
-                        setPendingImpact({
-                          action: "assign_change",
-                          targetLabel,
-                          preview,
-                          onConfirm: applyAssign,
-                        });
-                        return;
-                      }
-                    }
-                  } catch (err) {
-                    console.error("Impact preview failed, proceeding:", err);
-                  }
-
-                  await applyAssign();
-                }
-              }}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleAddContact}
+              className="h-7 px-2.5 rounded-lg border border-border bg-card text-[11px] font-medium text-foreground flex items-center gap-1 cursor-pointer hover:bg-muted transition-colors"
             >
-              <SelectTrigger
-                className={cn(
-                  "w-full max-w-full min-w-0 overflow-hidden h-7 text-xs rounded-md border-border bg-background font-medium px-2",
-                  (!isExemptRole || leadLockInfo?.isLocked) &&
-                    !isExemptRole &&
-                    "opacity-75 cursor-not-allowed bg-muted/30"
-                )}
-              >
-                <SelectValue className="min-w-0 overflow-hidden">
-                  <span className="truncate">
-                    {users.find((u) => u.id === lead.assigned_to)?.name || "Unassigned Pool"}
-                  </span>
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="unassigned" className="text-xs">
-                  Unassigned Pool
-                </SelectItem>
-                {users.map((u) => (
-                  <SelectItem key={u.id} value={u.id} className="text-xs">
-                    {u.name} ({u.role.replace("_", " ")})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {leadLockInfo?.isLocked && (
-              <p className="text-[11px] text-muted-foreground leading-snug flex items-start gap-1">
-                {isExemptRole ? (
-                  <ShieldAlert className="w-3 h-3 shrink-0 mt-0.5" />
-                ) : (
-                  <Lock className="w-3 h-3 shrink-0 mt-0.5" />
-                )}
-                <span className="inline-flex items-center gap-1 flex-wrap">
-                  <span>
-                    {isExemptRole
-                      ? `Locked ${leadLockInfo.daysRemaining}d (${leadLockInfo.counselorName}) — override active.`
-                      : `Locked ${leadLockInfo.daysRemaining}d under 7-day policy (${leadLockInfo.counselorName}).`}
-                  </span>
-                  <InfoTip
-                    label="7-Day Ownership Lock"
-                    description="Locks this lead to its assigned counselor for 7 days after activity so other counselors cannot reassign it. Supervisors and admins can override the lock."
-                  />
-                </span>
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Admission Stage (moved to header on mobile) */}
-        <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-start gap-2 text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground pt-1.5">
-            <Tag className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Stage</span>
-          </span>
-          <div className="min-w-0 space-y-1">
-            <Select
-              value={lead.status || "New"}
-              disabled={!isExemptRole}
-              onValueChange={(val) => {
-                if (val) {
-                  onUpdateLeadStatus(lead.id, val);
-                  setTimeout(() => fetchActivities(lead.id), 350);
-                }
-              }}
-            >
-              <SelectTrigger
-                className={cn(
-                  "h-7 text-xs rounded-md border-border bg-background font-medium px-2",
-                  !isExemptRole && "opacity-75 cursor-not-allowed bg-muted/30"
-                )}
-              >
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {stageOptions.map((s) => (
-                  <SelectItem key={s} value={s} className="text-xs">
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] text-muted-foreground leading-snug">
-              {isExemptRole ? "Supervisor override logged." : "Auto-calculated from call outcomes."}
-            </p>
-          </div>
-        </div>
-
-        {/* Attributed Campaign (moved to header on mobile) */}
-        <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-center gap-2 text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <Target className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Campaign</span>
-          </span>
-          <div className="min-w-0">
-            <Select
-              value={lead.campaign_id || "unassigned"}
-              onValueChange={(val) => {
-                if (val !== null) handleCampaignChange(val);
-              }}
-              disabled={updatingCampaign || !isExemptRole}
-            >
-              <SelectTrigger className="w-full max-w-full min-w-0 overflow-hidden h-7 text-xs rounded-md border-border bg-background font-medium px-2">
-                <SelectValue placeholder="Select campaign..." className="min-w-0 overflow-hidden">
-                  <span className="truncate">
-                    {campaigns.find((c) => c.id === lead.campaign_id)?.name ||
-                      (lead as any).campaign_name ||
-                      "None (Unattributed)"}
-                  </span>
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="unassigned" className="text-xs text-muted-foreground">
-                  None (Unattributed)
-                </SelectItem>
-                {campaigns.map((c) => (
-                  <SelectItem key={c.id} value={c.id} className="text-xs">
-                    {c.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
-
-        {/* Enrolled Date (desktop only) */}
-        <div className="hidden md:grid py-2 grid-cols-[100px_1fr] items-center gap-2 text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            <Calendar className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Enrolled</span>
-          </span>
-          <span className="text-[13px] text-foreground tabular-nums">
-            {new Date(lead.created_at).toLocaleDateString()}
-          </span>
-        </div>
-
-        {/* Tags */}
-        <div className="py-2 grid grid-cols-[100px_1fr] items-start gap-2 text-xs">
-          <span className="flex items-center gap-1.5 text-muted-foreground pt-0.5">
-            <Bookmark className="w-3.5 h-3.5 text-muted-foreground/80 shrink-0" />
-            <span>Tags</span>
-          </span>
-          <div className="flex items-center gap-1 flex-wrap min-w-0">
-            {leadTags && leadTags.length > 0 ? (
-              leadTags.map((t) => (
-                <span
-                  key={t}
-                  className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-background text-foreground border border-border animate-action-pop"
-                >
-                  #{t}
-                </span>
-              ))
-            ) : (
-              <span className="text-[13px] text-muted-foreground">—</span>
-            )}
+              <Plus className="w-3 h-3" />
+              <span>Add #</span>
+            </button>
           </div>
         </div>
       </div>
-
-      {/* Saved Alternate / Guardian Numbers */}
-      {lead.alternate_contacts && lead.alternate_contacts.length > 0 && (
-        <div className="pt-2 border-t border-border space-y-2">
-          <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
-            <span>Alternate Contacts</span>
-            <span className="tabular-nums text-[11px]">{lead.alternate_contacts.length}</span>
-          </div>
-          <div className="space-y-1.5">
-            {lead.alternate_contacts.map((cnt) => (
-              <div
-                key={cnt.id}
-                className="p-2 rounded-md border border-border bg-background space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
-                    <span className="text-[11px] font-medium px-1.5 py-0 rounded bg-muted text-foreground border border-border">
-                      {cnt.label}
-                    </span>
-                    {(cnt.is_whatsapp ||
-                      (lead.whatsapp_phone && lead.whatsapp_phone === cnt.phone)) && (
-                      <span className="text-[10px] font-medium text-muted-foreground">
-                        WA Default
-                      </span>
-                    )}
-                  </div>
-                  {cnt.added_by_name && (
-                    <span className="text-[10px] text-muted-foreground truncate">
-                      by {cnt.added_by_name}
-                    </span>
-                  )}
-                </div>
-                <div className="font-mono text-[13px] font-medium text-foreground tabular-nums">
-                  {cnt.phone}
-                </div>
-                <div className="flex items-center gap-1 flex-wrap">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => handleStartCall(cnt.id)}
-                    disabled={isDialing}
-                    className="h-6 px-2 text-[11px] font-medium gap-1 bg-foreground hover:bg-foreground/90 text-background rounded-md cursor-pointer"
-                  >
-                    <PhoneCall className="w-3 h-3" />
-                    <span>Call</span>
-                  </Button>
-                  {cnt.whatsapp_status !== "invalid" ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleWhatsAppContact(cnt.phone)}
-                      className="h-6 px-2 text-[11px] font-medium gap-1 border-border text-foreground hover:bg-muted rounded-md cursor-pointer"
-                    >
-                      <MessageSquare className="w-3 h-3" />
-                      <span>WA</span>
-                    </Button>
-                  ) : (
-                    <span className="text-[10px] text-muted-foreground px-1.5">No WA</span>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={switchingContactId === cnt.id}
-                    onClick={() => handlePromoteContact(cnt.id)}
-                    className="h-6 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-md cursor-pointer"
-                  >
-                    {switchingContactId === cnt.id ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <span>Primary</span>
-                    )}
-                  </Button>
-                  {!(
-                    cnt.is_whatsapp ||
-                    (lead.whatsapp_phone && lead.whatsapp_phone === cnt.phone)
-                  ) && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={switchingContactId === cnt.id}
-                      onClick={() => handleSetWhatsAppContact(cnt.id)}
-                      className="h-6 px-1.5 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted rounded-md cursor-pointer"
-                    >
-                      <span>Set WA</span>
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </aside>
+    </>
   );
 }

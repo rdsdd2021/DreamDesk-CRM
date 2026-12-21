@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -9,29 +9,61 @@ import {
   ActivityIndicator,
   RefreshControl,
   ScrollView,
+  Alert,
 } from "react-native";
 import { useTheme } from "../context/ThemeContext";
-import { Typography, Spacing, Touch } from "../theme/tokens";
+import { useWorkspace, SavedViewMeta } from "../context/WorkspaceContext";
+import { Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { LeadCard, MobileLead } from "../components/LeadCard";
 import { FilterModal, MobileFilterState } from "../components/FilterModal";
+import { QuickCreateLeadModal } from "../components/QuickCreateLeadModal";
 import { RapidLoggerModal } from "../components/RapidLoggerModal";
 import { WhatsAppChatModal } from "../components/WhatsAppChatModal";
 import { useCallTracker } from "../hooks/useCallTracker";
 import { MobileCache } from "../utils/cache";
-import { Search, Filter, X, Play } from "lucide-react-native";
+import { Search, Filter, X, Play, Plus } from "lucide-react-native";
 
-const QUICK_CHIPS: { id: string; label: string; apply: Partial<MobileFilterState> }[] = [
-  { id: "all", label: "All Leads", apply: {} },
-  { id: "uncalled", label: "Uncalled Today", apply: { calling_recency: "uncalled_today" } },
-  { id: "new", label: "New", apply: { status: "New" } },
-  { id: "interested", label: "Interested", apply: { status: "Interested" } },
-  { id: "followup", label: "Follow-up", apply: { status: "Follow-up" } },
-];
+function buildQueryFromFilters(filters: MobileFilterState, search: string): URLSearchParams {
+  const params = new URLSearchParams();
+  if (search) params.append("search", search);
+  if (filters.status && filters.status.length > 0) {
+    params.append("status", filters.status.join(","));
+  }
+  if (filters.calling_recency) params.append("calling_recency", filters.calling_recency);
+  if (filters.campaign_id) params.append("campaign_id", filters.campaign_id);
+  if (filters.disposition_id) params.append("disposition_id", filters.disposition_id);
+  if (typeof filters.min_score === "number") params.append("min_score", String(filters.min_score));
+  if (filters.facets) {
+    for (const [k, vals] of Object.entries(filters.facets)) {
+      if (vals && vals.length > 0) {
+        params.append(`facet_${k}`, vals.join(","));
+      }
+    }
+  }
+  if (filters.sort === "score_desc") {
+    params.append("sortBy", "score");
+    params.append("sortOrder", "desc");
+  } else if (filters.sort === "callback") {
+    params.append("sortBy", "callback_at");
+    params.append("sortOrder", "asc");
+  }
+  return params;
+}
 
 export function LeadsScreen({ navigation }: any) {
   const { colors } = useTheme();
+  const {
+    workspaceConfig,
+    schemaFields,
+    dispositions,
+    savedViews,
+    syncVersion,
+    deleteSavedView,
+  } = useWorkspace();
+
   const [leads, setLeads] = useState<MobileLead[]>([]);
+  const [availableFacets, setAvailableFacets] = useState<Record<string, { value: string; count: number }[]>>({});
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -41,25 +73,26 @@ export function LeadsScreen({ navigation }: any) {
   const [totalCount, setTotalCount] = useState(0);
   const [hasMore, setHasMore] = useState(true);
 
+  const [activeViewId, setActiveViewId] = useState<string>("all");
   const [filters, setFilters] = useState<MobileFilterState>({});
   const [isFilterModalOpen, setIsFilterModalOpen] = useState(false);
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
 
   const [activeCallLead, setActiveCallLead] = useState<{ id: number; name: string } | null>(null);
   const [isRapidLoggerOpen, setIsRapidLoggerOpen] = useState(false);
   const [whatsAppLead, setWhatsAppLead] = useState<{ id: number; name: string } | null>(null);
   const [callDuration, setCallDuration] = useState(0);
-  const [dispositions, setDispositions] = useState<any[]>([]);
+  const [callVerified, setCallVerified] = useState(false);
 
-  const { startCall } = useCallTracker((leadId, leadName, durationSec) => {
+  const { startCall } = useCallTracker((leadId, leadName, durationSec, meta) => {
     setActiveCallLead({ id: leadId, name: leadName });
     setCallDuration(durationSec);
+    setCallVerified(Boolean(meta?.verifiedFromCallLog));
     setIsRapidLoggerOpen(true);
   });
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search.trim());
-    }, 300);
+    const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300);
     return () => clearTimeout(timer);
   }, [search]);
 
@@ -68,17 +101,6 @@ export function LeadsScreen({ navigation }: any) {
       if (cached && cached.length > 0 && leads.length === 0) {
         setLeads(cached);
         setLoading(false);
-      }
-    });
-    MobileCache.get<any[]>("dispositions").then((cachedDisp) => {
-      if (cachedDisp && cachedDisp.length > 0) {
-        setDispositions(cachedDisp);
-      }
-    });
-    MobileApiClient.fetchJson<any[]>("/api/dispositions").then(({ data }) => {
-      if (Array.isArray(data)) {
-        setDispositions(data);
-        MobileCache.set("dispositions", data);
       }
     });
   }, []);
@@ -92,24 +114,19 @@ export function LeadsScreen({ navigation }: any) {
           setLoadingMore(true);
         }
 
-        const params = new URLSearchParams();
+        const params = buildQueryFromFilters(filters, debouncedSearch);
         params.append("page", String(pageToLoad));
         params.append("limit", "25");
-
-        if (debouncedSearch) params.append("search", debouncedSearch);
-        if (filters.status) params.append("status", filters.status);
-        if (filters.calling_recency) params.append("calling_recency", filters.calling_recency);
-        if (filters.campaign_id) params.append("campaign_id", filters.campaign_id);
-        if (typeof filters.min_score === "number") params.append("min_score", String(filters.min_score));
-        if (filters.sort) params.append("sort", filters.sort);
 
         const { data } = await MobileApiClient.fetchJson<{
           leads: MobileLead[];
           total: number;
           totalCount?: number;
+          facets?: Record<string, { value: string; count: number }[]>;
         }>(`/api/leads?${params.toString()}`);
 
         if (data?.leads) {
+          if (data.facets) setAvailableFacets(data.facets);
           if (pageToLoad === 1) {
             setLeads(data.leads);
             if (!debouncedSearch && Object.keys(filters).length === 0) {
@@ -140,72 +157,100 @@ export function LeadsScreen({ navigation }: any) {
     setPage(1);
     setHasMore(true);
     fetchLeads(1);
-  }, [fetchLeads]);
+  }, [fetchLeads, syncVersion]);
 
-  const handleRefresh = () => {
-    setRefreshing(true);
-    setPage(1);
-    fetchLeads(1, true);
+  const applySavedView = (view: SavedViewMeta) => {
+    const vf = view.filters || {};
+    const statusArr = Array.isArray(vf.status)
+      ? vf.status
+      : typeof vf.status === "string" && vf.status
+      ? [vf.status]
+      : undefined;
+    const campId = Array.isArray(vf.campaign_id) ? vf.campaign_id[0] : vf.campaign_id;
+    const dispId = Array.isArray(vf.disposition_id) ? vf.disposition_id[0] : vf.disposition_id;
+
+    setActiveViewId(view.id);
+    setSearch(view.search || "");
+    setFilters({
+      status: statusArr,
+      calling_recency: vf.calling_recency,
+      campaign_id: campId,
+      disposition_id: dispId,
+      facets: vf.facets || {},
+      visible_columns: view.visible_columns,
+      sort: view.sort_by === "score" ? "score_desc" : view.sort_by === "callback_at" ? "callback" : "newest",
+    });
   };
 
-  const handleLoadMore = () => {
-    if (loading || loadingMore || !hasMore) return;
-    const nextPage = page + 1;
-    setPage(nextPage);
-    fetchLeads(nextPage);
+  const handleDeleteView = (view: SavedViewMeta) => {
+    Alert.alert("Delete Custom View", `Delete "${view.name}"? This also removes it on Web.`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: async () => {
+          await deleteSavedView(view.id);
+          if (activeViewId === view.id) {
+            setActiveViewId("all");
+            setFilters({});
+          }
+        },
+      },
+    ]);
   };
 
-  const handleTriggerWhatsApp = (lead: MobileLead) => {
-    setWhatsAppLead({ id: lead.id, name: lead.name });
-  };
+  const activeFilterCount = useMemo(() => {
+    let n = 0;
+    if (filters.status?.length) n += filters.status.length;
+    if (filters.calling_recency) n++;
+    if (filters.campaign_id) n++;
+    if (filters.disposition_id) n++;
+    if (typeof filters.min_score === "number") n++;
+    if (filters.facets) {
+      for (const vals of Object.values(filters.facets)) {
+        if (vals?.length) n += vals.length;
+      }
+    }
+    return n;
+  }, [filters]);
 
-  const activeFilterCount = Object.values(filters).filter((v) => v !== undefined && v !== "").length;
-
-  const isChipActive = (chipId: string) => {
-    if (chipId === "all") return activeFilterCount === 0;
-    if (chipId === "uncalled") return filters.calling_recency === "uncalled_today";
-    if (chipId === "new") return filters.status === "New";
-    if (chipId === "interested") return filters.status === "Interested";
-    if (chipId === "followup") return filters.status === "Follow-up";
-    return false;
+  const handleStartQueue = () => {
+    const q = buildQueryFromFilters(filters, debouncedSearch).toString();
+    const activeViewName =
+      savedViews.find((v) => v.id === activeViewId)?.name ||
+      (activeViewId === "uncalled" ? "Uncalled Today" : workspaceConfig.entity_plural);
+    navigation.navigate("SpeedDialer", { filterQuery: q, viewName: activeViewName });
   };
 
   const renderLead = useCallback(
     ({ item }: { item: MobileLead }) => (
       <LeadCard
         lead={item}
+        visibleColumns={filters.visible_columns}
+        schemaFields={schemaFields}
         onPress={() => navigation.navigate("LeadDetail", { leadId: item.id })}
         onPressCall={(l) => startCall(l.id, l.name, l.phone)}
-        onPressWhatsApp={handleTriggerWhatsApp}
+        onPressWhatsApp={(l) => setWhatsAppLead({ id: l.id, name: l.name })}
       />
     ),
-    [navigation, startCall]
+    [navigation, startCall, filters.visible_columns, schemaFields]
   );
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Top Search & Filter Bar */}
+      {/* Top Search, Filter & Quick Create */}
       <View style={styles.searchHeader}>
-        <View
-          style={[
-            styles.searchBox,
-            { backgroundColor: colors.card, borderColor: colors.border },
-          ]}
-        >
-          <Search size={20} color={colors.textMuted} />
+        <View style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
+          <Search size={18} color={colors.textMuted} />
           <TextInput
             style={[styles.searchInput, { color: colors.textPrimary }]}
-            placeholder="Search name, code, or phone..."
+            placeholder={`Search ${workspaceConfig.entity_plural.toLowerCase()}, code, phone...`}
             placeholderTextColor={colors.textMuted}
             value={search}
             onChangeText={setSearch}
           />
           {search ? (
-            <TouchableOpacity
-              onPress={() => setSearch("")}
-              style={styles.clearSearchBtn}
-              hitSlop={Touch.hitSlop}
-            >
+            <TouchableOpacity onPress={() => setSearch("")} hitSlop={Touch.hitSlop}>
               <X size={18} color={colors.textMuted} />
             </TouchableOpacity>
           ) : null}
@@ -214,36 +259,75 @@ export function LeadsScreen({ navigation }: any) {
         <TouchableOpacity
           onPress={() => setIsFilterModalOpen(true)}
           style={[
-            styles.filterButton,
+            styles.iconBtn,
             {
               backgroundColor: activeFilterCount > 0 ? colors.primary : colors.card,
               borderColor: activeFilterCount > 0 ? colors.primary : colors.border,
             },
           ]}
-          hitSlop={Touch.hitSlop}
         >
-          <Filter size={20} color={activeFilterCount > 0 ? "#ffffff" : colors.textSecondary} />
+          <Filter size={18} color={activeFilterCount > 0 ? "#ffffff" : colors.textSecondary} />
           {activeFilterCount > 0 && (
             <View style={[styles.filterBadge, { backgroundColor: colors.warning }]}>
               <Text style={styles.filterBadgeText}>{activeFilterCount}</Text>
             </View>
           )}
         </TouchableOpacity>
+
+        <TouchableOpacity
+          onPress={() => setIsCreateOpen(true)}
+          style={[styles.iconBtn, { backgroundColor: colors.primaryMuted, borderColor: colors.primary + "44" }]}
+        >
+          <Plus size={20} color={colors.primaryLight} />
+        </TouchableOpacity>
       </View>
 
-      {/* 1-Tap Quick Filter Chips */}
+      {/* Saved Custom Views + System Presets Bar */}
       <View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
-        >
-          {QUICK_CHIPS.map((chip) => {
-            const active = isChipActive(chip.id);
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsScroll}>
+          <TouchableOpacity
+            onPress={() => {
+              setActiveViewId("all");
+              setFilters({});
+            }}
+            style={[
+              styles.quickChip,
+              {
+                backgroundColor: activeViewId === "all" && activeFilterCount === 0 ? colors.primaryMuted : colors.card,
+                borderColor: activeViewId === "all" && activeFilterCount === 0 ? colors.primary : colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.quickChipText, { color: activeViewId === "all" && activeFilterCount === 0 ? colors.primaryLight : colors.textSecondary }]}>
+              All {workspaceConfig.entity_plural}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            onPress={() => {
+              setActiveViewId("uncalled");
+              setFilters({ calling_recency: "uncalled_today" });
+            }}
+            style={[
+              styles.quickChip,
+              {
+                backgroundColor: activeViewId === "uncalled" ? colors.primaryMuted : colors.card,
+                borderColor: activeViewId === "uncalled" ? colors.primary : colors.border,
+              },
+            ]}
+          >
+            <Text style={[styles.quickChipText, { color: activeViewId === "uncalled" ? colors.primaryLight : colors.textSecondary }]}>
+              Uncalled Today
+            </Text>
+          </TouchableOpacity>
+
+          {savedViews.map((v) => {
+            const active = activeViewId === v.id;
             return (
               <TouchableOpacity
-                key={chip.id}
-                onPress={() => setFilters(chip.apply)}
+                key={v.id}
+                onPress={() => applySavedView(v)}
+                onLongPress={() => handleDeleteView(v)}
                 style={[
                   styles.quickChip,
                   {
@@ -252,13 +336,8 @@ export function LeadsScreen({ navigation }: any) {
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.quickChipText,
-                    { color: active ? colors.primaryLight : colors.textSecondary },
-                  ]}
-                >
-                  {chip.label}
+                <Text style={[styles.quickChipText, { color: active ? colors.primaryLight : colors.textSecondary }]}>
+                  {v.name}
                 </Text>
               </TouchableOpacity>
             );
@@ -266,34 +345,23 @@ export function LeadsScreen({ navigation }: any) {
         </ScrollView>
       </View>
 
-      {/* Leads Counter + Speed Dial Button */}
-      <View style={styles.countRow}>
+      {/* Summary & Speed Dialer Bar */}
+      <View style={styles.summaryBar}>
         <Text style={[styles.countText, { color: colors.textMuted }]}>
-          Showing <Text style={[styles.countBold, { color: colors.textPrimary }]}>{leads.length}</Text> of{" "}
-          <Text style={[styles.countBold, { color: colors.textPrimary }]}>{totalCount.toLocaleString()}</Text> leads
+          {totalCount} {totalCount === 1 ? workspaceConfig.entity_singular : workspaceConfig.entity_plural}
         </Text>
-
-        <View style={styles.countActions}>
-          {activeFilterCount > 0 && (
-            <TouchableOpacity onPress={() => setFilters({})} hitSlop={Touch.hitSlop}>
-              <Text style={[styles.clearText, { color: colors.danger }]}>Clear</Text>
-            </TouchableOpacity>
-          )}
-          <TouchableOpacity
-            onPress={() => navigation.navigate("SpeedDialer")}
-            style={[styles.speedDialPill, { backgroundColor: colors.primary }]}
-          >
-            <Play size={14} color="#ffffff" fill="#ffffff" />
-            <Text style={styles.speedDialText}>Speed Dial</Text>
-          </TouchableOpacity>
-        </View>
+        <TouchableOpacity
+          onPress={handleStartQueue}
+          style={[styles.queueBtn, { backgroundColor: colors.successMuted, borderColor: colors.success + "44" }]}
+        >
+          <Play size={13} color={colors.success} />
+          <Text style={[styles.queueBtnText, { color: colors.success }]}>Start Queue</Text>
+        </TouchableOpacity>
       </View>
 
-      {/* Leads List */}
       {loading && leads.length === 0 ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
-          <Text style={[styles.loadingText, { color: colors.textMuted }]}>Loading leads...</Text>
         </View>
       ) : (
         <FlatList
@@ -301,27 +369,31 @@ export function LeadsScreen({ navigation }: any) {
           keyExtractor={(item) => String(item.id)}
           renderItem={renderLead}
           contentContainerStyle={styles.listContent}
+          onEndReached={() => {
+            if (loading || loadingMore || !hasMore) return;
+            const nextPage = page + 1;
+            setPage(nextPage);
+            fetchLeads(nextPage);
+          }}
+          onEndReachedThreshold={0.4}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
-              onRefresh={handleRefresh}
+              onRefresh={() => {
+                setRefreshing(true);
+                setPage(1);
+                fetchLeads(1, true);
+              }}
               tintColor={colors.primary}
             />
           }
-          onEndReached={handleLoadMore}
-          onEndReachedThreshold={0.4}
           ListFooterComponent={
-            loadingMore ? (
-              <View style={styles.footerLoader}>
-                <ActivityIndicator size="small" color={colors.primary} />
-              </View>
-            ) : undefined
+            loadingMore ? <ActivityIndicator style={{ marginVertical: 14 }} color={colors.primary} /> : undefined
           }
           ListEmptyComponent={
-            <View style={styles.emptyState}>
-              <Text style={[styles.emptyTitle, { color: colors.textPrimary }]}>No leads found</Text>
-              <Text style={[styles.emptySub, { color: colors.textMuted }]}>
-                Try adjusting your search or filter settings.
+            <View style={styles.emptyBox}>
+              <Text style={{ color: colors.textMuted, fontSize: 15 }}>
+                No matching {workspaceConfig.entity_plural.toLowerCase()} found.
               </Text>
             </View>
           }
@@ -331,9 +403,27 @@ export function LeadsScreen({ navigation }: any) {
       <FilterModal
         visible={isFilterModalOpen}
         filters={filters}
+        availableFacets={availableFacets}
+        currentSearch={debouncedSearch}
         onClose={() => setIsFilterModalOpen(false)}
-        onApply={(newF) => setFilters(newF)}
-        onReset={() => setFilters({})}
+        onApply={(next) => {
+          setActiveViewId("custom");
+          setFilters(next);
+        }}
+        onReset={() => {
+          setActiveViewId("all");
+          setFilters({});
+        }}
+        onViewSaved={(name) => Alert.alert("View Saved", `"${name}" is now synced with Web & Mobile.`)}
+      />
+
+      <QuickCreateLeadModal
+        visible={isCreateOpen}
+        onClose={() => setIsCreateOpen(false)}
+        onCreated={() => {
+          setPage(1);
+          fetchLeads(1, true);
+        }}
       />
 
       {activeCallLead && (
@@ -343,6 +433,7 @@ export function LeadsScreen({ navigation }: any) {
           studentName={activeCallLead.name}
           dispositions={dispositions}
           initialDurationSeconds={callDuration}
+          verifiedFromCallLog={callVerified}
           onClose={() => setIsRapidLoggerOpen(false)}
           onSuccess={() => fetchLeads(1, true)}
         />
@@ -360,110 +451,60 @@ export function LeadsScreen({ navigation }: any) {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  searchHeader: {
-    flexDirection: "row",
-    paddingHorizontal: Spacing.lg,
-    paddingTop: Spacing.md,
-    gap: 10,
-  },
+  searchHeader: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: Spacing.md, paddingTop: 10 },
   searchBox: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
+    gap: 8,
     borderWidth: 1,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    height: Touch.ctaHeight,
-    gap: 10,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    minHeight: 44,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: Typography.body,
-  },
-  clearSearchBtn: { padding: 4 },
-  filterButton: {
-    width: Touch.ctaHeight,
-    height: Touch.ctaHeight,
-    borderRadius: 14,
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 8 },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
-    position: "relative",
   },
   filterBadge: {
     position: "absolute",
     top: -4,
     right: -4,
-    borderRadius: 10,
-    minWidth: 20,
-    height: 20,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
+    paddingHorizontal: 4,
   },
-  filterBadgeText: {
-    color: "#ffffff",
-    fontSize: 11,
-    fontWeight: "800",
-  },
-  chipsScroll: {
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
-    gap: 8,
-  },
-  quickChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 22,
-    borderWidth: 1,
-    minHeight: 42,
-    justifyContent: "center",
-  },
-  quickChipText: {
-    fontSize: Typography.label,
-    fontWeight: "600",
-  },
-  countRow: {
+  filterBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800" },
+  chipsScroll: { paddingHorizontal: Spacing.md, paddingVertical: 10, gap: 8 },
+  quickChip: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, paddingVertical: 7 },
+  quickChipText: { fontSize: 13, fontWeight: "700" },
+  summaryBar: {
     flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: Spacing.sm,
+    paddingHorizontal: Spacing.md,
+    paddingBottom: 6,
   },
-  countText: { fontSize: Typography.label },
-  countBold: { fontWeight: "700" },
-  countActions: {
+  countText: { fontSize: 13, fontWeight: "700" },
+  queueBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  clearText: { fontSize: Typography.label, fontWeight: "700" },
-  speedDialPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    minHeight: 38,
-  },
-  speedDialText: {
-    color: "#ffffff",
-    fontSize: Typography.caption,
-    fontWeight: "700",
-  },
-  listContent: {
-    paddingHorizontal: Spacing.lg,
-    paddingBottom: 32,
-  },
-  center: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-  loadingText: { fontSize: Typography.body },
-  footerLoader: { paddingVertical: 18 },
-  emptyState: { padding: 48, alignItems: "center", gap: 6 },
-  emptyTitle: { fontSize: Typography.title, fontWeight: "700" },
-  emptySub: { fontSize: Typography.body, textAlign: "center" },
+  queueBtnText: { fontSize: 12, fontWeight: "800" },
+  listContent: { paddingHorizontal: Spacing.md, paddingBottom: 24, gap: 10 },
+  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  emptyBox: { paddingVertical: 50, alignItems: "center" },
 });

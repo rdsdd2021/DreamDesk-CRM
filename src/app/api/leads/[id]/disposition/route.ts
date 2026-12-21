@@ -283,34 +283,45 @@ export async function POST(
         }
       }
 
-      // 2. If CallSync is configured & enabled and no match was found yet, trigger a non-blocking background sync
-      // instead of stalling the Save & Next response for up to 3s on an external API call.
-      if (resolvedCallLogId === null && csCfg.is_enabled && csCfg.company_key) {
-        const lastSyncedMs = csCfg.last_synced_at
-          ? new Date(
-              /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(csCfg.last_synced_at.trim())
-                ? csCfg.last_synced_at.trim().replace(" ", "T") + "Z"
-                : csCfg.last_synced_at
-            ).getTime()
-          : 0;
-        const syncedRecently = !Number.isNaN(lastSyncedMs) && Date.now() - lastSyncedMs < 15_000;
-        if (!syncedRecently) {
-          setImmediate(() => {
-            void CallSyncService.syncNow({
-              onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
-            }).catch(() => {});
-          });
+      // 2. Check whether this counselor has an inbuilt Mobile CallSync device or legacy CallSync API enabled.
+      const hasMobileDevice = Boolean(
+        db
+          .prepare("SELECT 1 FROM mobile_sync_devices WHERE user_id = ? LIMIT 1")
+          .get(session.user.id)
+      );
+      const hasLegacySync = Boolean(csCfg.is_enabled && csCfg.company_key);
+
+      if (resolvedCallLogId === null && (hasMobileDevice || hasLegacySync)) {
+        if (hasLegacySync) {
+          const lastSyncedMs = csCfg.last_synced_at
+            ? new Date(
+                /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(csCfg.last_synced_at.trim())
+                  ? csCfg.last_synced_at.trim().replace(" ", "T") + "Z"
+                  : csCfg.last_synced_at
+              ).getTime()
+            : 0;
+          const syncedRecently = !Number.isNaN(lastSyncedMs) && Date.now() - lastSyncedMs < 15_000;
+          if (!syncedRecently) {
+            setImmediate(() => {
+              void CallSyncService.syncNow({
+                onlyUserId: session.user.role === "telecaller" ? session.user.id : undefined,
+              }).catch(() => {});
+            });
+          }
         }
 
         if (requireCallLogStrict && isUnreachableOutcome && !isManager) {
           return NextResponse.json(
-            { error: "No matching CallSync call found yet. Please dial the number first or click Sync CallSync." },
+            {
+              error:
+                "No matching synced call found yet. Please dial the number first and let the DreamDesk mobile app sync.",
+            },
             { status: 400 }
           );
         }
         callVerified = "pending";
       } else if (resolvedCallLogId === null) {
-        // CallSync auto-sync is off: check if there's a recent Voice Broadcast call for this lead; otherwise mark exempt
+        // No CallSync source configured for this counselor: check Voice Broadcast; otherwise mark exempt
         try {
           const cutoff15m = new Date(Date.now() - 15 * 60 * 1000).toISOString();
           const recentVb = db

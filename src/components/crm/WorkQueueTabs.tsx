@@ -64,7 +64,7 @@ export function WorkQueueTabs({
       ? [
           {
             id: "unassigned" as WorkQueueId,
-            label: "Unassigned Pool",
+            label: "Unassigned",
             icon: Inbox,
             count: unassignedCount,
             badgeColor: "bg-blue-500/15 text-blue-700 dark:text-blue-400 border-blue-500/30",
@@ -108,13 +108,13 @@ export function WorkQueueTabs({
             <button
               key={q.id}
               onClick={() => onSelectQueue(q.id)}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-[color,background-color,transform] duration-150 active:scale-[0.98] shrink-0 border ${
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 active:scale-[0.98] shrink-0 border cursor-pointer ${
                 isActive
-                  ? "bg-foreground text-background border-foreground shadow-xs font-semibold"
+                  ? "bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] border-[var(--brand-orange)]/30 font-semibold"
                   : "bg-card text-muted-foreground hover:text-foreground hover:bg-muted/60 border-border/70"
               }`}
             >
-              <Icon className={`w-3.5 h-3.5 ${isActive ? "text-background" : "text-muted-foreground"}`} />
+              <Icon className={`w-3.5 h-3.5 ${isActive ? "text-[var(--brand-orange)]" : "text-muted-foreground"}`} />
               <span>{q.label}</span>
               {q.count !== null && (
                 <span

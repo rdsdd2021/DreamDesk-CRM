@@ -5,11 +5,70 @@ import { SyncService } from "@/lib/services/syncService";
 import { ScoringService } from "@/lib/services/scoringService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { normalizeAndValidatePhone } from "@/lib/utils/phoneNormalizer";
-import { classifyCallDirection, getIstDateString, maskKey, MIN_CONNECTED_SEC, SQL_CALL_DIRECTION_CASE } from "@/lib/utils/callAnalytics";
+import { classifyCallDirection, getIstDateString, IST_OFFSET_MS, maskKey, MIN_CONNECTED_SEC, SQL_CALL_DIRECTION_CASE } from "@/lib/utils/callAnalytics";
 import { getRetryAndGuardrailPolicy, hasLeadConnectedHistory } from "@/lib/utils/retryPolicyHelper";
+import { GoogleDriveService, GoogleDrivePublicConfig } from "@/lib/services/googleDriveService";
+import { CallRecordingService } from "@/lib/services/callRecordingService";
 import { CallSyncAutoDispositionRule, User } from "@/types/crm";
 
-export interface CallSyncSettings {
+export interface NormalizedCallInput {
+  clientCallId?: string;
+  callerId: number;
+  callerName: string;
+  userId: string | null;
+  userName: string | null;
+  contactNumber: string;
+  callType: string;
+  callTimeIst?: string;
+  callTimestampIso: string;
+  durationSec: number;
+  ringSec?: number | null;
+  note?: string;
+  attemptSummary?: string;
+  recordingUrl?: string | null;
+  remoteCallId?: number | null;
+  contactName?: string | null;
+  simLabel?: string | null;
+  attemptsAfterMissed?: number | null;
+  neverAttended?: number;
+  callbackAfterSec?: number | null;
+  deviceId?: string | null;
+  expectingRecording?: boolean;
+}
+
+export interface IngestCallResult {
+  client_call_id?: string;
+  call_hash: string;
+  call_log_id: number | null;
+  status: "inserted" | "duplicate" | "skipped";
+  lead_id: number | null;
+  lead_name: string | null;
+  lead_code: string | null;
+}
+
+export interface MobileDeviceHeartbeatInput {
+  device_id: string;
+  device_model?: string | null;
+  android_version?: string | null;
+  app_version?: string | null;
+  work_sim_slot?: number | null;
+  work_sim_label?: string | null;
+  recording_enabled?: boolean;
+  recording_folder_configured?: boolean;
+  battery_exempt?: boolean;
+  pending_calls_count?: number;
+  pending_recordings_count?: number;
+  last_call_at?: string | null;
+  last_error?: string | null;
+}
+
+function formatUtcIsoToIstString(iso: string): string {
+  const ms = new Date(iso).getTime();
+  if (Number.isNaN(ms)) return "";
+  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 19).replace("T", " ");
+}
+
+export interface CallSyncSettings extends Partial<GoogleDrivePublicConfig> {
   api_url: string;
   company_key: string;
   has_company_key: boolean;
@@ -161,6 +220,7 @@ export class CallSyncService {
 
   static getPublicSettings(): CallSyncSettings {
     const raw = this.getRawSettings();
+    const drive = GoogleDriveService.getPublicConfig();
     return {
       api_url: raw.api_url,
       company_key: maskKey(raw.company_key),
@@ -170,6 +230,7 @@ export class CallSyncService {
       last_synced_at: raw.last_synced_at,
       last_sync_status: raw.last_sync_status,
       last_sync_count: raw.last_sync_count,
+      ...drive,
     };
   }
 
@@ -200,6 +261,20 @@ export class CallSyncService {
 
     if (isEnabled) {
       this.ensureAutoSyncStarted();
+    }
+
+    if (
+      input.recording_storage_mode !== undefined ||
+      input.recording_retention_days !== undefined ||
+      input.gdrive_client_id !== undefined ||
+      input.gdrive_root_folder_name !== undefined
+    ) {
+      GoogleDriveService.saveConfig({
+        recording_storage_mode: input.recording_storage_mode,
+        recording_retention_days: input.recording_retention_days,
+        gdrive_client_id: input.gdrive_client_id,
+        gdrive_root_folder_name: input.gdrive_root_folder_name,
+      });
     }
 
     return this.getPublicSettings();
@@ -367,15 +442,15 @@ export class CallSyncService {
       for (const c of added) {
         events.push({
           type: "callsync_caller_added",
-          title: `MySync User Added: ${c.name}`,
-          message: `Caller "${c.name}" (ID #${c.caller_id}${c.employee_id ? `, Emp ${c.employee_id}` : ""}) was added in MySync. Map them to a CRM user in CallSync Settings.`,
+          title: `Legacy CallSync Caller Added: ${c.name}`,
+          message: `Caller "${c.name}" (ID #${c.caller_id}${c.employee_id ? `, Emp ${c.employee_id}` : ""}) was detected in the legacy CallSync API. Map them to a CRM user under Legacy Linkmy API settings.`,
         });
       }
       for (const c of removed) {
         events.push({
           type: "callsync_caller_removed",
-          title: `MySync User Removed: ${c.name}`,
-          message: `Caller "${c.name}" (ID #${c.caller_id}${c.employee_id ? `, Emp ${c.employee_id}` : ""}) is no longer present in MySync (deleted or deactivated).`,
+          title: `Legacy CallSync Caller Removed: ${c.name}`,
+          message: `Caller "${c.name}" (ID #${c.caller_id}${c.employee_id ? `, Emp ${c.employee_id}` : ""}) is no longer present in the legacy CallSync API.`,
         });
       }
 
@@ -539,6 +614,8 @@ export class CallSyncService {
     userId: string | null;
     userName: string | null;
     callTimestampIso: string;
+    source?: string;
+    simLabel?: string | null;
   }) {
     const db = getDatabase();
     const title = buildCallTitle(params.callType, params.durationSec, params.ringSec);
@@ -568,7 +645,7 @@ export class CallSyncService {
     );
 
     const metadata = JSON.stringify({
-      source: "linkmy_callsync",
+      source: params.source || "mobile_callsync",
       call_log_id: params.callLogId ?? null,
       call_type: params.callType,
       duration_sec: params.durationSec,
@@ -579,6 +656,7 @@ export class CallSyncService {
       recording_url: params.recordingUrl,
       caller_id: params.callerId,
       caller_name: params.callerName,
+      sim_label: params.simLabel || null,
       note: params.note,
       cross_caller: isCrossCaller,
       assigned_to_id: leadRow?.assigned_to || null,
@@ -790,6 +868,8 @@ export class CallSyncService {
     let unmatched = 0;
     const touchedLeadIds = new Set<number>();
 
+    const normalizedBatch: NormalizedCallInput[] = [];
+
     for (const c of callers) {
       const callerId = Number(c.caller_id);
       if (!callerId) continue;
@@ -810,11 +890,6 @@ export class CallSyncService {
       for (const call of calls) {
         const rawNumber = String(call?.contact_number || "").trim();
         if (!rawNumber) continue;
-        const norm = normalizeAndValidatePhone(rawNumber, defaultCc);
-        const phoneKey = norm.valid ? norm.local10 : rawNumber.replace(/[^0-9]/g, "").slice(-10);
-        const phoneDigits = norm.valid ? norm.digits : rawNumber.replace(/[^0-9]/g, "");
-        if (phoneKey.length < 7) continue;
-
         const callTimeIst = String(call?.call_time_ist || "");
         const callType = String(call?.call_type || "outgoing").toLowerCase();
         const durationSec = Number(call?.duration_sec || 0);
@@ -843,54 +918,204 @@ export class CallSyncService {
             : null;
         const callTimestampIso = parseIstToIso(callTimeIst);
 
-        const hash = crypto
-          .createHash("sha256")
-          .update(`${callerId}|${phoneKey}|${callTimeIst}|${callType}|${durationSec}`)
-          .digest("hex");
+        normalizedBatch.push({
+          callerId,
+          callerName: String(c.name || `Caller #${callerId}`),
+          userId: mappedUserId,
+          userName: mappedUserName || null,
+          contactNumber: rawNumber,
+          callType,
+          callTimeIst,
+          callTimestampIso,
+          durationSec,
+          ringSec,
+          note,
+          attemptSummary,
+          recordingUrl,
+          remoteCallId,
+          contactName,
+          simLabel,
+          attemptsAfterMissed,
+          neverAttended,
+          callbackAfterSec,
+        });
+      }
+    }
 
-        const alreadyExists = db.prepare("SELECT id FROM callsync_logs WHERE call_hash = ?").get(hash);
-        if (alreadyExists) continue;
+    const ingestRes = await this.ingestCalls(normalizedBatch, {
+      source: "linkmy",
+      updateSyncSettings: true,
+      runAutoProcess: !options?.onlyUserId,
+    });
 
-        const callerName = c.name ? String(c.name).trim() : "";
-        const identityClauses: string[] = [];
-        const identityParams: any[] = [];
-        if (mappedUserId) {
-          identityClauses.push("(user_id IS NOT NULL AND user_id = ?)");
-          identityParams.push(mappedUserId);
+    return {
+      synced: ingestRes.synced,
+      matched: ingestRes.matched,
+      unmatched: ingestRes.unmatched,
+    };
+  }
+
+  static async ingestCalls(
+    calls: NormalizedCallInput[],
+    options: {
+      source: "linkmy" | "mobile_app";
+      updateSyncSettings?: boolean;
+      runAutoProcess?: boolean;
+    }
+  ): Promise<{
+    synced: number;
+    matched: number;
+    unmatched: number;
+    results: IngestCallResult[];
+  }> {
+    const db = getDatabase();
+    const leadIndex = this.buildLeadNumberIndex();
+    const defaultCc = getDefaultCountryCode();
+    const leadMetaStmt = db.prepare("SELECT id, name, lead_code FROM leads WHERE id = ?");
+
+    let synced = 0;
+    let matched = 0;
+    let unmatched = 0;
+    const touchedLeadIds = new Set<number>();
+    const results: IngestCallResult[] = [];
+    const activitySource = options.source === "mobile_app" ? "mobile_callsync" : "linkmy_callsync";
+
+    for (const item of calls) {
+      const rawNumber = String(item.contactNumber || "").trim();
+      if (!rawNumber) {
+        results.push({
+          client_call_id: item.clientCallId,
+          call_hash: "",
+          call_log_id: null,
+          status: "skipped",
+          lead_id: null,
+          lead_name: null,
+          lead_code: null,
+        });
+        continue;
+      }
+
+      const norm = normalizeAndValidatePhone(rawNumber, defaultCc);
+      const phoneKey = norm.valid ? norm.local10 : rawNumber.replace(/[^0-9]/g, "").slice(-10);
+      const phoneDigits = norm.valid ? norm.digits : rawNumber.replace(/[^0-9]/g, "");
+      if (phoneKey.length < 7) {
+        results.push({
+          client_call_id: item.clientCallId,
+          call_hash: "",
+          call_log_id: null,
+          status: "skipped",
+          lead_id: null,
+          lead_name: null,
+          lead_code: null,
+        });
+        continue;
+      }
+
+      const callTimestampIso = item.callTimestampIso || new Date().toISOString();
+      const callTimeIst = item.callTimeIst || formatUtcIsoToIstString(callTimestampIso);
+      const callType = String(item.callType || "outgoing").toLowerCase();
+      const durationSec = Math.max(0, Math.floor(Number(item.durationSec || 0)));
+      const ringSec =
+        item.ringSec !== null && item.ringSec !== undefined && Number.isFinite(Number(item.ringSec))
+          ? Math.max(0, Math.floor(Number(item.ringSec)))
+          : null;
+      const callerId = Number.isFinite(Number(item.callerId)) ? Number(item.callerId) : 0;
+      const callerName = item.callerName ? String(item.callerName).trim() : "";
+      const mappedUserId = item.userId || null;
+      const mappedUserName = item.userName || callerName || null;
+      const note = String(item.note || "").trim();
+      const attemptSummary = String(item.attemptSummary || "").trim();
+      const recordingUrl = item.recordingUrl ? String(item.recordingUrl).trim() : null;
+      const recordingStatus = recordingUrl
+        ? "uploaded"
+        : item.expectingRecording
+        ? "pending"
+        : "none";
+      const recordingStorage = recordingUrl ? "remote" : "remote";
+
+      const hashInput =
+        options.source === "mobile_app"
+          ? `mobile|${mappedUserId || ""}|${phoneKey}|${callTimestampIso}|${callType}|${durationSec}`
+          : `${callerId}|${phoneKey}|${callTimeIst}|${callType}|${durationSec}`;
+      const hash = crypto.createHash("sha256").update(hashInput).digest("hex");
+
+      const alreadyExists = db
+        .prepare("SELECT id, lead_id FROM callsync_logs WHERE call_hash = ?")
+        .get(hash) as { id: number; lead_id: number | null } | undefined;
+      if (alreadyExists) {
+        const lRow = alreadyExists.lead_id
+          ? (leadMetaStmt.get(alreadyExists.lead_id) as any)
+          : null;
+        results.push({
+          client_call_id: item.clientCallId,
+          call_hash: hash,
+          call_log_id: alreadyExists.id,
+          status: "duplicate",
+          lead_id: alreadyExists.lead_id || null,
+          lead_name: lRow?.name || null,
+          lead_code: lRow?.lead_code || null,
+        });
+        continue;
+      }
+
+      const identityClauses: string[] = [];
+      const identityParams: any[] = [];
+      if (mappedUserId) {
+        identityClauses.push("(user_id IS NOT NULL AND user_id = ?)");
+        identityParams.push(mappedUserId);
+      }
+      if (callerName) {
+        identityClauses.push("(LOWER(TRIM(caller_name)) = LOWER(TRIM(?)))");
+        identityParams.push(callerName);
+      }
+      if (identityClauses.length > 0) {
+        const crossDeviceDup = db
+          .prepare(
+            `SELECT id, lead_id FROM callsync_logs
+             WHERE phone_digits = ?
+               AND call_timestamp = ?
+               AND call_type = ?
+               AND duration_sec = ?
+               AND (${identityClauses.join(" OR ")})
+             LIMIT 1`
+          )
+          .get(phoneDigits, callTimestampIso, callType, durationSec, ...identityParams) as
+          | { id: number; lead_id: number | null }
+          | undefined;
+        if (crossDeviceDup) {
+          const lRow = crossDeviceDup.lead_id
+            ? (leadMetaStmt.get(crossDeviceDup.lead_id) as any)
+            : null;
+          results.push({
+            client_call_id: item.clientCallId,
+            call_hash: hash,
+            call_log_id: crossDeviceDup.id,
+            status: "duplicate",
+            lead_id: crossDeviceDup.lead_id || null,
+            lead_name: lRow?.name || null,
+            lead_code: lRow?.lead_code || null,
+          });
+          continue;
         }
-        if (callerName) {
-          identityClauses.push("(LOWER(TRIM(caller_name)) = LOWER(TRIM(?)))");
-          identityParams.push(callerName);
-        }
-        if (identityClauses.length > 0) {
-          const crossDeviceDup = db
-            .prepare(
-              `SELECT id FROM callsync_logs
-               WHERE phone_digits = ?
-                 AND call_timestamp = ?
-                 AND call_type = ?
-                 AND duration_sec = ?
-                 AND (${identityClauses.join(" OR ")})
-               LIMIT 1`
-            )
-            .get(phoneDigits, callTimestampIso, callType, durationSec, ...identityParams);
-          if (crossDeviceDup) continue;
-        }
+      }
 
-        const targets = this.resolveMatchingLeads(leadIndex, phoneKey, mappedUserId);
+      const targets = this.resolveMatchingLeads(leadIndex, phoneKey, mappedUserId);
 
-        if (targets.length === 0) {
-          db.prepare(
+      if (targets.length === 0) {
+        const insRes = db
+          .prepare(
             `INSERT OR IGNORE INTO callsync_logs (
               call_hash, caller_id, caller_name, user_id, lead_id, matched_label,
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
               duration_sec, ring_sec, note, attempt_summary, recording_url,
-              remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec
-            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
+              remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec,
+              source, recording_status, recording_storage, device_id
+            ) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
             hash,
             callerId,
-            c.name || null,
+            callerName || null,
             mappedUserId,
             rawNumber,
             phoneDigits,
@@ -902,28 +1127,45 @@ export class CallSyncService {
             note || null,
             attemptSummary || null,
             recordingUrl,
-            remoteCallId,
-            contactName,
-            simLabel,
-            attemptsAfterMissed,
-            neverAttended,
-            callbackAfterSec
+            item.remoteCallId ?? null,
+            item.contactName || null,
+            item.simLabel || null,
+            item.attemptsAfterMissed ?? null,
+            item.neverAttended ? 1 : 0,
+            item.callbackAfterSec ?? null,
+            options.source,
+            recordingStatus,
+            recordingStorage,
+            item.deviceId || null
           );
-          synced++;
-          unmatched++;
-        } else {
-          const primaryTarget = targets[0];
-          const insRes = db.prepare(
+        const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
+        synced++;
+        unmatched++;
+        results.push({
+          client_call_id: item.clientCallId,
+          call_hash: hash,
+          call_log_id: callLogId,
+          status: "inserted",
+          lead_id: null,
+          lead_name: null,
+          lead_code: null,
+        });
+      } else {
+        const primaryTarget = targets[0];
+        const insRes = db
+          .prepare(
             `INSERT OR IGNORE INTO callsync_logs (
               call_hash, caller_id, caller_name, user_id, lead_id, matched_label,
               contact_number, phone_digits, call_type, call_time_ist, call_timestamp,
               duration_sec, ring_sec, note, attempt_summary, recording_url,
-              remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
+              remote_call_id, contact_name, sim_label, attempts_after_missed, never_attended, callback_after_sec,
+              source, recording_status, recording_storage, device_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          )
+          .run(
             hash,
             callerId,
-            c.name || null,
+            callerName || null,
             mappedUserId,
             primaryTarget.leadId,
             primaryTarget.label,
@@ -937,51 +1179,68 @@ export class CallSyncService {
             note || null,
             attemptSummary || null,
             recordingUrl,
-            remoteCallId,
-            contactName,
-            simLabel,
-            attemptsAfterMissed,
-            neverAttended,
-            callbackAfterSec
+            item.remoteCallId ?? null,
+            item.contactName || null,
+            item.simLabel || null,
+            item.attemptsAfterMissed ?? null,
+            item.neverAttended ? 1 : 0,
+            item.callbackAfterSec ?? null,
+            options.source,
+            recordingStatus,
+            recordingStorage,
+            item.deviceId || null
           );
-          const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
+        const callLogId = insRes.changes > 0 ? Number(insRes.lastInsertRowid) || null : null;
 
-          for (const t of targets) {
-            touchedLeadIds.add(t.leadId);
-            this.insertCallTimelineActivity({
-              leadId: t.leadId,
-              callLogId,
-              callType,
-              durationSec,
-              ringSec,
-              contactNumber: rawNumber,
-              matchedLabel: t.label,
-              note,
-              attemptSummary,
-              recordingUrl,
-              callerId,
-              callerName: String(c.name || `Caller #${callerId}`),
-              userId: mappedUserId,
-              userName: mappedUserName,
-              callTimestampIso,
-            });
-          }
-          synced++;
-          matched++;
+        for (const t of targets) {
+          touchedLeadIds.add(t.leadId);
+          this.insertCallTimelineActivity({
+            leadId: t.leadId,
+            callLogId,
+            callType,
+            durationSec,
+            ringSec,
+            contactNumber: rawNumber,
+            matchedLabel: t.label,
+            note,
+            attemptSummary,
+            recordingUrl,
+            callerId,
+            callerName: callerName || (options.source === "mobile_app" ? "Mobile User" : `Caller #${callerId}`),
+            userId: mappedUserId,
+            userName: mappedUserName,
+            callTimestampIso,
+            source: activitySource,
+            simLabel: item.simLabel || null,
+          });
         }
+        const lRow = leadMetaStmt.get(primaryTarget.leadId) as any;
+        synced++;
+        matched++;
+        results.push({
+          client_call_id: item.clientCallId,
+          call_hash: hash,
+          call_log_id: callLogId,
+          status: "inserted",
+          lead_id: primaryTarget.leadId,
+          lead_name: lRow?.name || null,
+          lead_code: lRow?.lead_code || null,
+        });
       }
     }
 
     const relinked = this.relinkUnmatchedCalls();
     matched += relinked;
 
-    db.prepare(
-      `UPDATE callsync_settings
-       SET last_synced_at = CURRENT_TIMESTAMP,
-           last_sync_status = ?,
-           last_sync_count = ?
-       WHERE id = 1`
-    ).run(`Synced ${synced} (${matched} matched, ${unmatched} unmatched)`, synced);
+    if (options.updateSyncSettings !== false) {
+      db.prepare(
+        `UPDATE callsync_settings
+         SET last_synced_at = CURRENT_TIMESTAMP,
+             last_sync_status = ?,
+             last_sync_count = ?
+         WHERE id = 1`
+      ).run(`Synced ${synced} (${matched} matched, ${unmatched} unmatched)`, synced);
+    }
 
     if (synced > 0 || relinked > 0) {
       SyncService.publish("system", "callsync_updated");
@@ -996,11 +1255,165 @@ export class CallSyncService {
         // non-blocking
       }
     }
-    if (!options?.onlyUserId) {
+    if (options.runAutoProcess !== false) {
       this.autoProcessUnloggedCalls();
     }
 
-    return { synced, matched, unmatched };
+    return { synced, matched, unmatched, results };
+  }
+
+  static attachRecordingToCall(params: {
+    callLogId: number;
+    recordingUrl: string;
+    storage: "local" | "gdrive";
+    localRelPath?: string | null;
+    gdriveFileId?: string | null;
+    mimeType?: string | null;
+  }) {
+    const db = getDatabase();
+    db.prepare(
+      `UPDATE callsync_logs
+       SET recording_url = ?,
+           recording_status = 'uploaded',
+           recording_storage = ?,
+           recording_local_path = ?,
+           recording_gdrive_file_id = ?,
+           recording_mime = ?
+       WHERE id = ?`
+    ).run(
+      params.recordingUrl,
+      params.storage,
+      params.localRelPath || null,
+      params.gdriveFileId || null,
+      params.mimeType || null,
+      params.callLogId
+    );
+
+    const callRow = db
+      .prepare("SELECT lead_id FROM callsync_logs WHERE id = ?")
+      .get(params.callLogId) as { lead_id: number | null } | undefined;
+
+    if (callRow?.lead_id) {
+      const acts = db
+        .prepare(
+          "SELECT id, metadata FROM lead_activities WHERE lead_id = ? AND activity_type = 'call'"
+        )
+        .all(callRow.lead_id) as { id: number; metadata: string | null }[];
+
+      const updAct = db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?");
+      for (const act of acts) {
+        if (!act.metadata) continue;
+        try {
+          const meta = JSON.parse(act.metadata);
+          if (Number(meta?.call_log_id) === Number(params.callLogId)) {
+            meta.recording_url = params.recordingUrl;
+            updAct.run(JSON.stringify(meta), act.id);
+          }
+        } catch {
+          // ignore malformed metadata
+        }
+      }
+    }
+
+    SyncService.publish("system", "callsync_updated");
+  }
+
+  static upsertMobileDeviceHeartbeat(userId: string, device: MobileDeviceHeartbeatInput) {
+    const deviceId = String(device?.device_id || "").trim();
+    if (!deviceId) return;
+    const db = getDatabase();
+
+    db.prepare(
+      `INSERT INTO mobile_sync_devices (
+        user_id, device_id, device_model, android_version, app_version,
+        work_sim_slot, work_sim_label, recording_enabled, recording_folder_configured,
+        battery_exempt, pending_calls_count, pending_recordings_count,
+        last_sync_at, last_call_at, last_error, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, CURRENT_TIMESTAMP)
+      ON CONFLICT(user_id, device_id) DO UPDATE SET
+        device_model = COALESCE(excluded.device_model, mobile_sync_devices.device_model),
+        android_version = COALESCE(excluded.android_version, mobile_sync_devices.android_version),
+        app_version = COALESCE(excluded.app_version, mobile_sync_devices.app_version),
+        work_sim_slot = COALESCE(excluded.work_sim_slot, mobile_sync_devices.work_sim_slot),
+        work_sim_label = COALESCE(excluded.work_sim_label, mobile_sync_devices.work_sim_label),
+        recording_enabled = excluded.recording_enabled,
+        recording_folder_configured = excluded.recording_folder_configured,
+        battery_exempt = excluded.battery_exempt,
+        pending_calls_count = excluded.pending_calls_count,
+        pending_recordings_count = excluded.pending_recordings_count,
+        last_sync_at = CURRENT_TIMESTAMP,
+        last_call_at = COALESCE(excluded.last_call_at, mobile_sync_devices.last_call_at),
+        last_error = excluded.last_error,
+        updated_at = CURRENT_TIMESTAMP`
+    ).run(
+      userId,
+      deviceId,
+      device.device_model || null,
+      device.android_version || null,
+      device.app_version || null,
+      device.work_sim_slot !== undefined && device.work_sim_slot !== null
+        ? Number(device.work_sim_slot)
+        : null,
+      device.work_sim_label || null,
+      device.recording_enabled ? 1 : 0,
+      device.recording_folder_configured ? 1 : 0,
+      device.battery_exempt ? 1 : 0,
+      Math.max(0, Number(device.pending_calls_count || 0)),
+      Math.max(0, Number(device.pending_recordings_count || 0)),
+      device.last_call_at || null,
+      device.last_error || null
+    );
+  }
+
+  static listMobileSyncDevices() {
+    const db = getDatabase();
+    const rows = db
+      .prepare(
+        `SELECT d.*, u.name AS user_name, u.email AS user_email, u.role AS user_role
+         FROM mobile_sync_devices d
+         LEFT JOIN users u ON d.user_id = u.id
+         ORDER BY d.last_sync_at DESC`
+      )
+      .all() as any[];
+
+    const pendingDriveRow = db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM callsync_logs
+         WHERE recording_storage = 'local' AND recording_local_path IS NOT NULL`
+      )
+      .get() as { cnt: number } | undefined;
+
+    const now = Date.now();
+    const devices = rows.map((r) => {
+      const lastMs = parseUtcMs(r.last_sync_at);
+      const isOnline = !Number.isNaN(lastMs) && now - lastMs < 20 * 60 * 1000;
+      const recording_enabled = Boolean(r.recording_enabled);
+      const recording_folder_configured = Boolean(r.recording_folder_configured);
+      const battery_exempt = Boolean(r.battery_exempt);
+      const needs_fix = Boolean(!battery_exempt || (recording_enabled && !recording_folder_configured) || r.last_error);
+      return {
+        ...r,
+        recording_enabled,
+        recording_folder_configured,
+        battery_exempt,
+        is_online: isOnline,
+        needs_fix,
+      };
+    });
+
+    const summary = {
+      total_count: devices.length,
+      online_count: devices.filter((d) => d.is_online).length,
+      needs_fix_count: devices.filter((d) => d.needs_fix).length,
+      total_pending_calls: devices.reduce((acc, d) => acc + Number(d.pending_calls_count || 0), 0),
+      total_pending_recordings: devices.reduce((acc, d) => acc + Number(d.pending_recordings_count || 0), 0),
+    };
+
+    return {
+      devices,
+      summary,
+      pending_drive_uploads: Number(pendingDriveRow?.cnt || 0),
+    };
   }
 
   static getActiveWatchForLead(leadId: number, userId?: string): any | null {
@@ -1563,7 +1976,7 @@ export class CallSyncService {
 
   /**
    * Reconciles dispositions against callsync_logs using a ±20 minute match window
-   * and a 15 minute sync grace period for Linkmy phone app sync delay.
+   * and a 15 minute sync grace period for mobile CallSync upload delay.
    */
   static reconcileDispositionsForLead(leadId: number) {
     const db = getDatabase();
@@ -2124,12 +2537,33 @@ export class CallSyncService {
 
     const unmatchedCalls = this.listUnmatchedCalls(userScope, 100);
 
+    const todayRow = db
+      .prepare(
+        `SELECT
+           COALESCE(SUM(COALESCE(cs.duration_sec, 0)), 0) AS total_duration_sec,
+           COUNT(DISTINCT cs.contact_number) AS unique_numbers_dialed,
+           COUNT(*) AS total_calls
+         FROM callsync_logs cs
+         WHERE date(cs.call_timestamp, 'localtime') = date('now', 'localtime')
+           ${userFilterCallSql}`
+      )
+      .get(...params) as
+      | { total_duration_sec: number; unique_numbers_dialed: number; total_calls: number }
+      | undefined;
+
     return {
       unverifiedDispositions,
       mismatchedDispositions,
       unloggedCalls,
       missedInboundCalls,
       unmatchedCalls,
+      todayStats: {
+        totalDurationSec: Number(todayRow?.total_duration_sec || 0),
+        uniqueNumbersDialed: Number(todayRow?.unique_numbers_dialed || 0),
+        totalCalls: Number(todayRow?.total_calls || 0),
+        unloggedCount: unloggedCalls.length,
+        unmatchedCount: unmatchedCalls.length,
+      },
     };
   }
 
@@ -2674,10 +3108,112 @@ export class CallSyncService {
     return { leadId, leadCode, linkedCalls: linked.linkedCalls };
   }
 
+  static autoCreateDummyLeadsFromRecentCalls(limit: number, currentUser: User) {
+    const db = getDatabase();
+    const maxLeads = Math.max(0, Math.floor(limit || 0));
+    if (maxLeads <= 0) return { createdLeads: [] as Array<{ leadId: number; leadCode: string; name: string; phone: string; linkedCalls: number }> };
+
+    const existingCount = (db.prepare("SELECT COUNT(*) as cnt FROM leads WHERE raw_attributes LIKE '%\"Mobile CallSync Auto-Seed\"%'").get() as { cnt: number })?.cnt || 0;
+    const remaining = maxLeads - existingCount;
+    if (remaining <= 0) return { createdLeads: [] as Array<{ leadId: number; leadCode: string; name: string; phone: string; linkedCalls: number }> };
+
+    const recentDistinct = db
+      .prepare(
+        `SELECT l.id, l.contact_number, l.contact_name, l.phone_digits, l.user_id, l.call_timestamp
+         FROM callsync_logs l
+         INNER JOIN (
+           SELECT phone_digits, MAX(call_timestamp) AS max_ts
+           FROM callsync_logs
+           WHERE lead_id IS NULL
+           GROUP BY phone_digits
+           ORDER BY max_ts DESC
+           LIMIT ?
+         ) g ON l.phone_digits = g.phone_digits AND l.call_timestamp = g.max_ts
+         WHERE l.lead_id IS NULL
+         GROUP BY l.phone_digits
+         ORDER BY l.call_timestamp DESC
+         LIMIT ?`
+      )
+      .all(remaining, remaining) as any[];
+
+    if (recentDistinct.length === 0) {
+      return { createdLeads: [] as Array<{ leadId: number; leadCode: string; name: string; phone: string; linkedCalls: number }> };
+    }
+
+    const campaigns = db.prepare("SELECT id FROM campaigns LIMIT 5").all() as { id: string }[];
+    const schemaFields = db
+      .prepare("SELECT key_name, data_type FROM lead_schema_meta WHERE is_visible = 1")
+      .all() as { key_name: string; data_type: string }[];
+
+    const DUMMY_PROFILES = [
+      { name: "Aarav Sharma", email: "aarav.sharma@example.com", stream: "Computer Science (B.Tech)", school: "Delhi Public School", board: "CBSE", city: "Kolkata", score: "91%", parent_phone: "+919800001101", preferred_branch: "Salt Lake Sector V" },
+      { name: "Priya Verma", email: "priya.verma@example.com", stream: "MBA (Finance)", school: "St. Xavier's College", board: "ISC", city: "Delhi", score: "86%", parent_phone: "+919800001102", preferred_branch: "South Extension" },
+      { name: "Rohan Das", email: "rohan.das@example.com", stream: "Data Science & AI", school: "Kendriya Vidyalaya", board: "CBSE", city: "Bengaluru", score: "88%", parent_phone: "+919800001103", preferred_branch: "Indiranagar" },
+      { name: "Ananya Sen", email: "ananya.sen@example.com", stream: "Commerce (B.Com Hons)", school: "Loreto House", board: "WBCHSE", city: "Mumbai", score: "93%", parent_phone: "+919800001104", preferred_branch: "Andheri West" },
+      { name: "Vikram Nair", email: "vikram.nair@example.com", stream: "BBA (Marketing)", school: "Modern High School", board: "ICSE", city: "Pune", score: "82%", parent_phone: "+919800001105", preferred_branch: "Koregaon Park" },
+    ];
+
+    const defaultCc = getDefaultCountryCode();
+    const createdLeads: Array<{ leadId: number; leadCode: string; name: string; phone: string; linkedCalls: number }> = [];
+
+    for (let i = 0; i < recentDistinct.length; i++) {
+      const call = recentDistinct[i];
+      const profile = DUMMY_PROFILES[(existingCount + i) % DUMMY_PROFILES.length];
+      const norm = normalizeAndValidatePhone(call.contact_number, defaultCc);
+      const e164 = norm.valid ? norm.e164 : call.contact_number;
+      const digits = norm.valid ? norm.digits : call.phone_digits;
+      const rawContactName = String(call.contact_name || "").trim();
+      const hasRealName = rawContactName.length >= 2 && !/^[+\d\s\-()]+$/.test(rawContactName);
+      const leadName = hasRealName ? rawContactName : profile.name;
+
+      const maxId = (db.prepare("SELECT MAX(id) as maxId FROM leads").get() as any)?.maxId || 0;
+      const leadCode = `LD-${String(maxId + 1).padStart(6, "0")}`;
+      const campaignId = campaigns.length > 0 ? campaigns[(existingCount + i) % campaigns.length].id : null;
+
+      const attrs: Record<string, any> = {
+        source: "Mobile CallSync Auto-Seed",
+        stream: profile.stream,
+        school: profile.school,
+        board: profile.board,
+        city: profile.city,
+        score: profile.score,
+        parent_phone: profile.parent_phone,
+        preferred_branch: profile.preferred_branch,
+      };
+      for (const f of schemaFields) {
+        if (attrs[f.key_name] === undefined) {
+          attrs[f.key_name] = f.data_type === "number" ? 100 + i * 25 : f.data_type === "boolean" ? true : `Demo ${f.key_name}`;
+        }
+      }
+
+      const ins = db
+        .prepare(
+          `INSERT INTO leads (lead_code, name, phone, phone_digits, email, status, assigned_to, campaign_id, raw_attributes)
+           VALUES (?, ?, ?, ?, ?, 'New', ?, ?, ?)`
+        )
+        .run(
+          leadCode,
+          leadName,
+          e164,
+          digits,
+          profile.email,
+          call.user_id || currentUser.id,
+          campaignId,
+          JSON.stringify(attrs)
+        );
+      const leadId = Number(ins.lastInsertRowid);
+      const linked = this.linkUnmatchedCallToLead(Number(call.id), leadId, "Primary", currentUser);
+      createdLeads.push({ leadId, leadCode, name: leadName, phone: e164, linkedCalls: linked.linkedCalls });
+    }
+
+    return { createdLeads };
+  }
+
   static resolveRecordingUrl(rawUrl?: string | null, apiUrl?: string | null): string | null {
     const raw = String(rawUrl || "").trim();
     if (!raw) return null;
     if (/^https?:\/\//i.test(raw)) return raw;
+    if (raw.startsWith("/")) return raw;
     try {
       const base = apiUrl || this.getRawSettings().api_url || "";
       if (!base) return raw;
@@ -2756,10 +3292,25 @@ export class CallSyncService {
     if (g.__dreamdeskCallSyncTimer) return;
     g.__dreamdeskCallSyncTimer = setInterval(async () => {
       try {
+        const now = Date.now();
+        // Periodically retry deferred Google Drive uploads (every 10 min)
+        if (!g.__dreamdeskLastDriveRetryMs || now - g.__dreamdeskLastDriveRetryMs > 10 * 60 * 1000) {
+          g.__dreamdeskLastDriveRetryMs = now;
+          CallRecordingService.retryPendingDriveUploads(20).catch(() => {});
+        }
+        // Periodically prune expired recordings (every 6 hours)
+        if (!g.__dreamdeskLastRecordingPruneMs || now - g.__dreamdeskLastRecordingPruneMs > 6 * 3600 * 1000) {
+          g.__dreamdeskLastRecordingPruneMs = now;
+          CallRecordingService.pruneExpiredRecordings().catch(() => {});
+        }
+
+        // Always keep pending mobile-app dispositions reconciled on the background tick
+        this.reconcileAllPendingDispositions();
+
         const cfg = this.getRawSettings();
         if (!cfg.is_enabled || !cfg.company_key) return;
         const lastMs = cfg.last_synced_at ? parseUtcMs(cfg.last_synced_at) : 0;
-        if (Date.now() - lastMs < cfg.sync_interval_seconds * 1000) return;
+        if (now - lastMs < cfg.sync_interval_seconds * 1000) return;
         await this.syncNow({ from: getIstDateString(0), to: getIstDateString(0) });
       } catch {
         // non-blocking background poll

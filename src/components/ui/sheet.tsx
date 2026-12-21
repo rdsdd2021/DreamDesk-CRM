@@ -27,7 +27,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-sm transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 dark:bg-black/75",
+        "fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-[4px] transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 dark:bg-black/70",
         className
       )}
       {...props}
@@ -48,8 +48,8 @@ function SheetContent({
   const sideClass = {
     top: "inset-x-0 top-0 border-b",
     bottom: "inset-x-0 bottom-0 border-t",
-    left: "inset-y-0 left-0 h-full w-full sm:max-w-md border-r",
-    right: "inset-y-0 right-0 h-full w-full sm:max-w-md border-l",
+    left: "inset-y-0 left-0 h-full w-full sm:max-w-md border-r sm:rounded-r-2xl",
+    right: "inset-y-0 right-0 h-full w-full sm:max-w-md border-l sm:rounded-l-2xl",
   }[side]
 
   return (
@@ -59,7 +59,7 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         className={cn(
-          "fixed z-50 flex flex-col bg-card border-border/80 text-foreground shadow-2xl transition-[opacity,transform] duration-250 data-[ending-style]:duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[side=right]:data-[starting-style]:translate-x-full data-[side=right]:data-[ending-style]:translate-x-full data-[side=left]:data-[starting-style]:-translate-x-full data-[side=left]:data-[ending-style]:-translate-x-full data-[side=top]:data-[starting-style]:-translate-y-full data-[side=top]:data-[ending-style]:-translate-y-full data-[side=bottom]:data-[starting-style]:translate-y-full data-[side=bottom]:data-[ending-style]:translate-y-full",
+          "fixed z-50 flex flex-col bg-card border-border text-foreground shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] transition-[opacity,transform] duration-250 data-[ending-style]:duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:opacity-0 data-[side=right]:data-[starting-style]:translate-x-full data-[side=right]:data-[ending-style]:translate-x-full data-[side=left]:data-[starting-style]:-translate-x-full data-[side=left]:data-[ending-style]:-translate-x-full data-[side=top]:data-[starting-style]:-translate-y-full data-[side=top]:data-[ending-style]:-translate-y-full data-[side=bottom]:data-[starting-style]:translate-y-full data-[side=bottom]:data-[ending-style]:translate-y-full",
           sideClass,
           className
         )}
@@ -90,7 +90,7 @@ function SheetHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-header"
-      className={cn("flex flex-col gap-0.5 p-3.5 border-b border-border/60 bg-muted/30", className)}
+      className={cn("flex flex-col gap-0.5 px-5 py-4 border-b border-border/70 bg-card", className)}
       {...props}
     />
   )
@@ -100,7 +100,7 @@ function SheetFooter({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="sheet-footer"
-      className={cn("mt-auto flex flex-col gap-2 p-3.5 border-t border-border/60 bg-muted/20", className)}
+      className={cn("mt-auto flex flex-col gap-2 px-5 py-3.5 border-t border-border/70 bg-muted/25", className)}
       {...props}
     />
   )

@@ -1095,6 +1095,12 @@ export class WhatsappService {
     parameterFormat?: "NAMED" | "POSITIONAL";
     templateVariables?: { name: string; value: string }[];
     headerMediaType?: WhatsAppTemplateHeaderType;
+    headerLocation?: { latitude: number; longitude: number; name?: string; address?: string };
+    buttonComponents?: Array<{
+      index: number;
+      sub_type: "url" | "quick_reply" | "copy_code" | "flow";
+      parameters: any[];
+    }>;
     mediaId?: string;
     mediaUrl?: string;
     user: User;
@@ -1152,7 +1158,22 @@ export class WhatsappService {
       let metaPayload: any;
       if (msgType === "template" && params.templateName) {
         const components: any[] = [];
-        if (params.headerMediaType && ["IMAGE", "VIDEO", "DOCUMENT"].includes(params.headerMediaType)) {
+        if (params.headerMediaType === "LOCATION" && params.headerLocation) {
+          components.push({
+            type: "header",
+            parameters: [
+              {
+                type: "location",
+                location: {
+                  latitude: String(params.headerLocation.latitude),
+                  longitude: String(params.headerLocation.longitude),
+                  name: params.headerLocation.name || "Location",
+                  address: params.headerLocation.address || "",
+                },
+              },
+            ],
+          });
+        } else if (params.headerMediaType && ["IMAGE", "VIDEO", "DOCUMENT"].includes(params.headerMediaType)) {
           const mediaObj = params.mediaId
             ? { id: params.mediaId }
             : params.mediaUrl
@@ -1182,6 +1203,16 @@ export class WhatsappService {
                 : { type: "text", parameter_name: v.name, text: v.value || " " }
             ),
           });
+        }
+        if (Array.isArray(params.buttonComponents) && params.buttonComponents.length > 0) {
+          for (const btn of params.buttonComponents) {
+            components.push({
+              type: "button",
+              sub_type: btn.sub_type,
+              index: String(btn.index),
+              parameters: btn.parameters,
+            });
+          }
         }
         metaPayload = {
           messaging_product: "whatsapp",
@@ -1368,6 +1399,112 @@ export class WhatsappService {
     };
   }
 
+  static recordBroadcastReceipt(
+    msgId: string,
+    mappedStatus: "sent" | "delivered" | "read" | "failed",
+    errorText?: string | null
+  ) {
+    try {
+      const db = getDatabase();
+      const rec = db
+        .prepare(`SELECT id, status, activity_id FROM wa_broadcast_recipients WHERE wa_message_id = ? LIMIT 1`)
+        .get(msgId) as any;
+      if (!rec) return;
+      // Don't downgrade a 'replied' status
+      if (rec.status === "replied" && mappedStatus !== "failed") return;
+      const now = new Date().toISOString();
+      const col =
+        mappedStatus === "delivered"
+          ? ", delivered_at = COALESCE(delivered_at, ?)"
+          : mappedStatus === "read"
+          ? ", read_at = COALESCE(read_at, ?)"
+          : "";
+      const args: any[] = [mappedStatus, errorText || null, now];
+      if (col) args.push(now);
+      args.push(rec.id);
+      db.prepare(
+        `UPDATE wa_broadcast_recipients
+         SET status = ?, error_message = COALESCE(?, error_message), updated_at = ?${col}
+         WHERE id = ?`
+      ).run(...args);
+
+      if (rec.activity_id) {
+        try {
+          const act = db.prepare(`SELECT metadata FROM lead_activities WHERE id = ?`).get(rec.activity_id) as any;
+          if (act) {
+            const meta = act.metadata ? JSON.parse(act.metadata) : {};
+            meta.wa_broadcast_status = mappedStatus;
+            db.prepare(`UPDATE lead_activities SET metadata = ? WHERE id = ?`).run(JSON.stringify(meta), rec.activity_id);
+          }
+        } catch {}
+      }
+    } catch {}
+  }
+
+  static recordBroadcastReply(params: {
+    phoneDigits: string;
+    replyText: string;
+    replyPayload?: Record<string, any> | null;
+    leadId?: number | null;
+    nowIso: string;
+  }) {
+    try {
+      const db = getDatabase();
+      const last10 = params.phoneDigits.slice(-10);
+      if (!last10) return;
+      const rec = db
+        .prepare(
+          `SELECT id, campaign_id, lead_id, activity_id FROM wa_broadcast_recipients
+           WHERE (phone_normalized = ? OR phone_normalized LIKE ?)
+             AND status IN ('sent', 'delivered', 'read', 'replied')
+             AND created_at >= datetime('now', '-14 days')
+           ORDER BY id DESC LIMIT 1`
+        )
+        .get(params.phoneDigits, `%${last10}`) as any;
+      if (!rec) return;
+
+      db.prepare(
+        `UPDATE wa_broadcast_recipients
+         SET status = 'replied',
+             reply_text = ?,
+             reply_payload_json = COALESCE(?, reply_payload_json),
+             replied_at = COALESCE(replied_at, ?),
+             updated_at = ?
+         WHERE id = ?`
+      ).run(
+        params.replyText.slice(0, 1000),
+        params.replyPayload ? JSON.stringify(params.replyPayload) : null,
+        params.nowIso,
+        params.nowIso,
+        rec.id
+      );
+
+      const targetLeadId = params.leadId || rec.lead_id;
+      if (targetLeadId) {
+        const camp = db
+          .prepare(`SELECT name, template_name FROM wa_broadcast_campaigns WHERE id = ?`)
+          .get(rec.campaign_id) as any;
+        db.prepare(
+          `INSERT INTO lead_activities (lead_id, activity_type, title, description, metadata, performed_by_name, created_at)
+           VALUES (?, 'whatsapp', ?, ?, ?, 'WhatsApp Client', ?)`
+        ).run(
+          targetLeadId,
+          `WA Broadcast Reply${camp?.name ? `: ${camp.name}` : ""}`,
+          params.replyText.slice(0, 500),
+          JSON.stringify({
+            source: "wa_broadcast_reply",
+            campaign_id: rec.campaign_id,
+            campaign_name: camp?.name || null,
+            template_name: camp?.template_name || null,
+            reply_payload: params.replyPayload || null,
+          }),
+          params.nowIso
+        );
+      }
+      SyncService.publish("whatsapp_updated", `wa_broadcast_reply:${rec.campaign_id}`);
+    } catch {}
+  }
+
   static processWebhook(payload: any, _eventHeader?: string | null): { processed: number } {
     const db = getDatabase();
     let processed = 0;
@@ -1386,6 +1523,7 @@ export class WhatsappService {
               const updated = db
                 .prepare(`UPDATE whatsapp_messages SET status = ? WHERE kapso_message_id = ?`)
                 .run(mappedStatus, msgId);
+              this.recordBroadcastReceipt(msgId, mappedStatus as any, st?.errors?.[0]?.message || null);
               if (updated.changes > 0) SyncService.publish("system", `wa_status:${msgId}`);
               const targetDigits = normalizePhoneDigits(st?.recipient_id || "");
               if (targetDigits) {
@@ -1415,7 +1553,26 @@ export class WhatsappService {
             const msgType = ["image", "video", "audio", "document"].includes(m?.type) ? m.type : "text";
             const mediaId = msgType !== "text" ? m?.[msgType]?.id : null;
             const mediaUrl = mediaId ? `/api/whatsapp/media?id=${encodeURIComponent(mediaId)}` : null;
+            const nfmRaw = m?.interactive?.nfm_reply?.response_json;
+            let nfmParsed: Record<string, any> | null = null;
+            let nfmSummary: string | null = null;
+            if (nfmRaw) {
+              try {
+                nfmParsed = typeof nfmRaw === "string" ? JSON.parse(nfmRaw) : nfmRaw;
+                if (nfmParsed && typeof nfmParsed === "object") {
+                  nfmSummary =
+                    "Form Submitted: " +
+                    Object.entries(nfmParsed)
+                      .filter(([k]) => k !== "flow_token")
+                      .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(", ") : String(v)}`)
+                      .join(" · ");
+                }
+              } catch {
+                nfmSummary = `Form Submitted: ${String(nfmRaw)}`;
+              }
+            }
             const bodyText =
+              nfmSummary ||
               m?.text?.body ||
               m?.button?.text ||
               m?.interactive?.button_reply?.title ||
@@ -1484,6 +1641,13 @@ export class WhatsappService {
             ).run(conv.id, msgId, matchedLead?.id || conv.lead_id || null, msgType, bodyText, mediaUrl, now);
 
             const metaLeadId = matchedLead?.id || conv.lead_id || null;
+            this.recordBroadcastReply({
+              phoneDigits,
+              replyText: String(bodyText || ""),
+              replyPayload: nfmParsed || (m?.button?.payload ? { button_payload: m.button.payload } : null),
+              leadId: metaLeadId,
+              nowIso: now,
+            });
             if (metaLeadId) {
               this.upsertWhatsAppSessionActivity({
                 conversationId: conv.id,
@@ -1561,6 +1725,7 @@ export class WhatsappService {
             : null;
         if (msgId && mapped) {
           db.prepare(`UPDATE whatsapp_messages SET status = ? WHERE kapso_message_id = ?`).run(mapped, String(msgId));
+          this.recordBroadcastReceipt(String(msgId), mapped as any);
           processed++;
         }
       }
@@ -1701,6 +1866,12 @@ export class WhatsappService {
       }
 
       if (direction === "inbound") {
+        this.recordBroadcastReply({
+          phoneDigits,
+          replyText: String(bodyText || `[${msgType}]`),
+          leadId: matchedLead?.id || conv.lead_id || null,
+          nowIso: now,
+        });
         WebhookService.dispatch("whatsapp.received", {
           lead_id: matchedLead?.id || conv.lead_id || null,
           conversation_id: conv.id,

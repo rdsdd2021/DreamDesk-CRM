@@ -76,9 +76,9 @@ export function BulkAssignModal({
   const [impactPreview, setImpactPreview] = useState<LeadImpactPreview | null>(null);
   const [showImpactWarning, setShowImpactWarning] = useState(false);
 
-  // Policy Override State
+  // Policy Override State (opt-in only to prevent accidental lock overrides)
   const isPrivileged = currentUser?.role === "admin" || currentUser?.role === "team_lead";
-  const [overridePolicy, setOverridePolicy] = useState<boolean>(true);
+  const [overridePolicy, setOverridePolicy] = useState<boolean>(false);
 
   // Campaign Selection State
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -100,9 +100,10 @@ export function BulkAssignModal({
   // Available leads to assign
   const availableCount = isAllFilteredSelected ? totalFilteredCount : selectedLeadIds.length;
 
-  // Auto-Balance State
+  // Auto-Balance State (exclude admins by default so leads go to calling team)
+  const nonAdminCounselorIds = users.filter((u) => u.role !== "admin").map((u) => u.id);
   const [selectedCounselorIds, setSelectedCounselorIds] = useState<string[]>(
-    users.map((u) => u.id)
+    nonAdminCounselorIds.length > 0 ? nonAdminCounselorIds : users.map((u) => u.id)
   );
   const [autoAssignType, setAutoAssignType] = useState<"all" | "custom">("all");
   const [autoCustomCount, setAutoCustomCount] = useState<number>(
@@ -805,6 +806,7 @@ export function BulkAssignModal({
                     <Checkbox
                       checked={overridePolicy}
                       onCheckedChange={(c) => setOverridePolicy(Boolean(c))}
+                      className="border-blue-400/80 dark:border-blue-500/70 bg-card"
                     />
                     <span className="font-semibold text-foreground">
                       Override lock (audit logged)

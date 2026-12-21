@@ -14,7 +14,17 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const cfg = CallSyncService.getRawSettings();
     if (!cfg.company_key) {
-      return NextResponse.json({ synced: 0, matched: 0, unmatched: 0, skipped: true });
+      // Inbuilt Mobile CallSync mode: reconcile pending dispositions & relink unmatched calls
+      CallSyncService.relinkUnmatchedCalls();
+      CallSyncService.reconcileAllPendingDispositions();
+      return NextResponse.json({
+        success: true,
+        mode: "inbuilt_mobile",
+        synced: 0,
+        matched: 0,
+        unmatched: 0,
+        reconciled: true,
+      });
     }
 
     const onlyUserId =

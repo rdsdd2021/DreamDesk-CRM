@@ -496,7 +496,7 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
   "/api/leads/{id}/calls": {
     get: {
       tag: "Lead Actions & Timeline",
-      summary: "List recent Linkmy CallSync calls for this lead",
+      summary: "List recent synced calls for this lead",
       description:
         "Returns up to 10 recent CallSync logs for the lead with resolved recording_url, duration_tier, and call metadata.",
       parameters: [p("id", "integer")],
@@ -651,9 +651,12 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
     },
   },
 
-  // ── CallSync (Linkmy) ─────────────────────────────────────────────────────
+  // ── CallSync (Inbuilt Mobile + Optional Legacy API) ───────────────────────
+  "/api/callsync/devices": {
+    get: { tag: "CallSync", summary: "List connected DreamDesk Android CallSync devices & sync health" },
+  },
   "/api/callsync/settings": {
-    get: { tag: "CallSync", summary: "Get Linkmy CallSync configuration & caller mappings" },
+    get: { tag: "CallSync", summary: "Get CallSync configuration, storage mode & optional legacy API status" },
     post: {
       tag: "CallSync",
       summary: "Update CallSync settings & company key",
@@ -689,7 +692,7 @@ const PATHS: Record<string, Partial<Record<HttpMethod, RouteMeta>>> = {
   "/api/callsync/callers": {
     post: {
       tag: "CallSync",
-      summary: "Map Linkmy caller_id to a CRM user",
+      summary: "Map legacy caller_id to a CRM user (optional)",
       requestBody: jsonBody(
         {
           mappings: {
@@ -1780,7 +1783,7 @@ export function buildOpenApiSpec(serverUrl?: string) {
       title: "DreamDesk CRM API",
       version: "2.0.0",
       description:
-        "Interactive API reference for DreamDesk CRM — Leads, CallSync (Linkmy), Dispositions & SOP, WhatsApp, Daily Ops, Tasks, and Analytics.",
+        "Interactive API reference for DreamDesk CRM — Leads, CallSync (Inbuilt Mobile), Dispositions & SOP, WhatsApp, Daily Ops, Tasks, and Analytics.",
     },
     ...(serverUrl ? { servers: [{ url: serverUrl, description: "Current Server" }] } : {}),
     components: {

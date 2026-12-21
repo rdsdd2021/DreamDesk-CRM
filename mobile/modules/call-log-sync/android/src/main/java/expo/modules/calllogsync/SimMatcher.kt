@@ -1,0 +1,192 @@
+package expo.modules.calllogsync
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.provider.CallLog
+import android.telecom.TelecomManager
+import android.telephony.SubscriptionManager
+import androidx.core.content.ContextCompat
+
+data class SimInfo(
+  val slotIndex: Int,
+  val subscriptionId: Int,
+  val iccId: String,
+  val carrierName: String,
+  val displayName: String,
+  val number: String
+)
+
+object SimMatcher {
+
+  private val EXTRA_SIM_COLUMNS = listOf("simid", "subscription_id", "sub_id", "phone_account_id")
+
+  fun getActiveSims(context: Context): Pair<List<SimInfo>, List<String>> {
+    val sims = mutableListOf<SimInfo>()
+    val recentAccountIds = linkedSetOf<String>()
+
+    val hasPhoneState = ContextCompat.checkSelfPermission(
+      context, Manifest.permission.READ_PHONE_STATE
+    ) == PackageManager.PERMISSION_GRANTED
+
+    if (hasPhoneState) {
+      try {
+        val sm = context.getSystemService(Context.TELEPHONY_SUBSCRIPTION_SERVICE) as? SubscriptionManager
+        val list = sm?.activeSubscriptionInfoList.orEmpty()
+        for (info in list) {
+          val carrier = (info.carrierName?.toString() ?: "").trim()
+          val display = (info.displayName?.toString() ?: "").trim()
+          val icc = (info.iccId ?: "").trim()
+          val num = try {
+            (info.number ?: "").trim()
+          } catch (_: SecurityException) {
+            ""
+          }
+          sims.add(
+            SimInfo(
+              slotIndex = info.simSlotIndex,
+              subscriptionId = info.subscriptionId,
+              iccId = icc,
+              carrierName = carrier.ifBlank { display.ifBlank { "SIM ${info.simSlotIndex + 1}" } },
+              displayName = display.ifBlank { "SIM ${info.simSlotIndex + 1}" },
+              number = num
+            )
+          )
+        }
+      } catch (_: SecurityException) {
+        // Permission denied or restricted
+      } catch (_: Exception) {
+        // Ignore vendor quirk
+      }
+    }
+
+    val hasCallLog = ContextCompat.checkSelfPermission(
+      context, Manifest.permission.READ_CALL_LOG
+    ) == PackageManager.PERMISSION_GRANTED
+
+    if (hasCallLog) {
+      try {
+        val cursor = context.contentResolver.query(
+          CallLog.Calls.CONTENT_URI,
+          null,
+          null,
+          null,
+          "${CallLog.Calls.DATE} DESC"
+        )
+        cursor?.use { c ->
+          var count = 0
+          val acctIdx = c.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
+          while (c.moveToNext() && count < 30) {
+            count++
+            if (acctIdx >= 0) {
+              val v = c.getString(acctIdx)?.trim()
+              if (!v.isNullOrBlank()) recentAccountIds.add(v)
+            }
+          }
+        }
+      } catch (_: Exception) {
+        // ignore
+      }
+    }
+
+    return Pair(sims.sortedBy { it.slotIndex }, recentAccountIds.toList())
+  }
+
+  private fun normalizeIcc(raw: String): String {
+    return raw.trim().uppercase().trimEnd('F')
+  }
+
+  /**
+   * Strict fail-closed Dual-SIM gate:
+   * On devices with >= 2 active SIMs and a configured Work SIM, any call that does not
+   * positively match the Work SIM is dropped on-device.
+   */
+  fun matchesWorkSim(context: Context, cursor: Cursor, prefs: SyncPrefs): Boolean {
+    if (!prefs.hasWorkSimConfigured()) {
+      return true
+    }
+
+    val (sims, _) = getActiveSims(context)
+    val isDualSim = sims.size >= 2
+
+    val candidates = mutableListOf<String>()
+    for (colName in EXTRA_SIM_COLUMNS) {
+      val idx = cursor.getColumnIndex(colName)
+      if (idx >= 0) {
+        val valStr = cursor.getString(idx)?.trim()
+        if (!valStr.isNullOrBlank()) {
+          candidates.add(valStr)
+        }
+      }
+    }
+
+    if (candidates.isEmpty()) {
+      // Single-SIM fallback allowed; dual-SIM fails closed so personal SIM calls never leak.
+      return !isDualSim
+    }
+
+    val targetAccountId = prefs.workSimAccountId.trim()
+    val targetSubId = if (prefs.workSimSubId >= 0) prefs.workSimSubId.toString() else ""
+    val targetIcc = normalizeIcc(prefs.workSimIccId)
+    val targetSlot = if (prefs.workSimSlot >= 0) prefs.workSimSlot.toString() else ""
+
+    for (raw in candidates) {
+      val normRaw = normalizeIcc(raw)
+
+      // 1. Calibrated exact PHONE_ACCOUNT_ID match (works across all 17 OEMs)
+      if (targetAccountId.isNotEmpty() && raw.equals(targetAccountId, ignoreCase = true)) {
+        return true
+      }
+
+      // 2. Direct subscriptionId match
+      if (targetSubId.isNotEmpty() && raw == targetSubId) {
+        return true
+      }
+
+      // 3. ICCID match (handling trailing 'F' padding on some GSM SIMs)
+      if (targetIcc.length >= 10 && normRaw.length >= 10) {
+        if (normRaw == targetIcc || normRaw.contains(targetIcc) || targetIcc.contains(normRaw)) {
+          return true
+        }
+      }
+
+      // 4. Some OEMs write slot index "0" / "1" directly in PHONE_ACCOUNT_ID or simid
+      if (targetSlot.isNotEmpty() && (raw == targetSlot || raw.equals("SIM${prefs.workSimSlot + 1}", ignoreCase = true))) {
+        return true
+      }
+
+      // 5. Fallback substring match when subId is embedded in a composite Telecom account ID
+      if (targetSubId.isNotEmpty() && raw.contains("sub_$targetSubId")) {
+        return true
+      }
+    }
+
+    // 6. TelecomManager PhoneAccount check as last resort
+    try {
+      val acctIdx = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
+      val acctId = if (acctIdx >= 0) cursor.getString(acctIdx)?.trim() else null
+      if (!acctId.isNullOrBlank()) {
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+        val accounts = tm?.callCapablePhoneAccounts.orEmpty()
+        for (handle in accounts) {
+          if (handle.id.equals(acctId, ignoreCase = true)) {
+            val pa = tm?.getPhoneAccount(handle)
+            val label = pa?.label?.toString()?.trim() ?: ""
+            if (prefs.workSimLabel.isNotBlank() && label.isNotBlank() &&
+              label.equals(prefs.workSimLabel, ignoreCase = true)
+            ) {
+              return true
+            }
+          }
+        }
+      }
+    } catch (_: SecurityException) {
+      // ignore
+    } catch (_: Exception) {
+      // ignore
+    }
+
+    return false
+  }
+}

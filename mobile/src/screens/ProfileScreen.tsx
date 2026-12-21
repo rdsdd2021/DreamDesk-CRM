@@ -13,16 +13,19 @@ import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { useAuth } from "../context/AuthContext";
 import { MobileApiClient, DEFAULT_SERVER_URL } from "../api/mobileApiClient";
-import { LogOut, Server, Shield, Sun, Moon, PhoneCall } from "lucide-react-native";
+import { LogOut, Server, Shield, Sun, Moon, PhoneCall, ChevronRight } from "lucide-react-native";
+import { NativeCallSync, NativeSyncHealth } from "../services/nativeCallSync";
 
-export function ProfileScreen() {
+export function ProfileScreen({ navigation }: any) {
   const { colors, isDark, toggleMode } = useTheme();
   const { currentUser, logout } = useAuth();
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [isEditingServer, setIsEditingServer] = useState(false);
+  const [syncHealth, setSyncHealth] = useState<NativeSyncHealth | null>(null);
 
   useEffect(() => {
     MobileApiClient.getServerUrl().then((url) => setServerUrl(url));
+    setSyncHealth(NativeCallSync.checkPermissionsAndHealth());
   }, []);
 
   const handleSaveServer = async () => {
@@ -92,15 +95,24 @@ export function ProfileScreen() {
       </View>
 
       {/* CallSync Info */}
-      <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+      <TouchableOpacity
+        activeOpacity={0.8}
+        onPress={() => navigation.navigate("CallSyncSetup")}
+        style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+      >
         <View style={styles.sectionHeader}>
-          <PhoneCall size={18} color={colors.success} />
-          <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>CALLSYNC TRACKING</Text>
+          <PhoneCall size={18} color={syncHealth?.enabled ? colors.success : colors.primaryLight} />
+          <Text style={[styles.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
+            CALL SYNC &amp; WORK SIM
+          </Text>
+          <ChevronRight size={18} color={colors.textMuted} />
         </View>
         <Text style={[styles.infoBody, { color: colors.textSecondary }]}>
-          Calls placed from this app automatically prompt you to log outcomes and sync with your workspace CallSync logs.
+          {syncHealth?.enabled
+            ? `Active · ${syncHealth.workSimLabel || "Work SIM"} · ${syncHealth.recordingFolderName ? "Recordings ON" : "No recording folder"}`
+            : "Set up native Work-SIM call log sync & automatic recording upload."}
         </Text>
-      </View>
+      </TouchableOpacity>
 
       {/* Server Connectivity */}
       <View style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}>

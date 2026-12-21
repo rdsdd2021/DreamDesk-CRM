@@ -1,10 +1,12 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from "react";
+import { AppState, AppStateStatus } from "react-native";
 import { MobileApiClient } from "../api/mobileApiClient";
 import {
   registerForPushNotifications,
   unregisterPushNotifications,
   syncLocalNotificationsFallback,
 } from "../services/notifications";
+import { NativeCallSync } from "../services/nativeCallSync";
 
 export interface MobileUser {
   id: string;
@@ -31,6 +33,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<MobileUser | null>(null);
   const [permissions, setPermissions] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const appStateRef = useRef<string>(AppState.currentState || "active");
 
   const checkAuth = async () => {
     try {
@@ -45,7 +48,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCurrentUser(data.user);
         setPermissions(data.permissions);
         void registerForPushNotifications();
-        void syncLocalNotificationsFallback();
+        if (!NativeCallSync.isAvailable()) {
+          void syncLocalNotificationsFallback();
+        }
+        Promise.all([MobileApiClient.getServerUrl(), MobileApiClient.getSessionCookie()])
+          .then(([serverUrl, sessionCookie]) =>
+            NativeCallSync.syncAuthToNative({ serverUrl, sessionCookie })
+          )
+          .catch(() => {});
       } else {
         setCurrentUser(null);
         setPermissions(null);
@@ -63,11 +73,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!currentUser) return;
+    if (!currentUser || NativeCallSync.isAvailable()) return;
+
     const interval = setInterval(() => {
-      void syncLocalNotificationsFallback();
+      if (appStateRef.current === "active") {
+        void syncLocalNotificationsFallback();
+      }
     }, 25000);
-    return () => clearInterval(interval);
+
+    const sub = AppState.addEventListener("change", (nextState: AppStateStatus) => {
+      const prevState = appStateRef.current;
+      appStateRef.current = nextState;
+      if (
+        (prevState === "background" || prevState === "inactive") &&
+        nextState === "active"
+      ) {
+        void syncLocalNotificationsFallback();
+      }
+    });
+
+    return () => {
+      clearInterval(interval);
+      sub.remove();
+    };
   }, [currentUser]);
 
   const login = async (email: string, password: string) => {
@@ -88,7 +116,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setCurrentUser(data.user);
         setPermissions(data.permissions);
         void registerForPushNotifications();
-        void syncLocalNotificationsFallback();
+        if (!NativeCallSync.isAvailable()) {
+          void syncLocalNotificationsFallback();
+        }
+        Promise.all([MobileApiClient.getServerUrl(), MobileApiClient.getSessionCookie()])
+          .then(([serverUrl, sessionCookie]) =>
+            NativeCallSync.syncAuthToNative({ serverUrl, sessionCookie })
+          )
+          .catch(() => {});
         return { success: true };
       }
 
@@ -100,6 +135,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     try {
+      NativeCallSync.stopNativeSyncOnLogout();
       await unregisterPushNotifications();
       await MobileApiClient.fetchJson("/api/auth/logout", { method: "POST" });
     } finally {

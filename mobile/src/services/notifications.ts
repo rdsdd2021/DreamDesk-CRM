@@ -14,17 +14,19 @@ Notifications.setNotificationHandler({
   }),
 });
 
+export const NOTIFICATION_CHANNEL_ID = "dreamdesk_alerts_v2";
+
 let currentExpoPushToken: string | null = null;
 const seenNotificationIds = new Set<number>();
 
 export async function configureAndroidNotificationChannel(): Promise<void> {
   if (Platform.OS !== "android") return;
-  await Notifications.setNotificationChannelAsync("dreamdesk-alerts", {
+  await Notifications.setNotificationChannelAsync(NOTIFICATION_CHANNEL_ID, {
     name: "DreamDesk CRM Alerts",
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: "#4f46e5",
-    sound: "default",
+    sound: "dreamdesk_alert.wav",
     enableVibrate: true,
     showBadge: true,
   });
@@ -152,7 +154,7 @@ export async function syncLocalNotificationsFallback(): Promise<void> {
         content: {
           title: item.title,
           body: item.message,
-          sound: "default",
+          sound: "dreamdesk_alert.wav",
           categoryIdentifier,
           data: {
             type: item.type || "task",
@@ -163,7 +165,7 @@ export async function syncLocalNotificationsFallback(): Promise<void> {
         },
         trigger:
           Platform.OS === "android"
-            ? ({ channelId: "dreamdesk-alerts" } as any)
+            ? ({ channelId: NOTIFICATION_CHANNEL_ID } as any)
             : null,
       });
     }

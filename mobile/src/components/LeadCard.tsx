@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from "react-native";
 import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { PhoneCall, MessageSquare, Clock, Flame } from "lucide-react-native";
+import { SchemaFieldMeta } from "../context/WorkspaceContext";
+import { DynamicFieldRenderer } from "./DynamicFieldRenderer";
 
 export interface MobileLead {
   id: number;
@@ -24,6 +26,8 @@ export interface MobileLead {
 
 interface LeadCardProps {
   lead: MobileLead;
+  visibleColumns?: string[];
+  schemaFields?: SchemaFieldMeta[];
   onPress: () => void;
   onPressCall: (lead: MobileLead) => void;
   onPressWhatsApp: (lead: MobileLead) => void;
@@ -54,12 +58,25 @@ const getStatusStyle = (status: string, fallbackText: string, fallbackBorder: st
 
 export const LeadCard = React.memo(function LeadCard({
   lead,
+  visibleColumns,
+  schemaFields = [],
   onPress,
   onPressCall,
   onPressWhatsApp,
 }: LeadCardProps) {
   const { colors } = useTheme();
   const statusStyle = getStatusStyle(lead.status || "New", colors.textSecondary, colors.border);
+  const rawAttrs =
+    lead.raw_attributes && typeof lead.raw_attributes === "object" ? lead.raw_attributes : {};
+  const badgeFields =
+    visibleColumns && visibleColumns.length > 0
+      ? visibleColumns
+          .map((k) => schemaFields.find((f) => f.key_name === k))
+          .filter((f): f is SchemaFieldMeta => Boolean(f))
+          .slice(0, 3)
+      : schemaFields
+          .filter((f) => f.is_visible === 1 && rawAttrs[f.key_name] !== undefined && rawAttrs[f.key_name] !== "")
+          .slice(0, 2);
   const callbackTime = lead.callback_at
     ? new Date(lead.callback_at).toLocaleTimeString([], {
         hour: "2-digit",
@@ -107,6 +124,20 @@ export const LeadCard = React.memo(function LeadCard({
           <Text style={[styles.statusText, { color: statusStyle.text }]}>{lead.status}</Text>
         </View>
       </View>
+
+      {/* Dynamic Schema Badges */}
+      {badgeFields.length > 0 && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 8 }}>
+          {badgeFields.map((f) => (
+            <DynamicFieldRenderer
+              key={f.key_name}
+              field={f}
+              value={rawAttrs[f.key_name]}
+              mode="badge"
+            />
+          ))}
+        </View>
+      )}
 
       {/* Tier 2: Disposition + Score + Callback + 48px Call & WhatsApp buttons */}
       <View style={styles.tierTwo}>

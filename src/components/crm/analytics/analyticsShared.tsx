@@ -13,23 +13,23 @@ export const STATUS_COLORS: Record<string, string> = {
 };
 
 export const STREAM_COLORS = [
-  "#2f66e8",
-  "#4daee8",
-  "#64748b",
-  "#0ea5e9",
-  "#3b82f6",
-  "#6366f1",
-  "#059669",
-  "#8b5cf6",
+  "#525fe1",
+  "#7ed889",
+  "#f9c88b",
+  "#72b6ff",
+  "#7c6bf0",
+  "#0bbba8",
+  "#f26b21",
+  "#94a3b8",
 ];
 
 export const RECHARTS_TOOLTIP_STYLE: React.CSSProperties = {
   backgroundColor: "var(--popover)",
   borderColor: "var(--border)",
   color: "var(--popover-foreground)",
-  borderRadius: "8px",
+  borderRadius: "14px",
   fontSize: "12px",
-  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.18)",
+  boxShadow: "0 10px 28px -8px rgba(15, 23, 42, 0.16)",
 };
 
 export const RECHARTS_TOOLTIP_LABEL_STYLE: React.CSSProperties = {

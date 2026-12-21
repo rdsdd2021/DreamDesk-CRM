@@ -37,7 +37,7 @@ function DialogOverlay({
         ...style,
       }}
       className={cn(
-        "fixed inset-0 z-[60] bg-slate-950/55 dark:bg-black/65 transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
+        "fixed inset-0 z-[60] bg-slate-950/45 dark:bg-black/65 transition-opacity duration-200 ease-out data-[starting-style]:opacity-0 data-[ending-style]:opacity-0",
         className
       )}
       {...props}
@@ -59,7 +59,7 @@ function DialogContent({
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(
-          "fixed top-1/2 left-1/2 z-[60] flex flex-col w-full max-w-[calc(100%-2rem)] sm:max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl bg-card border border-border/80 text-card-foreground shadow-2xl outline-none overflow-hidden transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[ending-style]:scale-95",
+          "fixed top-1/2 left-1/2 z-[60] flex flex-col w-full max-w-[calc(100%-2rem)] sm:max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-card border border-border text-card-foreground shadow-[0_24px_60px_-15px_rgba(15,23,42,0.22)] outline-none overflow-hidden transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[starting-style]:scale-95 data-[ending-style]:opacity-0 data-[ending-style]:scale-95",
           className
         )}
         {...props}
@@ -71,7 +71,7 @@ function DialogContent({
             render={
               <Button
                 variant="ghost"
-                className="absolute top-2.5 right-2.5 h-7 w-7 rounded-full p-0 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-all duration-150 active:scale-95 z-10"
+                className="absolute top-3.5 right-3.5 h-7 w-7 rounded-xl p-0 text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-all duration-150 active:scale-95 z-10 cursor-pointer"
                 size="icon"
                aria-label="Action"/>
             }
@@ -89,7 +89,7 @@ function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      className={cn("flex flex-col gap-1 p-3.5 pb-2.5 border-b border-border/60 bg-muted/30", className)}
+      className={cn("flex flex-col gap-1 px-5 py-4 border-b border-border/70 bg-card", className)}
       {...props}
     />
   )
@@ -107,7 +107,7 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "flex flex-col-reverse sm:flex-row items-center justify-end gap-2 p-3 sm:px-4 border-t border-border/60 bg-muted/20",
+        "flex flex-col-reverse sm:flex-row items-center justify-end gap-2 px-5 py-3.5 border-t border-border/70 bg-muted/25",
         className
       )}
       {...props}

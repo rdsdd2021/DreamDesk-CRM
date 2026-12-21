@@ -68,11 +68,11 @@ export function BulkActionBar({
 
   return (
     <div className="fixed bottom-20 md:bottom-5 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-24px)] animate-in fade-in slide-in-from-bottom-4 duration-200">
-      <div className="flex items-center gap-1.5 bg-popover border border-border shadow-lg px-3 py-1.5 rounded-xl overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1.5 bg-card/95 backdrop-blur-md border border-border shadow-[0_16px_40px_-10px_rgba(15,23,42,0.22)] px-3 py-2 rounded-2xl overflow-x-auto max-w-full">
         {/* Selection Pill */}
         <div className="flex items-center gap-2 pr-2.5 border-r border-border shrink-0 whitespace-nowrap">
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground tabular-nums">
-            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[var(--brand-orange)]" />
             <span className="font-semibold">{effectiveCount.toLocaleString()}</span>
             <span className="text-muted-foreground">selected</span>
           </div>
@@ -81,7 +81,7 @@ export function BulkActionBar({
             <button
               type="button"
               onClick={onSelectAllFiltered}
-              className="text-[11px] font-medium text-blue-600 dark:text-blue-400 hover:bg-blue-50/70 dark:hover:bg-blue-950/30 border border-border px-2 py-0.5 rounded-md transition-[color,background-color,transform] duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap tabular-nums"
+              className="text-[11px] font-semibold text-[var(--brand-orange)] hover:bg-[var(--brand-orange-soft)] border border-[var(--brand-orange)]/30 px-2.5 py-0.5 rounded-full transition-[color,background-color,transform] duration-150 active:scale-[0.97] cursor-pointer whitespace-nowrap tabular-nums"
             >
               Select all {totalFilteredCount.toLocaleString()}
             </button>
@@ -93,8 +93,9 @@ export function BulkActionBar({
           {onOpenAssignModal && (
             <Button
               size="sm"
+              variant="brand"
               onClick={onOpenAssignModal}
-              className="h-7 px-2.5 gap-1.5 text-xs font-medium rounded-md shadow-none whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
+              className="h-7 px-3 gap-1.5 text-xs font-semibold rounded-lg whitespace-nowrap cursor-pointer transition-[color,background-color,transform] duration-150 active:scale-[0.97]"
             >
               <UserCheck className="w-3.5 h-3.5" />
               <span>Assign</span>

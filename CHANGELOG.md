@@ -4,6 +4,21 @@ All notable changes, architectural enhancements, schema migrations, and feature 
 
 ---
 
+## [v2.2.0] — 2026-12-20
+
+### 🛠️ Automated Deployment DB Maintenance & Versioning
+- **Deployment Maintenance Script (`scripts/db-maintain.mjs`, `package.json`, `Dockerfile`)**: Runs automatically before server boot (`npm run start:prod`) to enforce WAL/PRAGMAs, ensure all core and dynamic `idx_leads_attr_*` expression indexes from `lead_schema_meta`, run dynamic attribute key & case normalization, check/auto-heal FTS5 (`leads_fts`), execute `ANALYZE` + `PRAGMA optimize` + WAL checkpoint, and log every run in `db_maintenance_runs`.
+- **In-App Version, Deploy Log & Release Notes (`SystemDiagnosticsDrawer.tsx`, `/api/diagnostics`)**: Surfaces the live app version (`package.json`), dynamic index health (`idx_leads_attr_*` vs filterable fields), recent deployment maintenance runs, and parsed release notes from `CHANGELOG.md`.
+
+### 📥 Dynamic Upload Canonicalization & Auto-Indexing
+- **Zero-Drift Lead Ingestion (`leadsService.ts`)**: `importLeads()` now dynamically resolves incoming CSV headers against both `key_name` and `display_label` (case-insensitive), aligns uploaded values to the existing canonical casing per filterable attribute, immediately creates expression indexes for newly discovered columns, and runs `PRAGMA optimize` after large imports (`>= 500` rows).
+
+### ⚡ Analytics Filtering, Performance & Timeline UX
+- **Analytics Filter Drawer & Live Facets (`AnalyticsDashboard.tsx`, `callAnalyticsReportService.ts`)**: Integrated the full right-side `FilterSidebar` sheet, live contextual facets (`/api/leads?facets_only=1`), Today as default preset, report loading skeleton, and index-backed `json_extract` queries across breakdowns and dynamic facets.
+- **Timeline Direction Icons & Missed Call Scoring (`LeadTimeline.tsx`, `scoringService.ts`, `callSyncService.ts`)**: Switched timeline nodes to monochrome phone icons with tucked colored direction arrows, excluded missed/rejected calls from connected duration/scoring, and prevented Auto-RNR from overwriting leads with recent unlogged connected calls.
+
+---
+
 ## [v2.1.1] — 2026-12-15
 
 ### 🎨 UI Polish, Table Display & Schema Studio Fixes

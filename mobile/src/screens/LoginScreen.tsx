@@ -15,12 +15,13 @@ import { Colors } from "../theme/colors";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { useAuth } from "../context/AuthContext";
 import { MobileApiClient, DEFAULT_SERVER_URL } from "../api/mobileApiClient";
-import { ShieldCheck, Server, Lock, Mail } from "lucide-react-native";
+import { ShieldCheck, Server, Lock, Mail, Eye, EyeOff } from "lucide-react-native";
 
 export function LoginScreen() {
   const { login } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [showServerConfig, setShowServerConfig] = useState(false);
@@ -37,8 +38,9 @@ export function LoginScreen() {
 
     try {
       setLoading(true);
-      if (serverUrl !== DEFAULT_SERVER_URL) {
-        await MobileApiClient.setServerUrl(serverUrl);
+      const cleanUrl = serverUrl.trim().replace(/\/+$/, "");
+      if (cleanUrl && cleanUrl !== DEFAULT_SERVER_URL) {
+        await MobileApiClient.setServerUrl(cleanUrl);
       }
       const res = await login(email.trim(), password);
       if (!res.success) {
@@ -76,6 +78,7 @@ export function LoginScreen() {
               placeholder="Official Staff Email"
               placeholderTextColor={Colors.textMuted}
               autoCapitalize="none"
+              autoCorrect={false}
               keyboardType="email-address"
               value={email}
               onChangeText={setEmail}
@@ -89,10 +92,23 @@ export function LoginScreen() {
               style={styles.input}
               placeholder="Account Password"
               placeholderTextColor={Colors.textMuted}
-              secureTextEntry
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
               value={password}
               onChangeText={setPassword}
             />
+            <TouchableOpacity
+              onPress={() => setShowPassword((v) => !v)}
+              hitSlop={Touch.hitSlop}
+              style={{ paddingLeft: 8 }}
+            >
+              {showPassword ? (
+                <EyeOff size={18} color={Colors.textMuted} />
+              ) : (
+                <Eye size={18} color={Colors.textMuted} />
+              )}
+            </TouchableOpacity>
           </View>
 
           {/* Sign In Button */}

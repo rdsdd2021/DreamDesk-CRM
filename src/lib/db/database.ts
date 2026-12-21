@@ -50,6 +50,21 @@ function initializeSchema(db: Database.Database) {
       key TEXT PRIMARY KEY,
       applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
+
+    CREATE TABLE IF NOT EXISTS db_maintenance_runs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      app_version TEXT NOT NULL,
+      trigger TEXT NOT NULL DEFAULT 'deploy',
+      status TEXT NOT NULL DEFAULT 'ok',
+      started_at DATETIME NOT NULL,
+      finished_at DATETIME,
+      duration_ms INTEGER,
+      indexes_checked INTEGER DEFAULT 0,
+      rows_normalized INTEGER DEFAULT 0,
+      fts_status TEXT,
+      summary_json TEXT,
+      error_message TEXT
+    );
   `);
 
   // 1. Counselors / Users
@@ -789,12 +804,62 @@ function initializeSchema(db: Database.Database) {
     ["attempts_after_missed", "INTEGER"],
     ["never_attended", "INTEGER DEFAULT 0"],
     ["callback_after_sec", "INTEGER"],
+    ["source", "TEXT NOT NULL DEFAULT 'linkmy'"],
+    ["recording_status", "TEXT NOT NULL DEFAULT 'none'"],
+    ["recording_storage", "TEXT NOT NULL DEFAULT 'remote'"],
+    ["recording_gdrive_file_id", "TEXT"],
+    ["recording_local_path", "TEXT"],
+    ["recording_mime", "TEXT"],
+    ["device_id", "TEXT"],
   ];
   for (const [col, def] of callSyncMigrations) {
     if (!callSyncColNames.has(col)) {
       db.exec(`ALTER TABLE callsync_logs ADD COLUMN ${col} ${def};`);
     }
   }
+
+  const callSyncSettingsCols = db.prepare("PRAGMA table_info(callsync_settings)").all() as { name: string }[];
+  const callSyncSettingsColNames = new Set(callSyncSettingsCols.map((c) => c.name));
+  const callSyncSettingsMigrations: [string, string][] = [
+    ["recording_storage_mode", "TEXT NOT NULL DEFAULT 'local'"],
+    ["recording_retention_days", "INTEGER NOT NULL DEFAULT 0"],
+    ["gdrive_client_id", "TEXT"],
+    ["gdrive_client_secret", "TEXT"],
+    ["gdrive_refresh_token", "TEXT"],
+    ["gdrive_account_email", "TEXT"],
+    ["gdrive_root_folder_id", "TEXT"],
+    ["gdrive_root_folder_name", "TEXT DEFAULT 'DreamDesk Call Recordings'"],
+    ["gdrive_connected_at", "DATETIME"],
+  ];
+  for (const [col, def] of callSyncSettingsMigrations) {
+    if (!callSyncSettingsColNames.has(col)) {
+      db.exec(`ALTER TABLE callsync_settings ADD COLUMN ${col} ${def};`);
+    }
+  }
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS mobile_sync_devices (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      device_id TEXT NOT NULL,
+      device_model TEXT,
+      android_version TEXT,
+      app_version TEXT,
+      work_sim_slot INTEGER,
+      work_sim_label TEXT,
+      recording_enabled INTEGER NOT NULL DEFAULT 0,
+      recording_folder_configured INTEGER NOT NULL DEFAULT 0,
+      battery_exempt INTEGER NOT NULL DEFAULT 0,
+      pending_calls_count INTEGER NOT NULL DEFAULT 0,
+      pending_recordings_count INTEGER NOT NULL DEFAULT 0,
+      last_sync_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      last_call_at DATETIME,
+      last_error TEXT,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(user_id, device_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_mobile_sync_devices_user ON mobile_sync_devices(user_id, last_sync_at DESC);
+  `);
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS call_log_watches (
@@ -1180,6 +1245,60 @@ function initializeSchema(db: Database.Database) {
         }
       })();
     }
+  } catch {}
+
+  try {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS wa_broadcast_campaigns (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'draft',
+        provider TEXT NOT NULL DEFAULT 'meta_direct',
+        template_id TEXT,
+        template_name TEXT,
+        template_language TEXT,
+        header_type TEXT DEFAULT 'NONE',
+        header_payload_json TEXT,
+        body_preview TEXT,
+        variable_mapping_json TEXT,
+        button_params_json TEXT,
+        custom_message TEXT,
+        media_type TEXT,
+        media_url TEXT,
+        rate_per_minute INTEGER NOT NULL DEFAULT 30,
+        created_by_id TEXT,
+        created_by_name TEXT,
+        started_at DATETIME,
+        completed_at DATETIME,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE TABLE IF NOT EXISTS wa_broadcast_recipients (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        campaign_id TEXT NOT NULL,
+        lead_id INTEGER,
+        phone TEXT NOT NULL,
+        phone_normalized TEXT NOT NULL,
+        lead_name TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        wa_message_id TEXT,
+        error_message TEXT,
+        reply_text TEXT,
+        reply_payload_json TEXT,
+        activity_id INTEGER,
+        sent_at DATETIME,
+        delivered_at DATETIME,
+        read_at DATETIME,
+        replied_at DATETIME,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (campaign_id) REFERENCES wa_broadcast_campaigns(id) ON DELETE CASCADE
+      );
+      CREATE INDEX IF NOT EXISTS idx_wa_bcast_rec_campaign_status ON wa_broadcast_recipients(campaign_id, status);
+      CREATE INDEX IF NOT EXISTS idx_wa_bcast_rec_lead_id ON wa_broadcast_recipients(lead_id);
+      CREATE INDEX IF NOT EXISTS idx_wa_bcast_rec_phone ON wa_broadcast_recipients(phone_normalized);
+      CREATE INDEX IF NOT EXISTS idx_wa_bcast_rec_wamid ON wa_broadcast_recipients(wa_message_id);
+    `);
   } catch {}
 
   try {

@@ -2,22 +2,37 @@
 
 import React, { useEffect, useState } from "react";
 import { WifiOff, CheckCircle2 } from "lucide-react";
+import { isNativeApp } from "@/lib/nativeBridge";
 
 export function PwaInstaller() {
   const [isOnline, setIsOnline] = useState(true);
   const [showOnlineToast, setShowOnlineToast] = useState(false);
+  const [isNative, setIsNative] = useState(false);
 
   // Register Service Worker & Network status listeners
   useEffect(() => {
     if (typeof window === "undefined") return;
 
+    const nativeDetected = isNativeApp();
+    setIsNative(nativeDetected);
+
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .register("/sw.js")
-        .catch((err) => {
-          console.warn("ServiceWorker registration failed:", err);
-        });
+      if (nativeDetected) {
+        // Never register SW inside native Android WebView (prevents stale HTML across server switches & Range/206 audio issues)
+        navigator.serviceWorker
+          .getRegistrations()
+          .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+          .catch(() => {});
+      } else {
+        navigator.serviceWorker
+          .register("/sw.js")
+          .catch((err) => {
+            console.warn("ServiceWorker registration failed:", err);
+          });
+      }
     }
+
+    if (nativeDetected) return;
 
     const handleOnline = () => {
       setIsOnline(true);
@@ -37,6 +52,10 @@ export function PwaInstaller() {
       window.removeEventListener("offline", handleOffline);
     };
   }, []);
+
+  if (isNative) {
+    return null;
+  }
 
   return (
     <>

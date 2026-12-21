@@ -7,9 +7,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-source-sans), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-heading: var(--font-lexend), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--font-inter), var(--font-plus-jakarta), var(--font-source-sans), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-heading: var(--font-plus-jakarta), var(--font-inter), var(--font-lexend), var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -55,53 +55,63 @@
 }
 
 :root {
-  /* Attio-inspired pure-white canvas with subtle cool-gray rail */
-  --background: #ffffff;
-  --foreground: #0f172a;
+  /* Hybrid Conceptzilla + Clinexa + CuraNet studio palette */
+  --background: #f6f7f9;
+  --foreground: #1a1d21;
   --card: #ffffff;
-  --card-foreground: #0f172a;
+  --card-foreground: #1a1d21;
   --popover: #ffffff;
-  --popover-foreground: #0f172a;
+  --popover-foreground: #1a1d21;
 
-  /* Restrained Monochrome Ink primary accent */
-  --primary: #0f172a;
+  /* Calm high-contrast ink primary; orange accent reserved for signature CTAs */
+  --primary: #1a1d21;
   --primary-foreground: #ffffff;
 
-  --secondary: #f9fafb;
-  --secondary-foreground: #0f172a;
+  --secondary: #f1f4f8;
+  --secondary-foreground: #1a1d21;
 
-  --muted: #f8fafc;
-  --muted-foreground: #64748b;
+  --muted: #f1f4f8;
+  --muted-foreground: #6b7280;
 
-  --accent: #f1f5f9;
-  --accent-foreground: #0f172a;
+  --accent: #f1f4f8;
+  --accent-foreground: #1a1d21;
 
   --destructive: #dc2626;
 
-  /* Crisp 1px Attio hairline borders */
-  --border: #e2e8f0;
-  --input: #e2e8f0;
-  --ring: #94a3b8;
+  /* Soft crisp studio borders */
+  --border: #e8ecf1;
+  --input: #e5e9f0;
+  --ring: #f26b21;
 
-  --radius: 0.375rem;
+  --radius: 0.5rem;
 
-  --sidebar: #f9fafb;
-  --sidebar-foreground: #0f172a;
-  --sidebar-primary: #0f172a;
+  /* Conceptzilla light white collapsible sidebar */
+  --sidebar: #ffffff;
+  --sidebar-foreground: #1a1d21;
+  --sidebar-primary: #f26b21;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f1f5f9;
-  --sidebar-accent-foreground: #0f172a;
-  --sidebar-border: #e2e8f0;
-  --sidebar-ring: #94a3b8;
+  --sidebar-accent: #f6f7f9;
+  --sidebar-accent-foreground: #1a1d21;
+  --sidebar-border: #e8ecf1;
+  --sidebar-ring: #f26b21;
 
-  --chart-1: #2f66e8;
-  --chart-2: #4daee8;
-  --chart-3: #059669;
-  --chart-4: #d97706;
-  --chart-5: #7c3aed;
+  /* Signature Hybrid Brand & Bento Tokens */
+  --brand-orange: #f26b21;
+  --brand-orange-soft: #fff1e8;
+  --brand-orange-hover: #dc5b14;
+  --bento-indigo: #525fe1;
+  --bento-sage: #7ed889;
+  --bento-apricot: #f9c88b;
+  --bento-sky: #72b6ff;
+
+  --chart-1: #525fe1;
+  --chart-2: #7ed889;
+  --chart-3: #f9c88b;
+  --chart-4: #72b6ff;
+  --chart-5: #7c6bf0;
 
   /* Semantic Status Tokens */
-  --success: #059669;
+  --success: #16a34a;
   --success-foreground: #ffffff;
   --warning: #d97706;
   --warning-foreground: #ffffff;
@@ -136,7 +146,15 @@
   --sidebar-accent: #18181b;
   --sidebar-accent-foreground: #f8fafc;
   --sidebar-border: #27272a;
-  --sidebar-ring: #52525b;
+  --sidebar-ring: #fb7d39;
+
+  --brand-orange: #fb7d39;
+  --brand-orange-soft: rgba(242, 107, 33, 0.16);
+  --brand-orange-hover: #f26b21;
+  --bento-indigo: #6b78f0;
+  --bento-sage: #6fd38a;
+  --bento-apricot: #f5b96b;
+  --bento-sky: #60a5fa;
 
   --success: #10b981;
   --success-foreground: #052e16;
@@ -197,6 +215,10 @@ body {
 :focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
+}
+
+[cmdk-input]:focus-visible {
+  outline: none;
 }
 
 /* Microanimation Keyframes & Utilities */
@@ -275,6 +297,64 @@ body {
   animation: action-pop 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@keyframes sheet-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes step-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes step-back {
+  from {
+    opacity: 0;
+    transform: translate3d(-18px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-sheet-up {
+  animation: sheet-up 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-backdrop-in {
+  animation: backdrop-in 180ms ease-out both;
+}
+
+.animate-step-forward {
+  animation: step-forward 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-step-back {
+  animation: step-back 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .collapsible-grid {
   display: grid;
   grid-template-rows: 0fr;
@@ -299,4 +379,30 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* Clinexa Calm Bento Card */
+.bento-card {
+  border-radius: 20px;
+  border: 1px solid var(--border);
+  background-color: var(--card);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 6px 20px -10px rgba(15, 23, 42, 0.05);
+}
+
+.dark .bento-card {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* CuraNet Gradient Callbacks Rail */
+.curanet-rail-bg {
+  background: linear-gradient(180deg, #0bbba8 0%, #3f8de8 52%, #7c6bf0 100%);
+}
+
+/* Mobile Safe-Area Inset Utilities (Android Edge-to-Edge & iOS Notch/Gesture Bar) */
+.safe-area-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-area-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }

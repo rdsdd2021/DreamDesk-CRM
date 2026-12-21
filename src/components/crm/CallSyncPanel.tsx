@@ -22,6 +22,9 @@ import {
   ExternalLink,
   X,
   AlertTriangle,
+  Smartphone,
+  HardDrive,
+  Cloud,
 } from "lucide-react";
 
 interface CallSyncPanelProps {
@@ -47,6 +50,19 @@ export function CallSyncPanel({
   const [lastSyncStatus, setLastSyncStatus] = useState<string | null>(null);
 
   const [callers, setCallers] = useState<any[]>([]);
+  const [mobileDevices, setMobileDevices] = useState<any[]>([]);
+  const [pendingDriveUploads, setPendingDriveUploads] = useState(0);
+  const [storageMode, setStorageMode] = useState<"local" | "gdrive">("local");
+  const [retentionDays, setRetentionDays] = useState("0");
+  const [gdriveClientId, setGdriveClientId] = useState("");
+  const [gdriveClientSecret, setGdriveClientSecret] = useState("");
+  const [gdriveHasSecret, setGdriveHasSecret] = useState(false);
+  const [gdriveConnected, setGdriveConnected] = useState(false);
+  const [gdriveEmail, setGdriveEmail] = useState<string | null>(null);
+  const [gdriveFolderName, setGdriveFolderName] = useState("DreamDesk Call Recordings");
+  const [savingStorage, setSavingStorage] = useState(false);
+  const [connectingDrive, setConnectingDrive] = useState(false);
+  const [retryingDrive, setRetryingDrive] = useState(false);
   const [unmatched, setUnmatched] = useState<any[]>([]);
   const [unloggedCalls, setUnloggedCalls] = useState<any[]>([]);
   const [unverifiedDisps, setUnverifiedDisps] = useState<any[]>([]);
@@ -75,6 +91,7 @@ export function CallSyncPanel({
   // Link-to-lead inline state
   const [loadingCallers, setLoadingCallers] = useState(false);
   const [showAuditTabs, setShowAuditTabs] = useState(false);
+  const [showLegacyApi, setShowLegacyApi] = useState(false);
   const [linkingCallId, setLinkingCallId] = useState<number | null>(null);
   const [leadQuery, setLeadQuery] = useState("");
   const [leadResults, setLeadResults] = useState<any[]>([]);
@@ -93,8 +110,12 @@ export function CallSyncPanel({
       if (canManageTeam) {
         promises.push(fetch("/api/callsync/settings", { cache: "no-store" }));
         promises.push(fetch("/api/callsync/callers", { cache: "no-store" }));
+        promises.push(fetch("/api/callsync/devices", { cache: "no-store" }));
       }
-      const [recRes, setRes, callersRes] = await Promise.all(promises);
+      if (isAdmin) {
+        promises.push(fetch("/api/callsync/gdrive/auth", { cache: "no-store" }));
+      }
+      const [recRes, setRes, callersRes, devicesRes, gdriveRes] = await Promise.all(promises);
       if (recRes?.ok) {
         const rData = await recRes.json();
         setUnmatched(rData.unmatchedCalls || []);
@@ -118,16 +139,118 @@ export function CallSyncPanel({
           setCallers(cData.callers);
         }
       }
+      if (devicesRes?.ok) {
+        const dData = await devicesRes.json();
+        if (Array.isArray(dData?.devices)) {
+          setMobileDevices(dData.devices);
+        }
+        setPendingDriveUploads(Number(dData?.pending_drive_uploads || 0));
+      }
+      if (gdriveRes?.ok) {
+        const gData = await gdriveRes.json();
+        const cfg = gData?.config;
+        if (cfg) {
+          setStorageMode(cfg.recording_storage_mode === "gdrive" ? "gdrive" : "local");
+          setRetentionDays(String(cfg.recording_retention_days ?? 0));
+          setGdriveClientId(cfg.gdrive_client_id || "");
+          setGdriveHasSecret(Boolean(cfg.has_client_secret));
+          setGdriveConnected(Boolean(cfg.gdrive_connected));
+          setGdriveEmail(cfg.gdrive_account_email || null);
+          setGdriveFolderName(cfg.gdrive_root_folder_name || "DreamDesk Call Recordings");
+        }
+      }
     } catch {
       // ignore
     } finally {
       setLoading(false);
     }
-  }, [canManageTeam]);
+  }, [canManageTeam, isAdmin]);
 
   useEffect(() => {
     loadData();
   }, [loadData, open]);
+
+  const handleSaveStorageSettings = async () => {
+    setSavingStorage(true);
+    try {
+      const res = await fetch("/api/callsync/gdrive/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "save",
+          recording_storage_mode: storageMode,
+          recording_retention_days: Number(retentionDays) || 0,
+          gdrive_client_id: gdriveClientId.trim(),
+          ...(gdriveClientSecret.trim() ? { gdrive_client_secret: gdriveClientSecret.trim() } : {}),
+          gdrive_root_folder_name: gdriveFolderName.trim() || "DreamDesk Call Recordings",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save recording storage settings");
+      setGdriveClientSecret("");
+      setGdriveHasSecret(Boolean(data.config?.has_client_secret));
+      showNotice("success", "Recording storage settings saved.");
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to save recording storage settings");
+    } finally {
+      setSavingStorage(false);
+    }
+  };
+
+  const handleConnectGoogleDrive = async () => {
+    setConnectingDrive(true);
+    try {
+      const res = await fetch("/api/callsync/gdrive/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "connect",
+          recording_storage_mode: storageMode,
+          recording_retention_days: Number(retentionDays) || 0,
+          gdrive_client_id: gdriveClientId.trim(),
+          ...(gdriveClientSecret.trim() ? { gdrive_client_secret: gdriveClientSecret.trim() } : {}),
+          gdrive_root_folder_name: gdriveFolderName.trim() || "DreamDesk Call Recordings",
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.authUrl) throw new Error(data.error || "Could not start Google Drive OAuth");
+      window.location.href = data.authUrl;
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to connect Google Drive");
+      setConnectingDrive(false);
+    }
+  };
+
+  const handleDisconnectGoogleDrive = async () => {
+    try {
+      const res = await fetch("/api/callsync/gdrive/auth", { method: "DELETE" });
+      if (!res.ok) throw new Error("Failed to disconnect Google Drive");
+      setGdriveConnected(false);
+      setGdriveEmail(null);
+      showNotice("success", "Google Drive disconnected. Recordings will fall back to local storage.");
+    } catch (err: any) {
+      showNotice("error", err?.message || "Failed to disconnect Google Drive");
+    }
+  };
+
+  const handleRetryDriveUploads = async () => {
+    setRetryingDrive(true);
+    try {
+      const res = await fetch("/api/callsync/gdrive/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "retry_uploads" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Retry failed");
+      showNotice("success", `Uploaded ${data.uploaded} pending recording(s) to Google Drive (${data.failed} failed).`);
+      await loadData();
+    } catch (err: any) {
+      showNotice("error", err?.message || "Retry failed");
+    } finally {
+      setRetryingDrive(false);
+    }
+  };
 
   const handleSaveAndTest = async () => {
     setSavingKey(true);
@@ -152,7 +275,7 @@ export function CallSyncPanel({
       setCallers(testData.callers || []);
       showNotice("success", testData.message);
     } catch (err: any) {
-      showNotice("error", err?.message || "Failed to connect to Linkmy");
+      showNotice("error", err?.message || "Failed to connect to legacy Linkmy API");
     } finally {
       setSavingKey(false);
     }
@@ -207,10 +330,14 @@ export function CallSyncPanel({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Sync failed");
-      showNotice(
-        "success",
-        `Synced ${data.synced || 0} new call(s) (${data.matched || 0} matched, ${data.unmatched || 0} unmatched).`
-      );
+      if (data.mode === "inbuilt_mobile") {
+        showNotice("success", "Reconciled pending dispositions and relinked unmatched mobile calls.");
+      } else {
+        showNotice(
+          "success",
+          `Synced ${data.synced || 0} new call(s) (${data.matched || 0} matched, ${data.unmatched || 0} unmatched).`
+        );
+      }
       await loadData();
       onRefreshLeads?.();
     } catch (err: any) {
@@ -382,6 +509,8 @@ export function CallSyncPanel({
     return Array.from(map.values());
   }, [unverifiedDisps, mismatchedDisps]);
 
+  const onlineDevicesCount = mobileDevices.filter((d) => d.is_online).length;
+  const needsFixDevicesCount = mobileDevices.filter((d) => d.needs_fix).length;
   const totalActionable =
     unmatched.length + unloggedCalls.length + combinedUnverified.length + missedInbound.length;
 
@@ -393,15 +522,25 @@ export function CallSyncPanel({
         className="w-full px-4 py-2.5 flex items-center justify-between gap-3 hover:bg-muted/30 transition-colors cursor-pointer"
       >
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="h-7 w-7 rounded-md bg-muted border border-border text-muted-foreground flex items-center justify-center">
-            <PhoneCall className="w-3.5 h-3.5" />
+          <div className="h-7 w-7 rounded-md bg-primary/10 border border-primary/20 text-primary flex items-center justify-center">
+            <Smartphone className="w-3.5 h-3.5" />
           </div>
           <span className="text-xs sm:text-sm font-semibold text-foreground">
-            Linkmy CallSync (Phone Call Logs &amp; Recordings)
+            Inbuilt CallSync (Mobile Devices, Recordings &amp; Reconciliation)
           </span>
-          {isEnabled && (
+          {canManageTeam && mobileDevices.length > 0 && (
+            <StatusDotBadge tone={onlineDevicesCount > 0 ? "positive" : "neutral"} className="text-[10px]">
+              {onlineDevicesCount}/{mobileDevices.length} Online
+            </StatusDotBadge>
+          )}
+          {canManageTeam && storageMode === "gdrive" && gdriveConnected && (
             <StatusDotBadge tone="positive" className="text-[10px]">
-              Auto-Sync 30s
+              Drive Connected
+            </StatusDotBadge>
+          )}
+          {needsFixDevicesCount > 0 && (
+            <StatusDotBadge tone="warning" className="text-[10px]">
+              {needsFixDevicesCount} Device Alert{needsFixDevicesCount === 1 ? "" : "s"}
             </StatusDotBadge>
           )}
           {totalActionable > 0 && (
@@ -427,223 +566,477 @@ export function CallSyncPanel({
             </div>
           )}
 
-          {/* Admin Configuration & Caller Mapping */}
+          {/* Inbuilt Mobile CallSync Devices, Storage & Rules */}
           {canManageTeam && (
             <div className="rounded-lg border border-border bg-muted/20 p-3 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="font-semibold text-foreground">
-                  Linkmy API Configuration {hasKey ? "(Key Saved)" : ""}
-                </div>
-                <div className="flex items-center gap-2">
-                  {lastSyncStatus && (
-                    <span className="text-[11px] text-muted-foreground">
-                      {lastSyncStatus} {lastSyncedAt ? `· ${new Date(lastSyncedAt).toLocaleTimeString()}` : ""}
-                    </span>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={syncing}
-                    onClick={() => handleSyncNow()}
-                    className="h-7 rounded-md border-border text-[11px] gap-1"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
-                    <span>{syncing ? "Syncing..." : "Sync Calls Now"}</span>
-                  </Button>
-                </div>
-              </div>
-
-              {/* Historical Backfill Bar */}
-              <div className="flex flex-wrap items-center gap-2 pt-1.5 border-t border-border">
-                <span className="text-[11px] font-medium text-muted-foreground">Backfill History:</span>
-                {[7, 30, 90].map((days) => (
-                  <Button
-                    key={days}
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={syncing}
-                    onClick={() => {
-                      const to = new Date().toISOString().slice(0, 10);
-                      const from = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
-                      setBackfillFrom(from);
-                      setBackfillTo(to);
-                      handleSyncNow(from, to);
-                    }}
-                    className="h-7 rounded-md border-border text-[11px] px-2"
-                  >
-                    Last {days}d
-                  </Button>
-                ))}
-                <div className="flex items-center gap-1.5 ml-auto">
-                  <Input
-                    type="date"
-                    value={backfillFrom}
-                    onChange={(e) => setBackfillFrom(e.target.value)}
-                    className="h-7 rounded-md border-border text-[11px] w-32"
-                  />
-                  <span className="text-[11px] text-muted-foreground">→</span>
-                  <Input
-                    type="date"
-                    value={backfillTo}
-                    onChange={(e) => setBackfillTo(e.target.value)}
-                    className="h-7 rounded-md border-border text-[11px] w-32"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="secondary"
-                    disabled={syncing}
-                    onClick={() => handleSyncNow(backfillFrom, backfillTo)}
-                    className="h-7 rounded-md text-[11px]"
-                  >
-                    Sync Range
-                  </Button>
-                </div>
-              </div>
-
-              {isAdmin && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
-                  <div className="space-y-1 sm:col-span-2">
-                    <label className="text-[11px] font-medium text-muted-foreground">
-                      Linkmy Report Key (X-Company-Key)
-                    </label>
-                    <Input
-                      type="password"
-                      value={companyKey}
-                      onChange={(e) => setCompanyKey(e.target.value)}
-                      placeholder={hasKey ? "Leave blank to keep existing key" : "Paste X-Company-Key from Linkmy Dashboard"}
-                      className="h-8 rounded-md border-border text-xs font-mono"
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={isEnabled}
-                        onChange={async (e) => {
-                          const nextVal = e.target.checked;
-                          setIsEnabled(nextVal);
-                          try {
-                            const res = await fetch("/api/callsync/settings", {
-                              method: "POST",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({
-                                is_enabled: nextVal,
-                                sync_interval_seconds: 30,
-                              }),
-                            });
-                            if (!res.ok) {
-                              const d = await res.json().catch(() => ({}));
-                              throw new Error(d.error || "Failed to save Auto-sync setting");
-                            }
-                            showNotice("success", `Auto-sync (30s) ${nextVal ? "enabled" : "disabled"}.`);
-                          } catch (err: any) {
-                            setIsEnabled(!nextVal);
-                            showNotice("error", err?.message || "Failed to update Auto-sync");
-                          }
-                        }}
-                      />
-                      Auto-sync (30s)
-                    </label>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={savingKey}
-                      onClick={handleSaveAndTest}
-                      className="h-8 rounded-md text-xs gap-1"
-                    >
-                      {savingKey ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
-                      <span>Save &amp; Test</span>
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {isAdmin && (
-                <div className="space-y-2 pt-2 border-t border-border/50">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-foreground">
-                        User Mapping (CallSync Caller → CRM User)
+              {/* Mobile App Sync Devices Health */}
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Smartphone className="w-3.5 h-3.5 text-primary" />
+                    <span className="font-semibold text-foreground">Connected Android Devices</span>
+                    <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
+                      {onlineDevicesCount}/{mobileDevices.length} online
+                    </Badge>
+                    {lastSyncedAt && (
+                      <span className="text-[10px] text-muted-foreground">
+                        Last sync {new Date(lastSyncedAt).toLocaleTimeString()}
                       </span>
-                      {callers.length > 0 && (
-                        <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
-                          {callers.filter((c) => c.user_id).length}/{callers.length} mapped
-                        </Badge>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5">
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {pendingDriveUploads > 0 && isAdmin && (
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        onClick={handleRefreshCallers}
-                        disabled={loadingCallers}
+                        onClick={handleRetryDriveUploads}
+                        disabled={retryingDrive}
                         className="h-7 text-[11px] gap-1"
                       >
-                        <RefreshCw className={`w-3 h-3 ${loadingCallers ? "animate-spin" : ""}`} />
-                        <span>Fetch Callers</span>
+                        <RefreshCw className={`w-3 h-3 ${retryingDrive ? "animate-spin" : ""}`} />
+                        <span>Upload {pendingDriveUploads} staged to Drive</span>
                       </Button>
-                      {callers.length > 0 && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={handleSaveMappings}
-                          disabled={savingMap}
-                          className="h-7 text-[11px] gap-1"
-                        >
-                          <Save className="w-3 h-3" />
-                          <span>{savingMap ? "Saving..." : "Save Mappings"}</span>
-                        </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={syncing}
+                      onClick={() => handleSyncNow()}
+                      className="h-7 rounded-md border-border text-[11px] gap-1"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${syncing ? "animate-spin" : ""}`} />
+                      <span>{syncing ? "Reconciling..." : "Reconcile Now"}</span>
+                    </Button>
+                  </div>
+                </div>
+                {mobileDevices.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground py-3 px-3 rounded-md border border-dashed border-border bg-background/60">
+                    <span>
+                      No DreamDesk Mobile Android devices have synced yet. Install the DreamDesk APK and finish the 6-step CallSync setup to stream Work-SIM call logs &amp; recordings directly to this CRM.
+                    </span>
+                    <a
+                      href="/download"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-primary text-primary-foreground font-semibold text-[11px] hover:opacity-90 shrink-0"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      Download APK
+                    </a>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                    {mobileDevices.map((d) => (
+                      <div
+                        key={`${d.user_id}-${d.device_id}`}
+                        className={`bg-background border rounded-lg p-2.5 space-y-1.5 ${
+                          d.needs_fix ? "border-amber-500/40" : "border-border/60"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="font-semibold truncate">{d.user_name || d.user_email || d.user_id}</div>
+                          <StatusDotBadge tone={d.is_online ? "positive" : "neutral"}>
+                            {d.is_online ? "Online" : "Idle"}
+                          </StatusDotBadge>
+                        </div>
+                        <div className="text-[10px] text-muted-foreground truncate">
+                          {d.device_model || "Android"}
+                          {d.android_version ? ` · A${d.android_version}` : ""}
+                          {d.app_version ? ` · v${d.app_version}` : ""}
+                          {d.work_sim_label ? ` · ${d.work_sim_label}` : ""}
+                        </div>
+                        <div className="flex flex-wrap gap-1 pt-0.5">
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] h-4 px-1.5 ${
+                              d.recording_folder_configured
+                                ? "text-emerald-600 border-emerald-500/30"
+                                : "text-amber-600 border-amber-500/30"
+                            }`}
+                          >
+                            {d.recording_folder_configured ? "Rec Ready" : "No Rec Folder"}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className={`text-[10px] h-4 px-1.5 ${
+                              d.battery_exempt
+                                ? "text-emerald-600 border-emerald-500/30"
+                                : "text-amber-600 border-amber-500/30"
+                            }`}
+                          >
+                            {d.battery_exempt ? "Bat Exempt" : "Bat Restricted"}
+                          </Badge>
+                          {(d.pending_calls_count > 0 || d.pending_recordings_count > 0) && (
+                            <Badge variant="outline" className="text-[10px] h-4 px-1.5 text-amber-600 border-amber-500/40">
+                              Q: {d.pending_calls_count}c / {d.pending_recordings_count}r
+                            </Badge>
+                          )}
+                        </div>
+                        {d.last_error && (
+                          <div className="text-[10px] text-destructive truncate" title={d.last_error}>
+                            {d.last_error}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Recording Storage & Google Drive Settings (Admin) */}
+              {isAdmin && (
+                <div className="space-y-2.5 pt-2 border-t border-border/50">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {storageMode === "gdrive" ? (
+                        <Cloud className="w-3.5 h-3.5 text-muted-foreground" />
+                      ) : (
+                        <HardDrive className="w-3.5 h-3.5 text-muted-foreground" />
+                      )}
+                      <span className="font-semibold text-foreground">
+                        Recording Storage &amp; Google Drive
+                      </span>
+                      {gdriveConnected && (
+                        <Badge variant="outline" className="text-[10px] h-5 px-1.5 text-emerald-600 border-emerald-500/40">
+                          Connected{gdriveEmail ? `: ${gdriveEmail}` : ""}
+                        </Badge>
                       )}
                     </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleSaveStorageSettings}
+                      disabled={savingStorage}
+                      className="h-7 text-[11px] gap-1"
+                    >
+                      {savingStorage ? <Loader2 className="w-3 h-3 animate-spin" /> : <Save className="w-3 h-3" />}
+                      <span>Save Storage</span>
+                    </Button>
                   </div>
-                  {callers.length === 0 ? (
-                    <div className="text-[11px] text-muted-foreground py-2 px-3 rounded-md border border-dashed border-border">
-                      {hasKey
-                        ? 'No CallSync callers loaded yet. Click "Fetch Callers" above to load users from CallSync.'
-                        : "Enter your Linkmy Report Key above and click Save & Test to load CallSync users."}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">Storage Mode</label>
+                      <select
+                        value={storageMode}
+                        onChange={(e) => setStorageMode(e.target.value === "gdrive" ? "gdrive" : "local")}
+                        className="h-8 w-full rounded-md border border-border bg-background px-2 text-xs"
+                      >
+                        <option value="local">Local Server Disk (/app/data)</option>
+                        <option value="gdrive">Google Drive (Company Account)</option>
+                      </select>
                     </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                      {callers.map((c) => (
-                        <div
-                          key={c.caller_id}
-                          className="flex items-center justify-between gap-2 bg-background border border-border/60 rounded-lg p-2"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold truncate">{c.name}</div>
-                            <div className="text-[10px] text-muted-foreground">
-                              ID #{c.caller_id} {c.employee_id ? `· ${c.employee_id}` : ""} {c.is_online ? "· Online" : ""}
-                            </div>
-                          </div>
-                          <select
-                            value={c.user_id || ""}
-                            onChange={(e) =>
-                              setCallers((prev) =>
-                                prev.map((x) => (x.caller_id === c.caller_id ? { ...x, user_id: e.target.value || null } : x))
-                              )
-                            }
-                            aria-label={`Map ${c.name} to CRM user`}
-                            className="h-7 rounded-md border border-border bg-background px-2 text-[11px] max-w-[150px]"
-                          >
-                            <option value="">Unmapped</option>
-                            {users.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.name}
-                              </option>
-                            ))}
-                          </select>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">
+                        Retention Days (0 = keep forever)
+                      </label>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={3650}
+                        value={retentionDays}
+                        onChange={(e) => setRetentionDays(e.target.value)}
+                        className="h-8 rounded-md border-border text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-medium text-muted-foreground">Drive Folder Name</label>
+                      <Input
+                        value={gdriveFolderName}
+                        onChange={(e) => setGdriveFolderName(e.target.value)}
+                        placeholder="DreamDesk Call Recordings"
+                        className="h-8 rounded-md border-border text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  {storageMode === "gdrive" && (
+                    <div className="space-y-2 rounded-lg border border-border/60 bg-background p-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-muted-foreground">Google OAuth Client ID</label>
+                          <Input
+                            value={gdriveClientId}
+                            onChange={(e) => setGdriveClientId(e.target.value)}
+                            placeholder="xxxx.apps.googleusercontent.com"
+                            className="h-8 rounded-md border-border text-xs font-mono"
+                          />
                         </div>
-                      ))}
+                        <div className="space-y-1">
+                          <label className="text-[11px] font-medium text-muted-foreground">Google OAuth Client Secret</label>
+                          <Input
+                            type="password"
+                            value={gdriveClientSecret}
+                            onChange={(e) => setGdriveClientSecret(e.target.value)}
+                            placeholder={gdriveHasSecret ? "Leave blank to keep existing secret" : "Paste OAuth Client Secret"}
+                            className="h-8 rounded-md border-border text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="text-[10px] text-muted-foreground font-mono break-all">
+                          Redirect URI:{" "}
+                          {typeof window !== "undefined"
+                            ? `${window.location.origin}/api/callsync/gdrive/callback`
+                            : "/api/callsync/gdrive/callback"}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {gdriveConnected ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={handleDisconnectGoogleDrive}
+                              className="h-7 text-[11px] text-rose-600"
+                            >
+                              Disconnect
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={connectingDrive}
+                            onClick={handleConnectGoogleDrive}
+                            className="h-7 text-[11px] gap-1"
+                          >
+                            {connectingDrive ? <Loader2 className="w-3 h-3 animate-spin" /> : <Cloud className="w-3 h-3" />}
+                            <span>{gdriveConnected ? "Reconnect Drive" : "Connect Google Drive"}</span>
+                          </Button>
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>
               )}
 
               <CallSyncAutoRulesCard />
+
+              {/* Optional Legacy Linkmy Cloud API (Collapsed by default) */}
+              {isAdmin && (
+                <div className="pt-2 border-t border-border/50">
+                  <button
+                    type="button"
+                    onClick={() => setShowLegacyApi((v) => !v)}
+                    className="w-full flex items-center justify-between gap-2 py-1.5 px-2 rounded-md hover:bg-muted/60 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-[11px] font-semibold text-muted-foreground">
+                        Legacy Linkmy Cloud API (Optional Historical Import)
+                      </span>
+                      {hasKey && isEnabled && (
+                        <Badge variant="outline" className="text-[10px] h-4 px-1.5 text-emerald-600 border-emerald-500/30">
+                          Active
+                        </Badge>
+                      )}
+                      {hasKey && !isEnabled && (
+                        <Badge variant="outline" className="text-[10px] h-4 px-1.5">
+                          Key Saved
+                        </Badge>
+                      )}
+                    </div>
+                    {showLegacyApi ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+                    )}
+                  </button>
+
+                  {showLegacyApi && (
+                    <div className="mt-2 rounded-lg border border-border/70 bg-background p-3 space-y-3">
+                      <div className="text-[11px] text-muted-foreground">
+                        DreamDesk now uses inbuilt Android CallSync above. Keep this optional section only if you need to pull historical records from an existing Linkmy account.
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                        <div className="space-y-1 sm:col-span-2">
+                          <label className="text-[11px] font-medium text-muted-foreground">
+                            Linkmy Report Key (X-Company-Key)
+                          </label>
+                          <Input
+                            type="password"
+                            value={companyKey}
+                            onChange={(e) => setCompanyKey(e.target.value)}
+                            placeholder={hasKey ? "Leave blank to keep existing key" : "Paste X-Company-Key (optional)"}
+                            className="h-8 rounded-md border-border text-xs font-mono"
+                          />
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-1.5 text-[11px] font-medium cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isEnabled}
+                              onChange={async (e) => {
+                                const nextVal = e.target.checked;
+                                setIsEnabled(nextVal);
+                                try {
+                                  const res = await fetch("/api/callsync/settings", {
+                                    method: "POST",
+                                    headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({
+                                      is_enabled: nextVal,
+                                      sync_interval_seconds: 30,
+                                    }),
+                                  });
+                                  if (!res.ok) {
+                                    const d = await res.json().catch(() => ({}));
+                                    throw new Error(d.error || "Failed to save Auto-sync setting");
+                                  }
+                                  showNotice("success", `Legacy Auto-sync (30s) ${nextVal ? "enabled" : "disabled"}.`);
+                                } catch (err: any) {
+                                  setIsEnabled(!nextVal);
+                                  showNotice("error", err?.message || "Failed to update Auto-sync");
+                                }
+                              }}
+                            />
+                            Auto-sync (30s)
+                          </label>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={savingKey}
+                            onClick={handleSaveAndTest}
+                            className="h-8 rounded-md text-xs gap-1"
+                          >
+                            {savingKey ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
+                            <span>Save &amp; Test</span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      {hasKey && (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-border/50">
+                            <span className="text-[11px] font-medium text-muted-foreground">Historical Backfill:</span>
+                            {[7, 30, 90].map((days) => (
+                              <Button
+                                key={days}
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={syncing}
+                                onClick={() => {
+                                  const to = new Date().toISOString().slice(0, 10);
+                                  const from = new Date(Date.now() - days * 86400 * 1000).toISOString().slice(0, 10);
+                                  setBackfillFrom(from);
+                                  setBackfillTo(to);
+                                  handleSyncNow(from, to);
+                                }}
+                                className="h-7 rounded-md border-border text-[11px] px-2"
+                              >
+                                Last {days}d
+                              </Button>
+                            ))}
+                            <div className="flex items-center gap-1.5 ml-auto">
+                              <Input
+                                type="date"
+                                value={backfillFrom}
+                                onChange={(e) => setBackfillFrom(e.target.value)}
+                                className="h-7 rounded-md border-border text-[11px] w-32"
+                              />
+                              <span className="text-[11px] text-muted-foreground">→</span>
+                              <Input
+                                type="date"
+                                value={backfillTo}
+                                onChange={(e) => setBackfillTo(e.target.value)}
+                                className="h-7 rounded-md border-border text-[11px] w-32"
+                              />
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={syncing}
+                                onClick={() => handleSyncNow(backfillFrom, backfillTo)}
+                                className="h-7 rounded-md text-[11px]"
+                              >
+                                Sync Range
+                              </Button>
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 pt-2 border-t border-border/50">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-foreground">
+                                  Legacy User Mapping (Caller → CRM User)
+                                </span>
+                                {callers.length > 0 && (
+                                  <Badge variant="outline" className="text-[10px] font-mono h-5 px-1.5">
+                                    {callers.filter((c) => c.user_id).length}/{callers.length} mapped
+                                  </Badge>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={handleRefreshCallers}
+                                  disabled={loadingCallers}
+                                  className="h-7 text-[11px] gap-1"
+                                >
+                                  <RefreshCw className={`w-3 h-3 ${loadingCallers ? "animate-spin" : ""}`} />
+                                  <span>Fetch Callers</span>
+                                </Button>
+                                {callers.length > 0 && (
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={handleSaveMappings}
+                                    disabled={savingMap}
+                                    className="h-7 text-[11px] gap-1"
+                                  >
+                                    <Save className="w-3 h-3" />
+                                    <span>{savingMap ? "Saving..." : "Save Mappings"}</span>
+                                  </Button>
+                                )}
+                              </div>
+                            </div>
+                            {callers.length === 0 ? (
+                              <div className="text-[11px] text-muted-foreground py-2 px-3 rounded-md border border-dashed border-border">
+                                Click &quot;Fetch Callers&quot; above to load legacy users.
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+                                {callers.map((c) => (
+                                  <div
+                                    key={c.caller_id}
+                                    className="flex items-center justify-between gap-2 bg-muted/20 border border-border/60 rounded-lg p-2"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-semibold truncate">{c.name}</div>
+                                      <div className="text-[10px] text-muted-foreground">
+                                        ID #{c.caller_id} {c.employee_id ? `· ${c.employee_id}` : ""} {c.is_online ? "· Online" : ""}
+                                      </div>
+                                    </div>
+                                    <select
+                                      value={c.user_id || ""}
+                                      onChange={(e) =>
+                                        setCallers((prev) =>
+                                          prev.map((x) => (x.caller_id === c.caller_id ? { ...x, user_id: e.target.value || null } : x))
+                                        )
+                                      }
+                                      aria-label={`Map ${c.name} to CRM user`}
+                                      className="h-7 rounded-md border border-border bg-background px-2 text-[11px] max-w-[150px]"
+                                    >
+                                      <option value="">Unmapped</option>
+                                      {users.map((u) => (
+                                        <option key={u.id} value={u.id}>
+                                          {u.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

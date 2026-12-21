@@ -70,8 +70,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Realtime Sync & SSE endpoints: Never cache, direct network
-  if (url.pathname.startsWith('/api/sync/')) {
+  // 2. Realtime Sync, SSE, and Range/206 Audio & Media endpoints: Never cache or intercept
+  if (
+    url.pathname.startsWith('/api/sync/') ||
+    url.pathname.startsWith('/api/callsync/recordings/') ||
+    url.pathname.startsWith('/api/whatsapp/media/')
+  ) {
     return;
   }
 

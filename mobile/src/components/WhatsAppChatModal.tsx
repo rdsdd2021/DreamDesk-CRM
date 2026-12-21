@@ -16,7 +16,7 @@ import {
 import { useTheme } from "../context/ThemeContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
-import { X, Send, MessageSquare, FileText } from "lucide-react-native";
+import { X, Send, MessageSquare, FileText, Sparkles } from "lucide-react-native";
 
 interface WhatsAppChatModalProps {
   visible: boolean;
@@ -38,7 +38,32 @@ export function WhatsAppChatModal({
   const [conversationId, setConversationId] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [draftingAi, setDraftingAi] = useState(false);
   const [text, setText] = useState("");
+
+  const handleAiDraft = async () => {
+    if (!leadId) return;
+    setDraftingAi(true);
+    try {
+      const { data, error } = await MobileApiClient.fetchJson<any>("/api/whatsapp/ai-assist", {
+        method: "POST",
+        body: JSON.stringify({
+          lead_id: leadId,
+          conversation_id: conversationId || undefined,
+        }),
+      });
+      if (error) {
+        Alert.alert("AI Assist Unavailable", error.message);
+        return;
+      }
+      const draft = data?.suggestion || data?.reply || data?.draft || data?.text;
+      if (draft && typeof draft === "string") {
+        setText(draft.trim());
+      }
+    } finally {
+      setDraftingAi(false);
+    }
+  };
 
   const loadConversation = useCallback(async () => {
     if (!leadId) return;
@@ -229,6 +254,24 @@ export function WhatsAppChatModal({
           )}
 
           <View style={[styles.inputRow, { borderTopColor: colors.border }]}>
+            <TouchableOpacity
+              onPress={handleAiDraft}
+              disabled={draftingAi}
+              style={{
+                width: 38,
+                height: 38,
+                borderRadius: 19,
+                backgroundColor: colors.primaryMuted,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              {draftingAi ? (
+                <ActivityIndicator size="small" color={colors.primaryLight} />
+              ) : (
+                <Sparkles size={18} color={colors.primaryLight} />
+              )}
+            </TouchableOpacity>
             <TextInput
               style={[
                 styles.input,

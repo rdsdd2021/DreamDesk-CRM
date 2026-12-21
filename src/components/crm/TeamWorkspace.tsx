@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { User } from "@/types/crm";
 import { CallSyncPanel } from "@/components/crm/CallSyncPanel";
 import { Button } from "@/components/ui/button";
@@ -41,6 +41,10 @@ import {
   List,
   PhoneCall,
   Radio,
+  Smartphone,
+  BatteryCharging,
+  Mic,
+  AlertTriangle,
 } from "lucide-react";
 
 import { TeamFloorPanel } from "@/components/crm/TeamFloorPanel";
@@ -104,7 +108,33 @@ export function TeamWorkspace({
   const [activeTab, setActiveTab] = useState<"directory" | "floor" | "sync">("directory");
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "inactive">("all");
+  const [callSyncFilter, setCallSyncFilter] = useState<"all" | "configured" | "unconfigured" | "needs_fix">("all");
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
+  const [mobileDevices, setMobileDevices] = useState<any[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/callsync/devices", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active) return;
+        if (Array.isArray(d?.devices)) setMobileDevices(d.devices);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [activeTab]);
+
+  const deviceByUserId = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const dev of mobileDevices) {
+      if (dev?.user_id && !map.has(dev.user_id)) {
+        map.set(dev.user_id, dev);
+      }
+    }
+    return map;
+  }, [mobileDevices]);
 
   const handleCreateCounselor = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,13 +293,23 @@ export function TeamWorkspace({
     const matchesStatus =
       statusFilter === "all" ||
       (statusFilter === "active" ? u.status !== "inactive" : u.status === "inactive");
+    const dev = deviceByUserId.get(u.id);
+    const hasFixIssue = Boolean(
+      dev && (!dev.battery_exempt || !dev.recording_enabled || !dev.recording_folder_configured || dev.last_error)
+    );
+    const matchesCallSync =
+      callSyncFilter === "all" ||
+      (callSyncFilter === "configured" && Boolean(dev)) ||
+      (callSyncFilter === "unconfigured" && !dev) ||
+      (callSyncFilter === "needs_fix" && hasFixIssue);
     const q = searchQuery.trim().toLowerCase();
     const matchesQuery =
       !q ||
       u.name.toLowerCase().includes(q) ||
       u.email.toLowerCase().includes(q) ||
-      (u.role || "").toLowerCase().includes(q);
-    return matchesStatus && matchesQuery;
+      (u.role || "").toLowerCase().includes(q) ||
+      String(dev?.device_model || "").toLowerCase().includes(q);
+    return matchesStatus && matchesCallSync && matchesQuery;
   });
 
   return (
@@ -601,6 +641,18 @@ export function TeamWorkspace({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={callSyncFilter}
+            onChange={(e) => setCallSyncFilter(e.target.value as any)}
+            className="h-8 rounded-md border border-border bg-card px-2.5 text-xs text-foreground"
+            aria-label="Filter by CallSync status"
+          >
+            <option value="all">CallSync: All</option>
+            <option value="configured">CallSync: Configured</option>
+            <option value="unconfigured">CallSync: Not Configured</option>
+            <option value="needs_fix">CallSync: Needs Fix</option>
+          </select>
+
           <div className="inline-flex items-center p-0.5 rounded-md bg-muted/40 border border-border">
             {(
               [
@@ -623,6 +675,18 @@ export function TeamWorkspace({
               </button>
             ))}
           </div>
+
+          <select
+            value={callSyncFilter}
+            onChange={(e) => setCallSyncFilter(e.target.value as any)}
+            className="h-8 rounded-md border border-border bg-card px-2.5 text-xs text-foreground"
+            aria-label="Filter by CallSync status"
+          >
+            <option value="all">CallSync: All</option>
+            <option value="configured">CallSync: Configured</option>
+            <option value="unconfigured">CallSync: Not Configured</option>
+            <option value="needs_fix">CallSync: Needs Fix</option>
+          </select>
 
           <div className="inline-flex items-center p-0.5 rounded-md bg-muted/40 border border-border">
             <button
@@ -685,6 +749,16 @@ export function TeamWorkspace({
                         label="Lead Capacity"
                         formula="Assigned Leads / Max Leads Cap (%)"
                         description="Current lead load vs. configured maximum cap. Counselors at 90%+ capacity are flagged as near-limit for auto-assignment."
+                      />
+                    </span>
+                  </th>
+                  <th className="py-1.5 px-3 border-r border-border min-w-[230px]">
+                    <span className="inline-flex items-center gap-1">
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>CallSync &amp; Device</span>
+                      <InfoTip
+                        label="CallSync Mobile Device Health"
+                        description="Shows whether the counselor has linked the Android CallSync app, along with device model, battery exemption, recording verification, and last sync."
                       />
                     </span>
                   </th>
@@ -787,6 +861,114 @@ export function TeamWorkspace({
                             />
                           </div>
                         </div>
+                      </td>
+
+                      <td className="py-2 px-3 border-r border-border">
+                        {(() => {
+                          const dev = deviceByUserId.get(user.id);
+                          if (!dev) {
+                            return (
+                              <div className="space-y-0.5">
+                                <StatusDotBadge tone="neutral" className="text-[10px]">
+                                  Not Configured
+                                </StatusDotBadge>
+                                <div className="text-[10px] text-muted-foreground">
+                                  No CallSync app linked
+                                </div>
+                              </div>
+                            );
+                          }
+                          const recVerified = dev.recording_enabled && dev.recording_folder_configured;
+                          return (
+                            <div className="space-y-1.5 min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <StatusDotBadge
+                                  tone={dev.is_online ? "positive" : "neutral"}
+                                  className="text-[10px]"
+                                >
+                                  {dev.is_online ? "Online" : "Idle"}
+                                </StatusDotBadge>
+                                <span className="text-[11px] font-semibold text-foreground truncate max-w-[150px]">
+                                  {dev.device_model || "Android"}
+                                </span>
+                                {dev.android_version && (
+                                  <span className="text-[10px] text-muted-foreground font-mono">
+                                    A{dev.android_version}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1 flex-wrap">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${
+                                    dev.battery_exempt
+                                      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                                      : "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                  }`}
+                                >
+                                  <BatteryCharging className="w-2.5 h-2.5" />
+                                  {dev.battery_exempt ? "Battery OK" : "Battery Restricted"}
+                                </span>
+
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium border ${
+                                    recVerified
+                                      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                                      : dev.recording_enabled
+                                      ? "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/30"
+                                      : "bg-muted text-muted-foreground border-border"
+                                  }`}
+                                >
+                                  <Mic className="w-2.5 h-2.5" />
+                                  {recVerified
+                                    ? "Rec Verified"
+                                    : dev.recording_enabled
+                                    ? "Rec Folder Missing"
+                                    : "Rec Off"}
+                                </span>
+
+                                {(dev.pending_calls_count > 0 || dev.pending_recordings_count > 0) && (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/10 text-amber-700 border border-amber-500/30">
+                                    {dev.pending_calls_count || 0}c · {dev.pending_recordings_count || 0}r pending
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="text-[10px] text-muted-foreground flex items-center gap-2 flex-wrap">
+                                {dev.work_sim_label && (
+                                  <span className="truncate max-w-[110px]">{dev.work_sim_label}</span>
+                                )}
+                                {dev.app_version && (
+                                  <span className="font-mono">v{dev.app_version}</span>
+                                )}
+                                {dev.last_sync_at && (
+                                  <span className="font-mono tabular-nums">
+                                    Sync:{" "}
+                                    {new Date(
+                                      dev.last_sync_at.includes("T")
+                                        ? dev.last_sync_at
+                                        : `${dev.last_sync_at.replace(" ", "T")}Z`
+                                    ).toLocaleString([], {
+                                      month: "short",
+                                      day: "numeric",
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                )}
+                                {dev.last_error && (
+                                  <span
+                                    className="inline-flex items-center gap-0.5 text-rose-600"
+                                    title={dev.last_error}
+                                  >
+                                    <AlertTriangle className="w-2.5 h-2.5" />
+                                    <span>Error</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td className="py-1.5 px-3 border-r border-border">

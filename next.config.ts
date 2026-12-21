@@ -9,6 +9,7 @@ function getAllowedDevOrigins(): string[] {
     "127.0.0.1",
     "0.0.0.0",
     "*.local",
+    "*.trycloudflare.com",
     "192.168.31.36",
     "192.168.31.36:3000",
     "192.168.31.36:3001",

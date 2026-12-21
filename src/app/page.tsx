@@ -24,9 +24,8 @@ import {
 import { AppModalsHost } from "@/components/crm/AppModalsHost";
 import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AnalyticsDashboard } from "@/components/crm/AnalyticsDashboard";
-import { CampaignsWorkspace } from "@/components/crm/CampaignsWorkspace";
-import { PlaybookStudioWorkspace } from "@/components/crm/PlaybookStudioWorkspace";
-import { SchemaStudioWorkspace } from "@/components/crm/SchemaStudioWorkspace";
+import { BroadcastsWorkspace } from "@/components/crm/BroadcastsWorkspace";
+import { SettingsHubWorkspace, SettingsTab } from "@/components/crm/SettingsHubWorkspace";
 import { WorkQueueTabs, WorkQueueId } from "@/components/crm/WorkQueueTabs";
 import { DynamicFacetToolbar } from "@/components/crm/DynamicFacetToolbar";
 import { FilterSidebar } from "@/components/crm/FilterSidebar";
@@ -38,14 +37,22 @@ import { NotificationBell } from "@/components/crm/NotificationBell";
 import { DailyPresencePill } from "@/components/crm/DailyCheckinBanner";
 import { MorningCheckinGate } from "@/components/crm/MorningCheckinGate";
 import { WhatsAppInboxWorkspace } from "@/components/crm/WhatsAppInboxWorkspace";
-import { BroadcastsWorkspace } from "@/components/crm/BroadcastsWorkspace";
 import { TasksWorkspace } from "@/components/crm/TasksWorkspace";
 import { TeamWorkspace } from "@/components/crm/TeamWorkspace";
 import { AssignmentReportsWorkspace } from "@/components/crm/AssignmentReportsWorkspace";
-import { ImportWorkspace } from "@/components/crm/ImportWorkspace";
-import { ActivityWorkspace } from "@/components/crm/ActivityWorkspace";
-import { PoliciesWorkspace } from "@/components/crm/PoliciesWorkspace";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
+import {
+  formatNativeSyncSubtitle,
+  getNativePendingCount,
+  getNativeShortSimLabel,
+  getNativeSyncHealthTone,
+  isNativeApp,
+  NativeDeepLinkPayload,
+  notifyNativeLogout,
+  notifyNativeTheme,
+  syncAuthToNative,
+  useNativeAppStatus,
+} from "@/lib/nativeBridge";
 import { GlobalErrorBoundary } from "@/components/ui/GlobalErrorBoundary";
 import { WorkspaceErrorBoundary } from "@/components/ui/WorkspaceErrorBoundary";
 import { NetworkStatusPill } from "@/components/ui/NetworkStatusPill";
@@ -107,28 +114,70 @@ export default function CRMPage() {
   const [dailyCheckin, setDailyCheckin] = useState<any>(null);
   const [dailyAutoStats, setDailyAutoStats] = useState<any>(null);
 
+  const {
+    isNative: isNativeShell,
+    status: nativeCallSyncStatus,
+    openCallSyncSetup,
+  } = useNativeAppStatus();
+  const nativeSyncTone = getNativeSyncHealthTone(nativeCallSyncStatus);
+  const nativePendingCount = getNativePendingCount(nativeCallSyncStatus);
+  const nativeShortSim = getNativeShortSimLabel(nativeCallSyncStatus);
+
+  const buildLoginRedirectUrl = useCallback((reason?: string) => {
+    const params = new URLSearchParams();
+    if (reason) params.set("reason", reason);
+    if (typeof window !== "undefined") {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      if (window.location.search && currentPath.startsWith("/") && !currentPath.startsWith("/login")) {
+        params.set("next", currentPath);
+      }
+    }
+    const qs = params.toString();
+    return qs ? `/login?${qs}` : "/login";
+  }, []);
+
   // Authenticate session on load
   const checkAuth = useCallback(async () => {
     let authenticated = false;
     try {
       setAuthLoading(true);
-      const res = await fetch("/api/auth/me", { cache: "no-store" });
+      const nativeDetected = isNativeApp();
+      const res = await fetch("/api/auth/me", {
+        cache: "no-store",
+        headers: nativeDetected ? { "X-DreamDesk-Native-App": "1" } : undefined,
+      });
       if (res.status === 401) {
-        router.replace("/login");
+        notifyNativeLogout();
+        const target = buildLoginRedirectUrl();
+        if (typeof window !== "undefined") {
+          window.location.replace(target);
+        } else {
+          router.replace(target);
+        }
         return;
       }
       if (!res.ok) {
         console.error("Auth check returned non-OK status:", res.status);
+        setAuthLoading(false);
         return;
       }
       const data = await res.json();
       if (!data.authenticated || !data.user) {
-        router.replace("/login");
+        notifyNativeLogout();
+        const target = buildLoginRedirectUrl();
+        if (typeof window !== "undefined") {
+          window.location.replace(target);
+        } else {
+          router.replace(target);
+        }
         return;
       }
       authenticated = true;
       setCurrentUser(data.user);
       setPermissions(data.permissions);
+      if (data.sessionId) {
+        syncAuthToNative(data.sessionId, data.user);
+      }
       setNeedsMorningCheckin(!data.dailyOps?.checkin?.checked_in_at);
       setDailyTarget(data.dailyOps?.target || null);
       setPresenceStatus(data.dailyOps?.checkin?.presence_status || "available");
@@ -148,13 +197,18 @@ export default function CRMPage() {
       }
     } catch (err) {
       console.error("Auth check failed:", err);
-      router.replace("/login");
+      const target = buildLoginRedirectUrl();
+      if (typeof window !== "undefined") {
+        window.location.replace(target);
+      } else {
+        router.replace(target);
+      }
     } finally {
       if (authenticated) {
         setAuthLoading(false);
       }
     }
-  }, [router]);
+  }, [router, buildLoginRedirectUrl]);
 
   useEffect(() => {
     checkAuth();
@@ -169,26 +223,47 @@ export default function CRMPage() {
       try {
         const res = await fetch("/api/auth/me");
         if (res.status === 401) {
-          router.push("/login?reason=deactivated");
+          notifyNativeLogout();
+          router.push(buildLoginRedirectUrl("deactivated"));
         }
       } catch {
         // network glitch
       }
     }, 30000);
     return () => clearInterval(interval);
-  }, [currentUser, router]);
+  }, [currentUser, router, buildLoginRedirectUrl]);
 
   const handleLogout = async () => {
     try {
       await fetch("/api/auth/logout", { method: "POST" });
     } finally {
+      notifyNativeLogout();
       router.push("/login");
     }
   };
 
   // Navigation & View State (persisted in localStorage so refresh resumes where you left off)
-  const [currentView, setCurrentView] = useState<string>("leads");
+  const [currentView, setCurrentViewRaw] = useState<string>("leads");
+  const [settingsSubTab, setSettingsSubTab] = useState<SettingsTab>("campaigns");
   const [viewHydrated, setViewHydrated] = useState(false);
+
+  const setCurrentView = useCallback((view: string) => {
+    if (view === "outreach") {
+      setCurrentViewRaw("broadcasts");
+      return;
+    }
+    if (view === "dispositions") {
+      setSettingsSubTab("outcomes");
+      setCurrentViewRaw("settings");
+      return;
+    }
+    if (view === "campaigns" || view === "fields" || view === "import" || view === "policies" || view === "activity") {
+      setSettingsSubTab(view);
+      setCurrentViewRaw("settings");
+      return;
+    }
+    setCurrentViewRaw(view);
+  }, []);
 
   useEffect(() => {
     try {
@@ -199,7 +274,7 @@ export default function CRMPage() {
     } finally {
       setViewHydrated(true);
     }
-  }, []);
+  }, [setCurrentView]);
 
   useEffect(() => {
     if (!viewHydrated) return;
@@ -255,9 +330,21 @@ export default function CRMPage() {
   const canAccessView = useCallback(
     (viewId: string) => {
       if (!permissions?.allowedViews) return viewId === "leads";
-      return permissions.allowedViews.includes(viewId);
+      const views: string[] = permissions.allowedViews;
+      if (viewId === "settings") {
+        return (
+          currentUser?.role === "admin" ||
+          views.includes("campaigns") ||
+          views.includes("dispositions") ||
+          views.includes("fields") ||
+          views.includes("import") ||
+          views.includes("policies") ||
+          views.includes("activity")
+        );
+      }
+      return views.includes(viewId);
     },
-    [permissions]
+    [permissions, currentUser]
   );
 
   useEffect(() => {
@@ -436,17 +523,25 @@ export default function CRMPage() {
     try {
       const savedTheme = localStorage.getItem("dreamdesk_theme");
       const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-      if (savedTheme === "dark" || (!savedTheme && prefersDark)) {
+      const shouldBeDark = savedTheme === "dark" || (!savedTheme && prefersDark);
+      if (shouldBeDark) {
         document.documentElement.classList.add("dark");
         setIsDark(true);
       } else {
         document.documentElement.classList.remove("dark");
         setIsDark(false);
       }
+      notifyNativeTheme(shouldBeDark);
     } catch {
       // ignore
     }
   }, []);
+
+  useEffect(() => {
+    if (isNativeShell) {
+      notifyNativeTheme(isDark);
+    }
+  }, [isNativeShell, isDark]);
 
   const toggleTheme = () => {
     const nextDark = !isDark;
@@ -462,6 +557,7 @@ export default function CRMPage() {
     } catch {
       // ignore
     }
+    notifyNativeTheme(nextDark);
   };
 
   // Active Lead Drawer Session Persistence:
@@ -480,12 +576,112 @@ export default function CRMPage() {
     }
   }, [selectedLeadForDetail]);
 
-  // Restore active lead drawer if returning after a call intent or browser resume
+  // Deep-linking helper (cold-boot URL query params + zero-reload native push taps)
+  const leadsRef = useRef<Lead[]>([]);
+  leadsRef.current = leads;
+  const canAccessViewRef = useRef(canAccessView);
+  canAccessViewRef.current = canAccessView;
+  const pendingDeepLinkRef = useRef<NativeDeepLinkPayload | null>(null);
+
+  const applyDeepLink = useCallback(
+    async (payload: NativeDeepLinkPayload) => {
+      if (!payload) return;
+      const rawLeadId = payload.leadId ?? payload.lead_id;
+      const rawView = payload.view ? String(payload.view).trim().toLowerCase() : null;
+      const rawTab = payload.tab ? String(payload.tab).trim().toLowerCase() : null;
+
+      if (rawView && canAccessViewRef.current(rawView)) {
+        setCurrentView(rawView);
+      } else if (!rawLeadId && rawTab && canAccessViewRef.current(rawTab)) {
+        setCurrentView(rawTab);
+      }
+
+      if (rawLeadId !== undefined && rawLeadId !== null && String(rawLeadId).trim() !== "") {
+        const cleanId = String(rawLeadId).trim();
+        setIsMobileNavOpen(false);
+        setIsCommandCenterOpen(false);
+
+        const openResolvedLead = (resolved: Lead) => {
+          if (rawTab === "whatsapp") {
+            setWhatsAppTargetLead(resolved);
+          } else {
+            setSelectedLeadForDetail(resolved);
+          }
+        };
+
+        const localMatch = leadsRef.current.find(
+          (l) => String(l.id) === cleanId || l.lead_code?.toLowerCase() === cleanId.toLowerCase()
+        );
+        if (localMatch) {
+          openResolvedLead(localMatch);
+          return;
+        }
+
+        try {
+          const res = await fetch(`/api/leads/${encodeURIComponent(cleanId)}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data?.lead) {
+            openResolvedLead(data.lead);
+          }
+        } catch {
+          // ignore deep-link fetch failure
+        }
+      }
+    },
+    [setCurrentView]
+  );
+
+  // Expose instant zero-reload deep-link bridge for native push notification taps
+  const currentUserRef = useRef<User | null>(null);
+  currentUserRef.current = currentUser;
+  useEffect(() => {
+    window.handleNativeDeepLink = (payload: NativeDeepLinkPayload) => {
+      if (!currentUserRef.current) {
+        pendingDeepLinkRef.current = payload;
+        return;
+      }
+      void applyDeepLink(payload);
+    };
+    return () => {
+      delete window.handleNativeDeepLink;
+    };
+  }, [applyDeepLink]);
+
+  // Restore deep-linked lead/view from URL query params (priority) or sessionStorage after resume
   const restoredDrawerRef = useRef(false);
   useEffect(() => {
-    if (restoredDrawerRef.current || !currentUser || selectedLeadForDetail) return;
+    if (!currentUser) return;
+
+    if (pendingDeepLinkRef.current) {
+      const queued = pendingDeepLinkRef.current;
+      pendingDeepLinkRef.current = null;
+      restoredDrawerRef.current = true;
+      void applyDeepLink(queued);
+      return;
+    }
+
+    if (restoredDrawerRef.current) return;
     restoredDrawerRef.current = true;
+
     try {
+      const params = new URLSearchParams(window.location.search);
+      const urlLeadId = params.get("leadId") || params.get("lead_id");
+      const urlView = params.get("view");
+      const urlTab = params.get("tab");
+
+      if (urlLeadId || urlView || urlTab) {
+        void applyDeepLink({ leadId: urlLeadId, view: urlView, tab: urlTab });
+        try {
+          window.history.replaceState({}, "", window.location.pathname);
+        } catch {
+          // ignore history error
+        }
+        return;
+      }
+
+      if (selectedLeadForDetail) return;
+
       const savedLeadId = sessionStorage.getItem("dreamdesk_active_lead_id");
       if (!savedLeadId) return;
 
@@ -493,7 +689,7 @@ export default function CRMPage() {
       if (isNaN(leadIdNum)) return;
 
       // 1. Try finding in current leads in memory
-      const localMatch = leads.find((l) => l.id === leadIdNum);
+      const localMatch = leadsRef.current.find((l) => l.id === leadIdNum);
       if (localMatch) {
         setSelectedLeadForDetail(localMatch);
         return;
@@ -516,19 +712,28 @@ export default function CRMPage() {
     } catch {
       // ignore
     }
-  }, [currentUser, leads, selectedLeadForDetail]);
+  }, [currentUser, applyDeepLink, selectedLeadForDetail]);
 
   // Native Android Hardware Back Button & In-App Navigation Bridge:
   // Instead of navigating back to the login page, Android back button sequentially:
-  // 1. Closes open modals (WhatsApp, Tags, Command Center, Diagnostics)
+  // 1. Closes open modals (WhatsApp, AI Copilot, Assign, Tasks, Team, Duplicates, Tags, Campaigns, Bulk Field, Settings, API Keys, Shortcuts, Command Center, Diagnostics)
   // 2. Closes slide-over Filter Drawers and Mobile Menus
   // 3. Closes open Student Lead Drawer
   // 4. Returns from secondary workspaces (Tasks, Analytics, Studio) back to Leads view
   // 5. Signals ROOT state so native shell prompts "Press back again to exit"
   const backStateRef = useRef({
     whatsAppTargetLead,
+    isAiCopilotOpen,
+    isAssignModalOpen,
+    isTasksModalOpen,
+    isTeamModalOpen,
+    isDuplicatesModalOpen,
     isBulkTagsModalOpen,
     isBulkCampaignModalOpen,
+    isBulkFieldModalOpen,
+    isWorkspaceSettingsOpen,
+    isApiKeysOpen,
+    isShortcutsOpen,
     isCommandCenterOpen,
     isDiagnosticsOpen,
     isMobileNavOpen,
@@ -538,8 +743,17 @@ export default function CRMPage() {
   });
   backStateRef.current = {
     whatsAppTargetLead,
+    isAiCopilotOpen,
+    isAssignModalOpen,
+    isTasksModalOpen,
+    isTeamModalOpen,
+    isDuplicatesModalOpen,
     isBulkTagsModalOpen,
     isBulkCampaignModalOpen,
+    isBulkFieldModalOpen,
+    isWorkspaceSettingsOpen,
+    isApiKeysOpen,
+    isShortcutsOpen,
     isCommandCenterOpen,
     isDiagnosticsOpen,
     isMobileNavOpen,
@@ -555,12 +769,48 @@ export default function CRMPage() {
         setWhatsAppTargetLead(null);
         return "HANDLED";
       }
+      if (s.isAiCopilotOpen) {
+        setIsAiCopilotOpen(false);
+        return "HANDLED";
+      }
+      if (s.isAssignModalOpen) {
+        setIsAssignModalOpen(false);
+        return "HANDLED";
+      }
+      if (s.isTasksModalOpen) {
+        setIsTasksModalOpen(false);
+        return "HANDLED";
+      }
+      if (s.isTeamModalOpen) {
+        setIsTeamModalOpen(false);
+        return "HANDLED";
+      }
+      if (s.isDuplicatesModalOpen) {
+        setIsDuplicatesModalOpen(false);
+        return "HANDLED";
+      }
       if (s.isBulkTagsModalOpen) {
         setIsBulkTagsModalOpen(false);
         return "HANDLED";
       }
       if (s.isBulkCampaignModalOpen) {
         setIsBulkCampaignModalOpen(false);
+        return "HANDLED";
+      }
+      if (s.isBulkFieldModalOpen) {
+        setIsBulkFieldModalOpen(false);
+        return "HANDLED";
+      }
+      if (s.isWorkspaceSettingsOpen) {
+        setIsWorkspaceSettingsOpen(false);
+        return "HANDLED";
+      }
+      if (s.isApiKeysOpen) {
+        setIsApiKeysOpen(false);
+        return "HANDLED";
+      }
+      if (s.isShortcutsOpen) {
+        setIsShortcutsOpen(false);
         return "HANDLED";
       }
       if (s.isCommandCenterOpen) {
@@ -590,7 +840,7 @@ export default function CRMPage() {
       return "ROOT";
     };
 
-    (window as any).handleAndroidHardwareBack = handleBackAction;
+    window.handleAndroidHardwareBack = handleBackAction;
 
     const onPopState = (e: PopStateEvent) => {
       const outcome = handleBackAction();
@@ -603,10 +853,10 @@ export default function CRMPage() {
     window.addEventListener("popstate", onPopState);
 
     return () => {
-      delete (window as any).handleAndroidHardwareBack;
+      delete window.handleAndroidHardwareBack;
       window.removeEventListener("popstate", onPopState);
     };
-  }, []);
+  }, [setCurrentView]);
 
   // Push history state whenever a drawer or modal opens to capture browser edge-swipe back
   useEffect(() => {
@@ -791,7 +1041,8 @@ export default function CRMPage() {
 
       const res = await fetch(`/api/leads?${leadParams.toString()}`);
       if (res.status === 401) {
-        router.push("/login?reason=deactivated");
+        notifyNativeLogout();
+        router.push(buildLoginRedirectUrl("deactivated"));
         return;
       }
       const data: LeadsResponse = await res.json();
@@ -856,7 +1107,18 @@ export default function CRMPage() {
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [currentUser, page, getFilterQueryParams, router]);
+  }, [currentUser, page, getFilterQueryParams, router, buildLoginRedirectUrl]);
+
+  // Refresh leads quietly when returning from a native Android phone call
+  useEffect(() => {
+    const onCallReturned = () => {
+      if (currentView === "leads") {
+        fetchLeads(true);
+      }
+    };
+    window.addEventListener("dreamdesk:call-returned", onCallReturned);
+    return () => window.removeEventListener("dreamdesk:call-returned", onCallReturned);
+  }, [currentView, fetchLeads]);
 
   useEffect(() => {
     if (!currentUser || !viewHydrated || currentView !== "leads") return;
@@ -1845,6 +2107,11 @@ export default function CRMPage() {
         currentUser={currentUser}
         allowedViews={permissions?.allowedViews}
         onLogout={handleLogout}
+        onOpenCommandCenter={() => setIsCommandCenterOpen(true)}
+        onOpenUpdates={() => {
+          setSettingsSubTab("updates");
+          setCurrentView("settings");
+        }}
         onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
         onOpenApiKeys={() => setIsApiKeysOpen(true)}
         onOpenWorkspaceSettings={() => setIsWorkspaceSettingsOpen(true)}
@@ -1855,54 +2122,28 @@ export default function CRMPage() {
       {/* Main App Container */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Topbar */}
-        <header className="h-11 border-b border-border bg-card px-3 sm:px-4 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
-          {/* Left Header: Logo + View Title */}
-          <div className="flex items-center gap-2 min-w-0">
-            <h1 className="text-[13px] sm:text-[15px] font-semibold tracking-tight text-foreground capitalize flex items-center gap-2 truncate">
-              <img
-                src="/logo.png"
-                alt="DreamDesk CRM"
-                className="w-5 h-5 rounded-md object-contain shrink-0 bg-card p-0.5 ring-1 ring-border"
-              />
-              <span className="truncate max-w-[125px] sm:max-w-none">
-                {currentView === "leads" && `${workspaceConfig.entity_plural} Workspace`}
-                {currentView === "dashboard" && "Dashboard & Analytics"}
-                {currentView === "campaigns" && "Campaigns & Marketing Outreach"}
-                {currentView === "dispositions" && "Funnel & Call Outcomes"}
-                {currentView === "whatsapp" && "WhatsApp Inbox & Management"}
-                {currentView === "fields" && "Dynamic Schema & Fields Studio"}
-                {currentView === "tasks" && "Tasks & Daily Ops"}
-                {currentView === "team" && `${workspaceConfig.agent_plural} & Team Directory`}
-                {currentView === "assignments" && "Assignment Batches & Caller Reports"}
-                {currentView === "broadcasts" && "Broadcasts & Action Alerts"}
-                {currentView === "import" && "Batch CSV Ingestion & Field Mapping Studio"}
-                {currentView === "activity" && "Compliance & Activity Audit Trail"}
-                {currentView === "policies" && "Governance & CRM Policies"}
-              </span>
+        <header className="h-14 border-b border-border bg-card px-4 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          {/* Left Header: View Title */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <h1 className="text-[16px] sm:text-[18px] font-bold tracking-tight text-foreground truncate">
+              {currentView === "leads" && workspaceConfig.entity_plural}
+              {currentView === "dashboard" && "Analytics"}
+              {currentView === "broadcasts" && "Broadcasts"}
+              {currentView === "whatsapp" && "WhatsApp Inbox"}
+              {currentView === "tasks" && "Tasks & Callbacks"}
+              {currentView === "team" && workspaceConfig.agent_plural}
+              {currentView === "assignments" && "Assignments"}
+              {currentView === "settings" && "Settings"}
             </h1>
+            {currentView === "leads" && totalCount > 0 && (
+              <span className="hidden sm:inline-flex items-center text-xs font-mono font-medium text-muted-foreground tabular-nums">
+                {totalCount.toLocaleString()}
+              </span>
+            )}
           </div>
 
-          {/* Right Header Actions: User Info (Desktop) + Status + Notification + Theme Mode */}
+          {/* Right Header Actions: AI Copilot + Status + Notification + Theme Mode */}
           <div className="flex items-center gap-2 shrink-0">
-            {/* Desktop-only User Name & Designation */}
-            {currentUser && (
-              <div className="hidden md:flex items-center gap-2 pr-2.5 mr-0.5 border-r border-border/70">
-                <div
-                  className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-white text-xs shadow-2xs shrink-0"
-                  style={{ backgroundColor: currentUser.avatar_color || "#4f46e5" }}
-                >
-                  {currentUser.name.charAt(0)}
-                </div>
-                <div className="leading-tight text-right">
-                  <div className="text-xs font-bold text-foreground truncate max-w-[140px]">
-                    {currentUser.name}
-                  </div>
-                  <div className="text-[10px] text-muted-foreground capitalize font-medium">
-                    {currentUser.role.replace("_", " ")}
-                  </div>
-                </div>
-              </div>
-            )}
 
             {/* AI Copilot Trigger */}
             {currentUser && (
@@ -1914,6 +2155,42 @@ export default function CRMPage() {
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">AI Copilot</span>
+              </button>
+            )}
+
+            {/* Native App Only: Call Sync & Work SIM Live Status Pill */}
+            {isNativeShell && (
+              <button
+                type="button"
+                onClick={openCallSyncSetup}
+                title={formatNativeSyncSubtitle(nativeCallSyncStatus)}
+                aria-label="Call Sync and Work SIM Settings"
+                className={cn(
+                  "h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors",
+                  nativeSyncTone === "emerald"
+                    ? "border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                    : nativeSyncTone === "amber"
+                    ? "border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300"
+                    : "border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300"
+                )}
+              >
+                <span
+                  className={cn(
+                    "w-2 h-2 rounded-full shrink-0",
+                    nativeSyncTone === "emerald"
+                      ? "bg-emerald-500"
+                      : nativeSyncTone === "amber"
+                      ? "bg-amber-500 animate-pulse"
+                      : "bg-rose-500 animate-pulse"
+                  )}
+                />
+                <PhoneCall className="w-3 h-3 shrink-0" />
+                <span className="max-w-[54px] truncate">{nativeShortSim}</span>
+                {nativePendingCount > 0 && (
+                  <span className="px-1 py-0 rounded-full text-[10px] font-mono font-bold bg-amber-500 text-white leading-tight tabular-nums">
+                    {nativePendingCount > 99 ? "99+" : nativePendingCount}
+                  </span>
+                )}
               </button>
             )}
 
@@ -2009,6 +2286,7 @@ export default function CRMPage() {
                 onFilterStatus={(st) => setSelectedFacets((prev) => ({ ...prev, status: [st] }))}
                 onFilterUnassigned={() => setSelectedFacets((prev) => ({ ...prev, assigned_to: ["unassigned"] }))}
                 onManageTeam={() => setIsTeamModalOpen(true)}
+                onOpenCallSync={() => setCurrentView("settings")}
               />
 
               {/* Single Consolidated Command Bar */}
@@ -2144,29 +2422,28 @@ export default function CRMPage() {
             </WorkspaceErrorBoundary>
           )}
 
-          {/* VIEW 4A: DEDICATED CAMPAIGNS & SOURCES WORKSPACE */}
-          {currentView === "campaigns" && canAccessView("campaigns") && (
-            <WorkspaceErrorBoundary workspaceName="Campaigns & Marketing Outreach">
+          {/* VIEW 4A: BROADCASTS & ACTION ALERTS */}
+          {currentView === "broadcasts" && canAccessView("broadcasts") && (
+            <WorkspaceErrorBoundary workspaceName="Broadcasts & Action Alerts">
               <div className="max-w-7xl mx-auto">
-                <CampaignsWorkspace
-                  onFilterByCampaign={(campaignId, campaignName) => {
-                    setSelectedFacets({ campaign_id: [campaignId] });
-                    setCurrentView("leads");
+                <BroadcastsWorkspace
+                  currentUser={currentUser}
+                  onShowToast={showToast}
+                  onOpenWhatsAppSetup={() => {
+                    setSettingsSubTab("whatsapp_setup");
+                    setCurrentView("settings");
                   }}
-                  totalLeadsCount={totalCount}
-                />
-              </div>
-            </WorkspaceErrorBoundary>
-          )}
-
-          {/* VIEW 4B: ADMISSIONS PLAYBOOK & SMART OUTCOMES STUDIO */}
-          {currentView === "dispositions" && canAccessView("dispositions") && (
-            <WorkspaceErrorBoundary workspaceName="Admissions Playbook & Smart Outcomes">
-              <div className="max-w-7xl mx-auto">
-                <PlaybookStudioWorkspace
-                  onFilterByDisposition={(dispName) => {
-                    setSelectedFacets({ disposition: [dispName] });
-                    setCurrentView("leads");
+                  onSelectLeadById={async (leadId) => {
+                    const found = leads.find((l) => l.id === leadId);
+                    if (found) {
+                      setSelectedLeadForDetail(found);
+                      return;
+                    }
+                    const res = await fetch(`/api/leads/${leadId}`);
+                    if (res.ok) {
+                      const d = await res.json();
+                      if (d?.lead) setSelectedLeadForDetail(d.lead);
+                    }
                   }}
                 />
               </div>
@@ -2180,6 +2457,10 @@ export default function CRMPage() {
                 currentUser={currentUser}
                 users={users}
                 onShowToast={showToast}
+                onOpenSetup={() => {
+                  setSettingsSubTab("whatsapp_setup");
+                  setCurrentView("settings");
+                }}
                 onOpenLeadById={async (leadId) => {
                   const found = leads.find((l) => l.id === leadId);
                   if (found) {
@@ -2193,22 +2474,6 @@ export default function CRMPage() {
                   }
                 }}
               />
-            </WorkspaceErrorBoundary>
-          )}
-
-          {/* VIEW 4C: DEDICATED DYNAMIC SCHEMA & FIELDS STUDIO */}
-          {currentView === "fields" && canAccessView("fields") && (
-            <WorkspaceErrorBoundary workspaceName="Dynamic Schema & Fields Studio">
-              <div className="max-w-7xl mx-auto">
-                <SchemaStudioWorkspace
-                  schemaMeta={schemaMeta}
-                  onSchemaChange={() => {
-                    refreshSchema();
-                    fetchLeads(true);
-                  }}
-                  totalLeadsCount={totalCount}
-                />
-              </div>
             </WorkspaceErrorBoundary>
           )}
 
@@ -2280,23 +2545,32 @@ export default function CRMPage() {
             </WorkspaceErrorBoundary>
           )}
 
-          {/* VIEW 6C: BROADCASTS & ACTION ALERTS */}
-          {currentView === "broadcasts" && canAccessView("broadcasts") && (
-            <WorkspaceErrorBoundary workspaceName="Broadcasts & Action Alerts">
-              <BroadcastsWorkspace
-                currentUser={currentUser}
-                onShowToast={showToast}
-              />
-            </WorkspaceErrorBoundary>
-          )}
-
-          {/* VIEW 7: DEDICATED BATCH CSV INGESTION & FIELD MAPPING STUDIO */}
-          {currentView === "import" && canAccessView("import") && (
-            <WorkspaceErrorBoundary workspaceName="Batch Ingestion & Field Mapping">
+          {/* VIEW 7: SETTINGS HUB (OUTCOMES, FIELDS, IMPORT, POLICIES, ACTIVITY, SYSTEM) */}
+          {currentView === "settings" && canAccessView("settings") && (
+            <WorkspaceErrorBoundary workspaceName="Settings & Configuration">
               <div className="max-w-7xl mx-auto">
-                <ImportWorkspace
+                <SettingsHubWorkspace
+                  initialTab={settingsSubTab}
+                  onTabChange={setSettingsSubTab}
+                  currentUser={currentUser}
+                  users={users}
+                  canAccessView={canAccessView}
                   campaigns={campaigns}
                   schemaMeta={schemaMeta}
+                  totalLeadsCount={totalCount}
+                  workspaceConfig={workspaceConfig}
+                  onFilterByCampaign={(campaignId) => {
+                    setSelectedFacets({ campaign_id: [campaignId] });
+                    setCurrentView("leads");
+                  }}
+                  onFilterByDisposition={(dispName) => {
+                    setSelectedFacets({ disposition: [dispName] });
+                    setCurrentView("leads");
+                  }}
+                  onSchemaChange={() => {
+                    refreshSchema();
+                    fetchLeads(true);
+                  }}
                   onImportComplete={(count, newHeaders) => {
                     showToast(
                       `Imported ${count.toLocaleString()} leads! ${
@@ -2309,25 +2583,11 @@ export default function CRMPage() {
                     refreshCampaigns();
                   }}
                   onNavigateToLeads={() => setCurrentView("leads")}
+                  onShowToast={showToast}
+                  onOpenWorkspaceSettings={() => setIsWorkspaceSettingsOpen(true)}
+                  onOpenApiKeys={() => setIsApiKeysOpen(true)}
+                  onOpenDiagnostics={() => setIsDiagnosticsOpen(true)}
                 />
-              </div>
-            </WorkspaceErrorBoundary>
-          )}
-
-          {/* VIEW 8: DEDICATED AUDIT & ACTIVITY LOGS WORKSPACE */}
-          {currentView === "activity" && canAccessView("activity") && (
-            <WorkspaceErrorBoundary workspaceName="Compliance & Activity Audit Trail">
-              <div className="max-w-7xl mx-auto">
-                <ActivityWorkspace />
-              </div>
-            </WorkspaceErrorBoundary>
-          )}
-
-          {/* VIEW 9: DEDICATED GOVERNANCE & CRM POLICIES WORKSPACE */}
-          {currentView === "policies" && canAccessView("policies") && (
-            <WorkspaceErrorBoundary workspaceName="Governance & CRM Policies">
-              <div className="max-w-7xl mx-auto">
-                <PoliciesWorkspace />
               </div>
             </WorkspaceErrorBoundary>
           )}

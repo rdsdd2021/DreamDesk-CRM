@@ -9,11 +9,25 @@ import {
   ScrollView,
   ActivityIndicator,
   Alert,
+  Platform,
 } from "react-native";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import { useTheme } from "../context/ThemeContext";
+import { useWorkspace } from "../context/WorkspaceContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
-import { X, Clock, Check, PhoneOff, PhoneCall, Sparkles, Calendar } from "lucide-react-native";
+import { NativeCallSync } from "../services/nativeCallSync";
+import {
+  X,
+  Clock,
+  Check,
+  PhoneOff,
+  PhoneCall,
+  Sparkles,
+  Calendar,
+  ShieldCheck,
+  Zap,
+} from "lucide-react-native";
 
 interface SubDispositionOption {
   id: string;
@@ -26,6 +40,7 @@ interface DispositionOption {
   name: string;
   color?: string;
   category?: string;
+  category_behavior?: "positive" | "neutral" | "unreachable" | "negative";
   code?: string;
   score?: number;
   requires_callback?: number;
@@ -36,16 +51,18 @@ interface RapidLoggerModalProps {
   visible: boolean;
   leadId: number;
   studentName: string;
-  dispositions: DispositionOption[];
+  dispositions?: DispositionOption[];
   onClose: () => void;
   onSuccess: (updatedLead?: any) => void;
   initialDurationSeconds?: number;
+  verifiedFromCallLog?: boolean;
 }
 
-type CallbackPreset = "none" | "15m" | "1h" | "tom_10am" | "tom_4pm";
+type CallbackPreset = "none" | "15m" | "1h" | "tom_10am" | "tom_4pm" | "custom";
 
-function computeCallbackIso(preset: CallbackPreset): string | undefined {
+function computeCallbackIso(preset: CallbackPreset, customDate?: Date | null): string | undefined {
   if (preset === "none") return undefined;
+  if (preset === "custom" && customDate) return customDate.toISOString();
   const now = new Date();
   if (preset === "15m") return new Date(now.getTime() + 15 * 60 * 1000).toISOString();
   if (preset === "1h") return new Date(now.getTime() + 60 * 60 * 1000).toISOString();
@@ -60,28 +77,43 @@ export function RapidLoggerModal({
   visible,
   leadId,
   studentName,
-  dispositions,
+  dispositions: propDispositions,
   onClose,
   onSuccess,
   initialDurationSeconds = 0,
+  verifiedFromCallLog = false,
 }: RapidLoggerModalProps) {
   const { colors } = useTheme();
+  const { dispositions: wsDispositions, categories, sopRules } = useWorkspace();
+
+  const dispositions = useMemo<DispositionOption[]>(
+    () => (wsDispositions.length > 0 ? wsDispositions : propDispositions || []),
+    [wsDispositions, propDispositions]
+  );
+
   const [outcomeType, setOutcomeType] = useState<"connected" | "unreachable">("connected");
   const [selectedDispId, setSelectedDispId] = useState<string>("");
   const [selectedSubDispId, setSelectedSubDispId] = useState<string>("");
   const [callbackPreset, setCallbackPreset] = useState<CallbackPreset>("none");
+  const [customDate, setCustomDate] = useState<Date | null>(null);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"date" | "time">("date");
   const [notes, setNotes] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
+  const [draftingAi, setDraftingAi] = useState(false);
 
   useEffect(() => {
     if (visible) {
-      setOutcomeType("connected");
+      // Auto-select based on verified carrier duration (>=5s connected, <5s unreachable)
+      const autoUnreachable = verifiedFromCallLog && initialDurationSeconds < 5;
+      setOutcomeType(autoUnreachable ? "unreachable" : "connected");
       setSelectedDispId("");
       setSelectedSubDispId("");
       setCallbackPreset("none");
+      setCustomDate(null);
       setNotes("");
     }
-  }, [visible, leadId]);
+  }, [visible, leadId, verifiedFromCallLog, initialDurationSeconds]);
 
   const selectedDisposition = useMemo(
     () => dispositions.find((d) => d.id === selectedDispId) || null,
@@ -90,10 +122,58 @@ export function RapidLoggerModal({
 
   const subDispositions = selectedDisposition?.sub_dispositions || [];
 
+  const matchedSopRules = useMemo(() => {
+    if (!selectedDispId) return [];
+    return sopRules.filter(
+      (r) =>
+        (r.sub_disposition_id && r.sub_disposition_id === selectedSubDispId) ||
+        (!r.sub_disposition_id && r.disposition_id === selectedDispId)
+    );
+  }, [sopRules, selectedDispId, selectedSubDispId]);
+
+  const categoryBehaviorMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of categories) {
+      map.set(c.id, c.behavior);
+    }
+    return map;
+  }, [categories]);
+
+  const filteredDispositions = useMemo(() => {
+    return dispositions.filter((d) => {
+      const behavior = d.category_behavior || categoryBehaviorMap.get(d.category || "") || d.category;
+      const isUnreach = behavior === "unreachable";
+      return outcomeType === "unreachable" ? isUnreach : !isUnreach;
+    });
+  }, [dispositions, categoryBehaviorMap, outcomeType]);
+
   const formatDuration = (secs: number) => {
     const mins = Math.floor(secs / 60);
     const remSecs = secs % 60;
     return `${mins}m ${remSecs < 10 ? "0" : ""}${remSecs}s`;
+  };
+
+  const handleAiNoteDraft = async () => {
+    setDraftingAi(true);
+    try {
+      const { data, error } = await MobileApiClient.fetchJson<any>("/api/ai/lead-assist", {
+        method: "POST",
+        body: JSON.stringify({
+          leadId,
+          prompt: `Draft a concise 1-line call follow-up note for outcome: ${selectedDisposition?.name || outcomeType}.`,
+        }),
+      });
+      if (error) {
+        Alert.alert("AI Assist Unavailable", error.message);
+        return;
+      }
+      const suggestion = data?.suggestion || data?.reply || data?.text || data?.message;
+      if (suggestion && typeof suggestion === "string") {
+        setNotes(suggestion.trim());
+      }
+    } finally {
+      setDraftingAi(false);
+    }
   };
 
   const handleSaveOutcome = async () => {
@@ -102,9 +182,23 @@ export function RapidLoggerModal({
       return;
     }
 
+    const callbackAt = computeCallbackIso(callbackPreset, customDate);
+    if (selectedDisposition?.requires_callback === 1 && !callbackAt) {
+      Alert.alert(
+        "Callback Required",
+        `"${selectedDisposition.name}" requires scheduling a callback date/time.`
+      );
+      return;
+    }
+
     try {
       setSubmitting(true);
-      const callbackAt = computeCallbackIso(callbackPreset);
+      if (verifiedFromCallLog && NativeCallSync.isAvailable()) {
+        await Promise.race([
+          NativeCallSync.syncNow().catch(() => null),
+          new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]);
+      }
       const { data, error } = await MobileApiClient.fetchJson<{ success: boolean; lead?: any }>(
         `/api/leads/${leadId}/disposition`,
         {
@@ -134,20 +228,18 @@ export function RapidLoggerModal({
     }
   };
 
-  const filteredDispositions = dispositions.filter((d) => {
-    const isUnreach =
-      d.category === "unreachable" ||
-      d.code === "INVALID_NUM" ||
-      ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code || "");
-    return outcomeType === "unreachable" ? isUnreach : !isUnreach;
-  });
-
   const presets: { id: CallbackPreset; label: string }[] = [
     { id: "none", label: "No Callback" },
     { id: "15m", label: "+15 min" },
     { id: "1h", label: "+1 hour" },
     { id: "tom_10am", label: "Tom 10 AM" },
     { id: "tom_4pm", label: "Tom 4 PM" },
+    {
+      id: "custom",
+      label: customDate
+        ? customDate.toLocaleString([], { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+        : "Custom...",
+    },
   ];
 
   return (
@@ -162,7 +254,7 @@ export function RapidLoggerModal({
                 <Text style={[styles.sheetTitle, { color: colors.textPrimary }]}>Log Call Outcome</Text>
               </View>
               <Text style={[styles.subTitle, { color: colors.textMuted }]} numberOfLines={1}>
-                Lead: <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>{studentName}</Text>
+                <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>{studentName}</Text>
               </Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.closeBtn} hitSlop={Touch.hitSlop}>
@@ -171,12 +263,30 @@ export function RapidLoggerModal({
           </View>
 
           <ScrollView style={styles.scrollBody} showsVerticalScrollIndicator={false}>
-            {/* Call Duration */}
-            {initialDurationSeconds > 0 && (
-              <View style={[styles.durationBanner, { backgroundColor: colors.primaryMuted }]}>
-                <Clock size={18} color={colors.primaryLight} />
-                <Text style={[styles.durationText, { color: colors.primaryLight }]}>
-                  Detected Call Duration: {formatDuration(initialDurationSeconds)}
+            {/* Duration Banner */}
+            {(initialDurationSeconds > 0 || verifiedFromCallLog) && (
+              <View
+                style={[
+                  styles.durationBanner,
+                  {
+                    backgroundColor: verifiedFromCallLog ? colors.successMuted : colors.primaryMuted,
+                  },
+                ]}
+              >
+                {verifiedFromCallLog ? (
+                  <ShieldCheck size={18} color={colors.success} />
+                ) : (
+                  <Clock size={18} color={colors.primaryLight} />
+                )}
+                <Text
+                  style={[
+                    styles.durationText,
+                    { color: verifiedFromCallLog ? colors.success : colors.primaryLight },
+                  ]}
+                >
+                  {verifiedFromCallLog
+                    ? `Verified Carrier Duration: ${formatDuration(initialDurationSeconds)}`
+                    : `Detected Call Duration: ${formatDuration(initialDurationSeconds)}`}
                 </Text>
               </View>
             )}
@@ -199,12 +309,7 @@ export function RapidLoggerModal({
                 ]}
               >
                 <PhoneCall size={18} color={outcomeType === "connected" ? colors.success : colors.textSecondary} />
-                <Text
-                  style={[
-                    styles.outcomeToggleText,
-                    { color: outcomeType === "connected" ? colors.success : colors.textSecondary },
-                  ]}
-                >
+                <Text style={[styles.outcomeToggleText, { color: outcomeType === "connected" ? colors.success : colors.textSecondary }]}>
                   Connected
                 </Text>
               </TouchableOpacity>
@@ -224,12 +329,7 @@ export function RapidLoggerModal({
                 ]}
               >
                 <PhoneOff size={18} color={outcomeType === "unreachable" ? colors.danger : colors.textSecondary} />
-                <Text
-                  style={[
-                    styles.outcomeToggleText,
-                    { color: outcomeType === "unreachable" ? colors.danger : colors.textSecondary },
-                  ]}
-                >
+                <Text style={[styles.outcomeToggleText, { color: outcomeType === "unreachable" ? colors.danger : colors.textSecondary }]}>
                   Unreachable
                 </Text>
               </TouchableOpacity>
@@ -256,12 +356,7 @@ export function RapidLoggerModal({
                     ]}
                   >
                     <View style={[styles.dispDot, { backgroundColor: disp.color || colors.primary }]} />
-                    <Text
-                      style={[
-                        styles.dispChipText,
-                        { color: isSelected ? colors.primaryLight : colors.textPrimary },
-                      ]}
-                    >
+                    <Text style={[styles.dispChipText, { color: isSelected ? colors.primaryLight : colors.textPrimary }]}>
                       {disp.name}
                     </Text>
                     {isSelected && <Check size={16} color={colors.primaryLight} />}
@@ -270,12 +365,10 @@ export function RapidLoggerModal({
               })}
             </View>
 
-            {/* 2b. Sub-Dispositions (Reason Chips) */}
+            {/* Sub-Dispositions */}
             {subDispositions.length > 0 && (
               <>
-                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>
-                  REASON (OPTIONAL)
-                </Text>
+                <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>REASON (OPTIONAL)</Text>
                 <View style={styles.dispGrid}>
                   {subDispositions.map((sub) => {
                     const active = selectedSubDispId === sub.id;
@@ -291,12 +384,7 @@ export function RapidLoggerModal({
                           },
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.subChipText,
-                            { color: active ? colors.primaryLight : colors.textSecondary },
-                          ]}
-                        >
+                        <Text style={[styles.subChipText, { color: active ? colors.primaryLight : colors.textSecondary }]}>
                           {sub.name}
                         </Text>
                       </TouchableOpacity>
@@ -306,11 +394,26 @@ export function RapidLoggerModal({
               </>
             )}
 
+            {/* Dynamic SOP Auto-Task Preview */}
+            {matchedSopRules.length > 0 && (
+              <View style={[styles.sopBanner, { backgroundColor: colors.infoMuted, borderColor: colors.info + "44" }]}>
+                <Zap size={15} color={colors.info} />
+                <View style={{ flex: 1 }}>
+                  {matchedSopRules.map((rule) => (
+                    <Text key={rule.id} style={[styles.sopText, { color: colors.info }]}>
+                      Auto-creates task: {rule.title}
+                      {rule.sla_hours ? ` · ${rule.sla_hours}h SLA` : ""}
+                    </Text>
+                  ))}
+                </View>
+              </View>
+            )}
+
             {/* 3. Schedule Callback */}
             <View style={styles.callbackLabelRow}>
               <Calendar size={14} color={colors.textMuted} />
               <Text style={[styles.sectionLabel, { color: colors.textMuted, marginBottom: 0, marginTop: 0 }]}>
-                3. SCHEDULE CALLBACK
+                3. SCHEDULE CALLBACK{selectedDisposition?.requires_callback === 1 ? " *" : ""}
               </Text>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.presetsScroll}>
@@ -319,7 +422,15 @@ export function RapidLoggerModal({
                 return (
                   <TouchableOpacity
                     key={p.id}
-                    onPress={() => setCallbackPreset(p.id)}
+                    onPress={() => {
+                      if (p.id === "custom") {
+                        setCallbackPreset("custom");
+                        setPickerMode("date");
+                        setShowDatePicker(true);
+                      } else {
+                        setCallbackPreset(p.id);
+                      }
+                    }}
                     style={[
                       styles.presetChip,
                       {
@@ -328,12 +439,7 @@ export function RapidLoggerModal({
                       },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.presetChipText,
-                        { color: isSelected ? colors.warning : colors.textSecondary },
-                      ]}
-                    >
+                    <Text style={[styles.presetChipText, { color: isSelected ? colors.warning : colors.textSecondary }]}>
                       {p.label}
                     </Text>
                   </TouchableOpacity>
@@ -341,16 +447,58 @@ export function RapidLoggerModal({
               })}
             </ScrollView>
 
-            {/* 4. Notes */}
-            <Text style={[styles.sectionLabel, { color: colors.textMuted }]}>4. CALL NOTES</Text>
+            {showDatePicker && (
+              <DateTimePicker
+                value={customDate || new Date(Date.now() + 3600 * 1000)}
+                mode={pickerMode}
+                display={Platform.OS === "ios" ? "spinner" : "default"}
+                minimumDate={new Date()}
+                onChange={(_evt, selected) => {
+                  if (!selected) {
+                    setShowDatePicker(false);
+                    return;
+                  }
+                  if (pickerMode === "date") {
+                    setCustomDate(selected);
+                    setShowDatePicker(Platform.OS === "ios");
+                    if (Platform.OS === "android") {
+                      setPickerMode("time");
+                      setShowDatePicker(true);
+                    }
+                  } else {
+                    const base = customDate || new Date();
+                    base.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
+                    setCustomDate(new Date(base));
+                    setShowDatePicker(false);
+                  }
+                }}
+              />
+            )}
+
+            {/* 4. Call Notes + AI Helper */}
+            <View style={styles.notesHeader}>
+              <Text style={[styles.sectionLabel, { color: colors.textMuted, marginTop: 0, marginBottom: 0 }]}>
+                4. CALL NOTES
+              </Text>
+              <TouchableOpacity
+                onPress={handleAiNoteDraft}
+                disabled={draftingAi}
+                style={[styles.aiBtn, { backgroundColor: colors.primaryMuted }]}
+              >
+                {draftingAi ? (
+                  <ActivityIndicator size="small" color={colors.primaryLight} />
+                ) : (
+                  <>
+                    <Sparkles size={12} color={colors.primaryLight} />
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: colors.primaryLight }}>AI Draft</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
             <TextInput
               style={[
                 styles.notesInput,
-                {
-                  backgroundColor: colors.background,
-                  borderColor: colors.border,
-                  color: colors.textPrimary,
-                },
+                { backgroundColor: colors.background, borderColor: colors.border, color: colors.textPrimary },
               ]}
               placeholder="Write key takeaways from this call..."
               placeholderTextColor={colors.textMuted}
@@ -363,15 +511,11 @@ export function RapidLoggerModal({
             <View style={{ height: 24 }} />
           </ScrollView>
 
-          {/* Save Footer */}
+          {/* Footer */}
           <View style={[styles.footer, { borderTopColor: colors.border }]}>
-            <TouchableOpacity
-              onPress={onClose}
-              style={[styles.cancelBtn, { backgroundColor: colors.cardMuted }]}
-            >
+            <TouchableOpacity onPress={onClose} style={[styles.cancelBtn, { backgroundColor: colors.cardMuted }]}>
               <Text style={[styles.cancelBtnText, { color: colors.textSecondary }]}>Cancel</Text>
             </TouchableOpacity>
-
             <TouchableOpacity
               onPress={handleSaveOutcome}
               disabled={submitting}
@@ -418,88 +562,70 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   durationText: { fontSize: Typography.label, fontWeight: "700" },
-  sectionLabel: {
-    fontSize: Typography.caption,
-    fontWeight: "700",
-    letterSpacing: 0.6,
-    marginBottom: 10,
-    marginTop: 10,
-  },
-  outcomeRow: { flexDirection: "row", gap: 10, marginBottom: 14 },
+  sectionLabel: { fontSize: 12, fontWeight: "800", letterSpacing: 0.6, marginTop: 14, marginBottom: 8 },
+  outcomeRow: { flexDirection: "row", gap: 10 },
   outcomeToggleBtn: {
     flex: 1,
-    height: Touch.ctaHeight,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    minHeight: Touch.minHeight,
     borderRadius: 12,
     borderWidth: 1.5,
   },
-  outcomeToggleText: { fontSize: Typography.body, fontWeight: "700" },
-  dispGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 14 },
+  outcomeToggleText: { fontSize: 15, fontWeight: "700" },
+  dispGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   dispChip: {
-    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 14,
+    gap: 7,
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    gap: 8,
+    borderRadius: 10,
+    borderWidth: 1.5,
   },
-  dispDot: { width: 9, height: 9, borderRadius: 5 },
-  dispChipText: { fontSize: Typography.label, fontWeight: "700" },
-  subChip: {
-    minHeight: 40,
+  dispDot: { width: 8, height: 8, borderRadius: 4 },
+  dispChipText: { fontSize: 14, fontWeight: "700" },
+  subChip: { paddingHorizontal: 11, paddingVertical: 7, borderRadius: 8, borderWidth: 1 },
+  subChipText: { fontSize: 13, fontWeight: "600" },
+  sopBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    justifyContent: "center",
+    marginTop: 12,
   },
-  subChipText: { fontSize: Typography.label, fontWeight: "600" },
-  callbackLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 10, marginBottom: 10 },
-  presetsScroll: { gap: 8, paddingBottom: 12 },
-  presetChip: {
-    minHeight: 42,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    borderWidth: 1,
-    justifyContent: "center",
-  },
-  presetChipText: { fontSize: Typography.label, fontWeight: "600" },
+  sopText: { fontSize: 12, fontWeight: "700" },
+  callbackLabelRow: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: 14, marginBottom: 8 },
+  presetsScroll: { gap: 8, paddingBottom: 4 },
+  presetChip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1 },
+  presetChipText: { fontSize: 13, fontWeight: "700" },
+  notesHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14, marginBottom: 8 },
+  aiBtn: { flexDirection: "row", alignItems: "center", gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
   notesInput: {
-    borderRadius: 14,
     borderWidth: 1,
-    padding: 14,
-    fontSize: Typography.body,
-    minHeight: 90,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    minHeight: 84,
     textAlignVertical: "top",
   },
-  footer: {
-    flexDirection: "row",
-    padding: Spacing.lg,
-    gap: 12,
-    borderTopWidth: 1,
-  },
-  cancelBtn: {
-    height: Touch.ctaHeight,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  cancelBtnText: { fontSize: Typography.body, fontWeight: "600" },
+  footer: { flexDirection: "row", gap: 10, padding: Spacing.md, borderTopWidth: 1 },
+  cancelBtn: { paddingHorizontal: 18, minHeight: Touch.minHeight, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  cancelBtnText: { fontSize: 15, fontWeight: "700" },
   saveBtn: {
     flex: 1,
-    height: Touch.ctaHeight,
-    borderRadius: 12,
     flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
     gap: 8,
+    minHeight: Touch.minHeight,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
-  saveBtnText: { color: "#ffffff", fontSize: Typography.body, fontWeight: "800" },
+  saveBtnText: { color: "#fff", fontSize: 15, fontWeight: "800" },
 });

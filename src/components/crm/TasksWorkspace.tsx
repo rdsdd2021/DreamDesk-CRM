@@ -33,6 +33,7 @@ import { WorkTasksBoard } from "@/components/crm/WorkTasksBoard";
 import { CallSyncPanel } from "@/components/crm/CallSyncPanel";
 import { WorkTasksPrintReport } from "@/components/crm/WorkTasksPrintReport";
 import { DailyCheckinBanner } from "@/components/crm/DailyCheckinBanner";
+import { CallbacksRail } from "@/components/crm/CallbacksRail";
 
 export interface UnifiedTaskItem {
   id: number;
@@ -103,7 +104,7 @@ export function TasksWorkspace({
     roleMode === "counselor" && activeCounselorId ? activeCounselorId : "all"
   );
   const [selectedPriority, setSelectedPriority] = useState<string>("all");
-  const [activeTab, setActiveTab] = useState<"today" | "overdue" | "upcoming" | "completed" | "all">("today");
+  const [activeTab, setActiveTab] = useState<"action_needed" | "today" | "overdue" | "upcoming" | "completed" | "all">("action_needed");
   const [taskMode, setTaskMode] = useState<"calling" | "work">("calling");
   const [completingTaskId, setCompletingTaskId] = useState<number | null>(null);
   const [dialingTaskId, setDialingTaskId] = useState<number | null>(null);
@@ -225,8 +226,12 @@ export function TasksWorkspace({
   const completedList = filterTasks(tasksData.completed);
   const allList = [...overdueList, ...todayList, ...upcomingList, ...completedList];
 
+  const actionNeededList = [...overdueList, ...todayList];
+
   const getListForCurrentTab = () => {
     switch (activeTab) {
+      case "action_needed":
+        return actionNeededList;
       case "overdue":
         return overdueList;
       case "today":
@@ -416,11 +421,29 @@ export function TasksWorkspace({
       {taskMode === "work" ? (
         <WorkTasksBoard roleMode={roleMode} users={users} />
       ) : (
-        <>
-      {/* Filter Toolbar */}
-      <div className="bg-card border border-border rounded-lg p-2 shadow-none flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_330px] gap-5 items-start">
+        <div className="space-y-3 min-w-0">
+      {/* Filter Toolbar (2 stacked rows so tabs never clip next to Callbacks rail) */}
+      <div className="bg-card border border-border rounded-xl p-2.5 shadow-none flex flex-col gap-2">
         {/* Tab Pills */}
-        <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-md border border-border w-full md:w-auto overflow-x-auto">
+        <div className="flex items-center gap-1 p-0.5 bg-muted/40 rounded-lg border border-border w-full overflow-x-auto flex-wrap sm:flex-nowrap">
+          <button
+            onClick={() => setActiveTab("action_needed")}
+            className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
+              activeTab === "action_needed"
+                ? "bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] border border-[var(--brand-orange)]/30 font-semibold"
+                : "text-muted-foreground hover:text-foreground border border-transparent"
+            }`}
+          >
+            <span>Action Needed</span>
+            <Badge
+              variant={tasksData.overdue.length > 0 ? "destructive" : "secondary"}
+              className="text-[10px] font-mono tabular-nums h-4 px-1"
+            >
+              {tasksData.overdue.length + tasksData.today.length}
+            </Badge>
+          </button>
+
           <button
             onClick={() => setActiveTab("today")}
             className={`h-7 px-2.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5 shrink-0 ${
@@ -710,7 +733,23 @@ export function TasksWorkspace({
           })}
         </div>
       )}
-        </>
+        </div>
+        <div className="print:hidden">
+          <CallbacksRail
+            overdue={overdueList}
+            today={todayList}
+            upcoming={upcomingList}
+            onCallLead={(leadId, taskId) => handleTaskCall(leadId, taskId)}
+            onOpenLead={onSelectLeadById}
+            onCompleteTask={(taskId) => {
+              const found = allList.find((t) => t.id === taskId);
+              if (found) handleCompleteTask(found);
+            }}
+            completingTaskId={completingTaskId}
+            dialingTaskId={dialingTaskId}
+          />
+        </div>
+        </div>
       )}
     </div>
   );

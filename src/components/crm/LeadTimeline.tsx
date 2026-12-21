@@ -42,6 +42,8 @@ import {
   PhoneOff,
 } from "lucide-react";
 
+export type TabFilter = "all" | "calls" | "whatsapp" | "notes" | "system";
+
 interface LeadTimelineProps {
   lead: Lead;
   activities: LeadActivity[];
@@ -52,9 +54,8 @@ interface LeadTimelineProps {
   dispositions?: Disposition[];
   onDispositionAttached?: (updatedLead?: Lead) => void;
   scoringConfig?: LeadScoringPolicyConfig | null;
+  filter?: TabFilter;
 }
-
-type TabFilter = "all" | "calls" | "whatsapp" | "notes" | "system";
 
 type SessionEntry =
   | {
@@ -740,6 +741,7 @@ export function LeadTimeline({
   dispositions,
   onDispositionAttached,
   scoringConfig,
+  filter = "all",
 }: LeadTimelineProps) {
   const cfg = scoringConfig as (LeadScoringPolicyConfig & {
     points_per_vb_answered?: number;
@@ -752,7 +754,6 @@ export function LeadTimeline({
   const vbAnsweredPts = Number(cfg?.points_per_vb_answered ?? 3);
   const vbDtmfPts = Number(cfg?.points_per_vb_dtmf ?? 8);
   const attemptPenalty = Number(cfg?.attempt_penalty ?? 5);
-  const [filter, setFilter] = useState<TabFilter>("all");
   const [search, setSearch] = useState("");
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
@@ -1091,28 +1092,6 @@ export function LeadTimeline({
     });
   };
 
-  const stats = useMemo(() => {
-    let calls = 0;
-    let connected = 0;
-    let whatsapp = 0;
-    let notes = 0;
-    let system = 0;
-    for (const a of activities) {
-      if (a.activity_type === "call") {
-        calls++;
-        const m = parseMeta(a.metadata);
-        if ((m?.duration_sec || 0) > 0) connected++;
-      } else if (a.activity_type === "whatsapp" || a.activity_type === "communication") {
-        whatsapp++;
-      } else if (a.activity_type === "note") {
-        notes++;
-      } else if (isSystemNoise(a) || ["assigned", "stage_change", "created"].includes(a.activity_type)) {
-        system++;
-      }
-    }
-    return { calls, connected, whatsapp, notes, system };
-  }, [activities]);
-
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return activities
@@ -1191,18 +1170,10 @@ export function LeadTimeline({
     }
   };
 
-  const filterTabs: { key: TabFilter; label: string; count?: number }[] = [
-    { key: "all", label: "All", count: activities.length },
-    { key: "calls", label: "Calls", count: stats.calls },
-    { key: "whatsapp", label: "WhatsApp", count: stats.whatsapp },
-    { key: "notes", label: "Notes", count: stats.notes },
-    { key: "system", label: "System", count: stats.system },
-  ];
-
   return (
     <div className="space-y-3">
-      {/* Compact Search + Quick Note + Filter Strip */}
-      <div className="rounded-lg border border-border bg-card shadow-none px-3 py-2 space-y-2">
+      {/* Compact Search + Quick Note Strip */}
+      <div className="rounded-lg border border-border bg-card shadow-none px-3 py-2">
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
           <div className="relative w-full sm:w-[170px] shrink-0">
             <Search className="w-3 h-3 absolute left-2 top-2 text-muted-foreground" />
@@ -1236,38 +1207,6 @@ export function LeadTimeline({
           >
             <RotateCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           </Button>
-        </div>
-
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1 flex-wrap">
-          {filterTabs.map((tab) => {
-            const active = filter === tab.key;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => setFilter(tab.key)}
-                className={cn(
-                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer border",
-                  active
-                    ? "bg-foreground text-background border-foreground"
-                    : "bg-muted/40 text-muted-foreground border-border/70 hover:bg-muted hover:text-foreground"
-                )}
-              >
-                <span>{tab.label}</span>
-                {typeof tab.count === "number" && (
-                  <span
-                    className={cn(
-                      "text-[10px] tabular-nums px-1 rounded-full",
-                      active ? "bg-background/20 text-background" : "bg-background/80 text-muted-foreground"
-                    )}
-                  >
-                    {tab.count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
         </div>
       </div>
 
@@ -1982,6 +1921,16 @@ export function LeadTimeline({
                             {actValueLabel && !isWaSession && (
                               <Badge variant="outline" className="text-[11px] h-4 px-1.5 py-0 rounded-md border-border font-normal tabular-nums capitalize">
                                 {actValueLabel}
+                              </Badge>
+                            )}
+                            {(meta?.source === "wa_broadcast" || meta?.source === "wa_broadcast_reply") && (
+                              <Badge
+                                variant="outline"
+                                className="text-[10px] h-4 px-1.5 py-0 rounded-full border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold"
+                              >
+                                {meta.source === "wa_broadcast_reply"
+                                  ? "WA Broadcast Reply"
+                                  : `WA Broadcast · ${meta.wa_broadcast_status || "sent"}`}
                               </Badge>
                             )}
                             {isWaSession && (

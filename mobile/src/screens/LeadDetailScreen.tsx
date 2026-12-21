@@ -13,11 +13,14 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTheme } from "../context/ThemeContext";
+import { useWorkspace } from "../context/WorkspaceContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { MobileLead } from "../components/LeadCard";
 import { RapidLoggerModal } from "../components/RapidLoggerModal";
 import { WhatsAppChatModal } from "../components/WhatsAppChatModal";
+import { AudioPlayerCard } from "../components/AudioPlayerCard";
+import { DynamicFieldRenderer } from "../components/DynamicFieldRenderer";
 import { useCallTracker } from "../hooks/useCallTracker";
 import {
   PhoneCall,
@@ -68,6 +71,12 @@ export function LeadDetailScreen({ route }: any) {
   const { leadId } = route.params;
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
+  const {
+    schemaFields: wsSchemaFields,
+    stages: wsStages,
+    dispositions: wsDispositions,
+    syncVersion,
+  } = useWorkspace();
 
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
   const [lead, setLead] = useState<MobileLead | null>(null);
@@ -75,9 +84,10 @@ export function LeadDetailScreen({ route }: any) {
   const [calls, setCalls] = useState<CallLogItem[]>([]);
   const [unlinkedCalls, setUnlinkedCalls] = useState<CallLogItem[]>([]);
   const [showOtherPhones, setShowOtherPhones] = useState(false);
-  const [stages, setStages] = useState<string[]>(DEFAULT_STAGES);
-  const [dispositions, setDispositions] = useState<any[]>([]);
+  const [stages, setStages] = useState<string[]>(wsStages.length > 0 ? wsStages : DEFAULT_STAGES);
+  const [dispositions, setDispositions] = useState<any[]>(wsDispositions);
   const [schemaFields, setSchemaFields] = useState<{ key: string; label: string }[]>([]);
+  const [callVerified, setCallVerified] = useState(false);
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -100,47 +110,52 @@ export function LeadDetailScreen({ route }: any) {
   const [callDuration, setCallDuration] = useState(0);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
 
-  const { startCall } = useCallTracker((_id, _name, durationSec) => {
+  const { startCall } = useCallTracker((_id, _name, durationSec, meta) => {
     setCallDuration(durationSec);
+    setCallVerified(Boolean(meta?.verifiedFromCallLog));
     setIsRapidLoggerOpen(true);
   });
+
+  useEffect(() => {
+    if (wsStages.length > 0) setStages(wsStages);
+  }, [wsStages]);
+
+  useEffect(() => {
+    if (wsDispositions.length > 0) setDispositions(wsDispositions);
+  }, [wsDispositions]);
+
+  useEffect(() => {
+    if (wsSchemaFields.length > 0) {
+      setSchemaFields(wsSchemaFields.map((f) => ({ key: f.key_name, label: f.display_label })));
+    }
+  }, [wsSchemaFields]);
 
   const fetchLeadDetails = useCallback(async (isPull = false) => {
     try {
       if (!isPull && !lead) setLoading(true);
-      const [leadRes, dispRes, actRes, catRes, callsRes, schemaRes] = await Promise.all([
-        MobileApiClient.fetchJson<{ lead: MobileLead; tags?: string[] }>(`/api/leads/${leadId}`),
-        MobileApiClient.fetchJson<any[]>("/api/dispositions"),
-        MobileApiClient.fetchJson<{ activities: ActivityItem[] }>(`/api/leads/${leadId}/activities`),
-        MobileApiClient.fetchJson<{ categories?: { label: string; target_status?: string }[] }>(
-          "/api/dispositions/categories"
-        ),
-        MobileApiClient.fetchJson<{ calls?: CallLogItem[]; unlinked?: CallLogItem[] }>(
-          `/api/leads/${leadId}/calls?include_unlinked=1`
-        ),
-        MobileApiClient.fetchJson<{ fields?: { key: string; label: string }[] }>("/api/schema"),
-      ]);
-
-      if (leadRes.data?.lead) {
-        setLead(leadRes.data.lead);
-        const leadTags = (leadRes.data.lead as any).tags || leadRes.data.tags;
+      const bundleRes = await MobileApiClient.fetchJson<any>(`/api/leads/${leadId}/full`);
+      if (bundleRes.data?.lead) {
+        const b = bundleRes.data;
+        setLead(b.lead);
+        const leadTags = b.lead.tags || b.tags;
         if (Array.isArray(leadTags)) setTags(leadTags);
+        if (Array.isArray(b.activities)) setActivities(b.activities);
+        if (Array.isArray(b.calls)) {
+          setCalls(
+            b.calls.map((c: any) => ({
+              ...c,
+              phone_number: c.contact_number || c.phone_number,
+              call_at: c.call_time_ist || c.call_timestamp || c.call_at,
+            }))
+          );
+        }
       }
-      if (Array.isArray(dispRes.data)) setDispositions(dispRes.data);
-      if (Array.isArray(actRes.data?.activities)) setActivities(actRes.data.activities);
-      if (catRes.data?.categories && catRes.data.categories.length > 0) {
-        const dynamicStages = Array.from(
-          new Set(["New", ...catRes.data.categories.map((c) => c.target_status || c.label).filter(Boolean)])
-        );
-        setStages(dynamicStages);
-      }
-      if (callsRes.data) {
-        if (Array.isArray(callsRes.data.calls)) setCalls(callsRes.data.calls);
-        if (Array.isArray(callsRes.data.unlinked)) setUnlinkedCalls(callsRes.data.unlinked);
-      }
-      if (Array.isArray(schemaRes.data?.fields)) {
-        setSchemaFields(schemaRes.data.fields);
-      }
+      // Check unlinked calls silently for link action
+      MobileApiClient.fetchJson<{ calls?: CallLogItem[]; unlinked?: CallLogItem[] }>(
+        `/api/leads/${leadId}/calls?include_unlinked=1`
+      ).then(({ data }) => {
+        if (data && Array.isArray(data.unlinked)) setUnlinkedCalls(data.unlinked);
+      }).catch(() => {});
     } catch {
       Alert.alert("Error", "Could not load lead profile");
     } finally {
@@ -151,7 +166,7 @@ export function LeadDetailScreen({ route }: any) {
 
   useEffect(() => {
     fetchLeadDetails();
-  }, [fetchLeadDetails]);
+  }, [fetchLeadDetails, syncVersion]);
 
   const handleStageChange = async (newStage: string) => {
     if (!lead || lead.status === newStage) return;
@@ -634,15 +649,7 @@ export function LeadDetailScreen({ route }: any) {
                       {c.call_at}
                     </Text>
                     {c.recording_url ? (
-                      <TouchableOpacity
-                        onPress={() => Linking.openURL(c.recording_url!)}
-                        style={[styles.playRecBtn, { backgroundColor: colors.primaryMuted }]}
-                      >
-                        <Play size={15} color={colors.primaryLight} />
-                        <Text style={[styles.playRecText, { color: colors.primaryLight }]}>
-                          Play Recording
-                        </Text>
-                      </TouchableOpacity>
+                      <AudioPlayerCard recordingUrl={c.recording_url} compact />
                     ) : null}
                   </View>
                 );
@@ -727,67 +734,36 @@ export function LeadDetailScreen({ route }: any) {
         {/* TAB 4: DETAILS (DYNAMIC CUSTOM FIELDS) */}
         {activeTab === "details" && (
           <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Lead Details</Text>
-            {detailEntries.length === 0 ? (
+            <Text style={[styles.sectionTitle, { color: colors.textPrimary }]}>Dynamic Fields</Text>
+            {wsSchemaFields.length === 0 ? (
               <Text style={[styles.emptyText, { color: colors.textMuted }]}>
                 No custom fields configured.
               </Text>
             ) : (
-              detailEntries.map((item) => {
-                const isEditing = editingField === item.key;
+              wsSchemaFields.map((field) => {
+                const rawAttrs =
+                  lead.raw_attributes && typeof lead.raw_attributes === "object"
+                    ? lead.raw_attributes
+                    : {};
+                const currentVal = rawAttrs[field.key_name] ?? (lead as any)[field.key_name];
                 return (
-                  <View
-                    key={item.key}
-                    style={[styles.detailRow, { borderBottomColor: colors.border }]}
-                  >
-                    <Text style={[styles.detailLabel, { color: colors.textMuted }]}>
-                      {item.label}
-                    </Text>
-                    {isEditing ? (
-                      <View style={styles.editFieldRow}>
-                        <TextInput
-                          value={editingValue}
-                          onChangeText={setEditingValue}
-                          style={[
-                            styles.editFieldInput,
-                            {
-                              backgroundColor: colors.background,
-                              borderColor: colors.primary,
-                              color: colors.textPrimary,
-                            },
-                          ]}
-                          autoFocus
-                        />
-                        <TouchableOpacity
-                          onPress={() => handleSaveCustomField(item.key)}
-                          style={[styles.iconSaveBtn, { backgroundColor: colors.success }]}
-                        >
-                          <Check size={18} color="#ffffff" />
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                          onPress={() => setEditingField(null)}
-                          style={[styles.iconSaveBtn, { backgroundColor: colors.cardMuted }]}
-                        >
-                          <X size={18} color={colors.textSecondary} />
-                        </TouchableOpacity>
-                      </View>
-                    ) : (
-                      <View style={styles.detailValueRow}>
-                        <Text style={[styles.detailValue, { color: colors.textPrimary }]}>
-                          {item.value || "—"}
-                        </Text>
-                        <TouchableOpacity
-                          onPress={() => {
-                            setEditingField(item.key);
-                            setEditingValue(item.value);
-                          }}
-                          hitSlop={Touch.hitSlop}
-                        >
-                          <Edit3 size={16} color={colors.textMuted} />
-                        </TouchableOpacity>
-                      </View>
-                    )}
-                  </View>
+                  <DynamicFieldRenderer
+                    key={field.key_name}
+                    field={field}
+                    value={currentVal}
+                    mode="inline-edit"
+                    onSave={async (nextVal) => {
+                      const { error } = await MobileApiClient.fetchJson(`/api/leads/${lead.id}/field`, {
+                        method: "PATCH",
+                        body: JSON.stringify({ field: field.key_name, value: nextVal }),
+                      });
+                      if (error) {
+                        Alert.alert("Update Failed", error.message);
+                      } else {
+                        fetchLeadDetails(true);
+                      }
+                    }}
+                  />
                 );
               })
             )}
@@ -801,6 +777,7 @@ export function LeadDetailScreen({ route }: any) {
         studentName={lead.name}
         dispositions={dispositions}
         initialDurationSeconds={callDuration}
+        verifiedFromCallLog={callVerified}
         onClose={() => setIsRapidLoggerOpen(false)}
         onSuccess={() => fetchLeadDetails(true)}
       />

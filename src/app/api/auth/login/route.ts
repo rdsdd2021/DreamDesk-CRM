@@ -45,6 +45,7 @@ export async function POST(request: NextRequest) {
       success: true,
       user,
       permissions,
+      sessionId: session.sessionId,
       expiresAt: session.expiresAt,
     });
 

@@ -1,6 +1,6 @@
 {
   "name": "dreamdesk-crm",
-  "version": "0.1.0",
+  "version": "2.2.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -10,7 +10,10 @@
     "mobile": "npm --prefix mobile start",
     "mobile:android": "npm --prefix mobile run android",
     "seed": "node scripts/seed.mjs",
-    "seed:reset": "node scripts/seed.mjs --reset"
+    "seed:reset": "node scripts/seed.mjs --reset",
+    "db:maintain": "node scripts/db-maintain.mjs",
+    "db:normalize": "node scripts/db-maintain.mjs --normalize",
+    "start:prod": "node scripts/db-maintain.mjs && next start"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

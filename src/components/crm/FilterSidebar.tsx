@@ -865,7 +865,7 @@ export function FilterSidebar({
       {showFieldsGroup && dynamicFacets.length > 0 && (
         <div className="pt-1 space-y-1.5">
           <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Dynamic Fields</span>
+            <span>Lead Details</span>
             <span className="text-[10px] font-mono text-muted-foreground/70">
               {dynamicFacets.length} fields
             </span>
@@ -890,12 +890,12 @@ export function FilterSidebar({
             </div>
             <div className="flex items-center gap-1.5 truncate">
               <span className="font-bold text-sm tracking-tight text-foreground truncate">
-                Filters & Facets
+                Filters
               </span>
               {activeFiltersCount > 0 && (
                 <Badge
                   variant="secondary"
-                  className="h-4.5 px-1.5 text-[10px] bg-primary text-primary-foreground font-bold rounded-full shrink-0"
+                  className="h-4.5 px-1.5 text-[10px] bg-[var(--brand-orange)] text-white font-bold rounded-full shrink-0"
                 >
                   {activeFiltersCount}
                 </Badge>
@@ -1141,17 +1141,17 @@ export function FilterSidebar({
       {/* Top Header */}
       <div className="p-3.5 border-b border-border/60 flex items-center justify-between h-14 shrink-0 bg-sidebar">
         <div className="flex items-center gap-2 overflow-hidden">
-          <div className="w-7 h-7 rounded-lg bg-primary/10 text-primary flex items-center justify-center shrink-0 border border-primary/20">
+          <div className="w-7 h-7 rounded-xl bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] flex items-center justify-center shrink-0 border border-[var(--brand-orange)]/25">
             <SlidersHorizontal className="w-3.5 h-3.5" />
           </div>
           <div className="flex items-center gap-1.5 truncate">
             <span className="font-bold text-xs tracking-tight text-foreground truncate">
-              Filters & Facets
+              Filters
             </span>
             {activeFiltersCount > 0 && (
               <Badge
                 variant="secondary"
-                className="h-4.5 px-1.5 text-[10px] bg-primary text-primary-foreground font-bold rounded-full shrink-0"
+                className="h-4.5 px-1.5 text-[10px] bg-[var(--brand-orange)] text-white font-bold rounded-full shrink-0"
               >
                 {activeFiltersCount}
               </Badge>

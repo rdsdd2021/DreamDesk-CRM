@@ -55,7 +55,7 @@ function CommandDialog({
       </DialogHeader>
       <DialogContent
         className={cn(
-          "top-1/4 translate-y-0 overflow-hidden rounded-2xl p-0 shadow-2xl sm:max-w-xl border border-border/80",
+          "top-1/4 translate-y-0 overflow-hidden rounded-2xl p-0 shadow-[0_24px_60px_-15px_rgba(15,23,42,0.25)] sm:max-w-xl border border-border",
           className
         )}
         showCloseButton={showCloseButton}
@@ -78,7 +78,7 @@ function CommandInput({
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          "w-full h-12 text-sm bg-transparent outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 text-foreground font-medium",
+          "w-full h-12 text-sm bg-transparent outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 border-0 placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 text-foreground font-medium",
           className
         )}
         {...props}
@@ -154,7 +154,7 @@ function CommandItem({
     <CommandPrimitive.Item
       data-slot="command-item"
       className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-muted data-selected:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-foreground",
+        "group/command-item relative flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-xl! data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 data-selected:bg-[var(--brand-orange-soft)] data-selected:text-[var(--brand-orange)] [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-selected:*:[svg]:text-[var(--brand-orange)]",
         className
       )}
       {...props}

@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { NativeCallSync } from "../services/nativeCallSync";
 
 export const DEFAULT_SERVER_URL = "https://dreamdesk.assistt.in";
 const SERVER_URL_KEY = "dreamdesk_mobile_server_url";
@@ -28,6 +29,7 @@ export class MobileApiClient {
     const trimmed = url.trim().replace(/\/+$/, "");
     this.cachedServerUrl = trimmed;
     await AsyncStorage.setItem(SERVER_URL_KEY, trimmed);
+    NativeCallSync.syncAuthToNative({ serverUrl: trimmed });
   }
 
   static async getSessionCookie(): Promise<string | null> {
@@ -47,6 +49,7 @@ export class MobileApiClient {
     } else {
       await AsyncStorage.removeItem(SESSION_COOKIE_KEY);
     }
+    NativeCallSync.syncAuthToNative({ sessionCookie: cookie });
   }
 
   static async fetchJson<T>(
@@ -78,19 +81,13 @@ export class MobileApiClient {
       });
 
       const setCookie = res.headers.get("set-cookie");
+      let cookieSavedFromHeader = false;
       if (setCookie && setCookie.includes("dreamdesk_session=")) {
         const match = setCookie.match(/dreamdesk_session=([^;]+)/);
         if (match) {
           await this.setSessionCookie(`dreamdesk_session=${match[1]}`);
+          cookieSavedFromHeader = true;
         }
-      }
-
-      if (res.status === 401) {
-        await this.setSessionCookie(null);
-        return {
-          data: null,
-          error: { message: "Session expired or unauthorized", status: 401 },
-        };
       }
 
       const text = await res.text();
@@ -99,6 +96,27 @@ export class MobileApiClient {
         json = text ? JSON.parse(text) : null;
       } catch {
         // Non-JSON response
+      }
+
+      if (!cookieSavedFromHeader && json?.sessionId && typeof json.sessionId === "string") {
+        await this.setSessionCookie(`dreamdesk_session=${json.sessionId}`);
+      }
+
+      if (res.status === 401) {
+        const isLogin = cleanEndpoint.includes("/api/auth/login");
+        if (!isLogin) {
+          await this.setSessionCookie(null);
+        }
+        return {
+          data: null,
+          error: {
+            message:
+              json?.error ||
+              json?.message ||
+              (isLogin ? "Invalid email or password." : "Session expired or unauthorized"),
+            status: 401,
+          },
+        };
       }
 
       if (!res.ok) {

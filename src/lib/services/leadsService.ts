@@ -1295,8 +1295,26 @@ export class LeadsService {
     const effectiveDupMode: "skip" | "merge" | "allow" =
       duplicateMode || (skipDuplicates ? "skip" : "allow");
 
-    const existingMeta = db.prepare("SELECT key_name FROM lead_schema_meta").all() as { key_name: string }[];
+    const existingMeta = db
+      .prepare("SELECT key_name, display_label, is_filterable FROM lead_schema_meta")
+      .all() as { key_name: string; display_label: string; is_filterable: number }[];
     const existingSet = new Set(existingMeta.map((m) => m.key_name.toLowerCase()));
+    const keyAliasMap = new Map<string, string>();
+    for (const m of existingMeta) {
+      keyAliasMap.set(m.key_name.toLowerCase(), m.key_name);
+    }
+    for (const m of existingMeta) {
+      const label = String(m.display_label || "").trim().toLowerCase();
+      const slug = label.replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+      if (label && !keyAliasMap.has(label)) keyAliasMap.set(label, m.key_name);
+      if (slug && !keyAliasMap.has(slug)) keyAliasMap.set(slug, m.key_name);
+    }
+    const resolveCanonicalKey = (rawKey: string): string => {
+      const lower = String(rawKey || "").trim().toLowerCase();
+      const slug = lower.replace(/[^a-z0-9_]/g, "_").replace(/_+/g, "_").replace(/^_|_$/g, "");
+      return keyAliasMap.get(lower) || keyAliasMap.get(slug) || slug;
+    };
+
     const standardFields = new Set(["name", "phone", "email", "status", "assigned_to", "campaign_id", "__skip__"]);
     const newHeadersFound: string[] = [];
 
@@ -1311,8 +1329,8 @@ export class LeadsService {
     const metaTx = db.transaction(() => {
       if (fieldMapping && Object.keys(fieldMapping).length > 0) {
         for (const targetKey of Object.values(fieldMapping)) {
-          const cleanKey = targetKey.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
-          if (!existingSet.has(cleanKey) && !standardFields.has(cleanKey) && cleanKey.length > 0 && cleanKey !== "__skip__") {
+          const cleanKey = resolveCanonicalKey(targetKey);
+          if (!existingSet.has(cleanKey.toLowerCase()) && !standardFields.has(cleanKey) && cleanKey.length > 0 && cleanKey !== "__skip__") {
             const displayLabel = cleanKey
               .split("_")
               .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -1325,16 +1343,17 @@ export class LeadsService {
               display_order: ++nextOrder,
             });
             newHeadersFound.push(cleanKey);
-            existingSet.add(cleanKey);
+            existingSet.add(cleanKey.toLowerCase());
+            keyAliasMap.set(cleanKey.toLowerCase(), cleanKey);
           }
         }
       } else {
         const discoveredKeys = new Set<string>();
         records.forEach((row) => {
-          Object.keys(row).forEach((k) => discoveredKeys.add(k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_")));
+          Object.keys(row).forEach((k) => discoveredKeys.add(resolveCanonicalKey(k)));
         });
         for (const key of discoveredKeys) {
-          if (!existingSet.has(key) && !standardFields.has(key) && key.length > 0) {
+          if (!existingSet.has(key.toLowerCase()) && !standardFields.has(key) && key.length > 0) {
             const displayLabel = key
               .split("_")
               .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -1347,12 +1366,55 @@ export class LeadsService {
               display_order: ++nextOrder,
             });
             newHeadersFound.push(key);
-            existingSet.add(key);
+            existingSet.add(key.toLowerCase());
+            keyAliasMap.set(key.toLowerCase(), key);
           }
         }
       }
     });
     metaTx();
+
+    // Immediately create expression indexes for any newly discovered headers
+    for (const newKey of newHeadersFound) {
+      ensureSchemaAttributeIndex(db, newKey);
+    }
+
+    // Load canonical value casing map per filterable attribute so new uploads never split existing facets
+    const canonicalValuesByKey = new Map<string, Map<string, string>>();
+    for (const m of existingMeta) {
+      if (Number(m.is_filterable) !== 1) continue;
+      const safeKey = String(m.key_name || "").replace(/[^a-zA-Z0-9_]/g, "");
+      if (!safeKey) continue;
+      try {
+        const rows = db
+          .prepare(
+            `SELECT json_extract(raw_attributes, '$.${safeKey}') as val, COUNT(*) as c
+             FROM leads
+             WHERE json_extract(raw_attributes, '$.${safeKey}') IS NOT NULL
+             GROUP BY json_extract(raw_attributes, '$.${safeKey}')
+             ORDER BY c DESC
+             LIMIT 20000`
+          )
+          .all() as { val: any; c: number }[];
+        const valMap = new Map<string, string>();
+        for (const r of rows) {
+          if (r.val === null || r.val === undefined) continue;
+          const trimmed = String(r.val).trim();
+          if (!trimmed) continue;
+          const lower = trimmed.toLowerCase();
+          if (!valMap.has(lower)) valMap.set(lower, trimmed);
+        }
+        if (valMap.size > 0) canonicalValuesByKey.set(m.key_name, valMap);
+      } catch {
+        // non-blocking if index/field not yet populated
+      }
+    }
+    const normalizeAttrValue = (keyName: string, rawVal: string): string => {
+      const trimmed = rawVal.trim();
+      const map = canonicalValuesByKey.get(keyName);
+      if (!map) return trimmed;
+      return map.get(trimmed.toLowerCase()) || trimmed;
+    };
 
     // 2. Batch insert leads with E.164 phone validation, multi-contact deduplication, and campaign attribution
     const insertLead = db.prepare(`
@@ -1476,7 +1538,7 @@ export class LeadsService {
             const valStr = rawVal !== undefined && rawVal !== null ? String(rawVal).trim() : "";
             if (!valStr) continue;
 
-            const cleanTarget = targetKey.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+            const cleanTarget = resolveCanonicalKey(targetKey);
 
             if (cleanTarget === "name" || cleanTarget === "student_name") {
               name = valStr;
@@ -1489,7 +1551,7 @@ export class LeadsService {
             } else if (cleanTarget === "campaign_id") {
               rowCampaignId = valStr;
             } else {
-              rawAttributes[cleanTarget] = valStr;
+              rawAttributes[cleanTarget] = normalizeAttrValue(cleanTarget, valStr);
             }
           }
         } else {
@@ -1499,10 +1561,10 @@ export class LeadsService {
           status = row.status || defaultStatus || "New";
 
           for (const [k, v] of Object.entries(row)) {
-            const cleanK = k.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_");
+            const cleanK = resolveCanonicalKey(k);
             if (!["name", "student_name", "full_name", "phone", "mobile", "contact", "number", "email", "status", "campaign_id", "campaign"].includes(cleanK)) {
               if (v !== undefined && v !== null && String(v).trim() !== "") {
-                rawAttributes[cleanK] = String(v).trim();
+                rawAttributes[cleanK] = normalizeAttrValue(cleanK, String(v));
               }
             }
           }
@@ -1620,6 +1682,13 @@ export class LeadsService {
     });
 
     batchInsert(records);
+    if (importedCount >= 500) {
+      try {
+        db.pragma("optimize");
+      } catch {
+        // non-blocking
+      }
+    }
     if (importedCount > 0 || mergedCount > 0) {
       try {
         CallSyncService.relinkUnmatchedCalls();

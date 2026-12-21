@@ -66,6 +66,8 @@ interface WhatsAppInboxWorkspaceProps {
   users: User[];
   onShowToast?: (text: string, type: "success" | "error") => void;
   onOpenLeadById?: (leadId: number) => void;
+  mode?: "inbox" | "setup";
+  onOpenSetup?: () => void;
 }
 
 export function WhatsAppInboxWorkspace({
@@ -73,10 +75,14 @@ export function WhatsAppInboxWorkspace({
   users,
   onShowToast,
   onOpenLeadById,
+  mode = "inbox",
+  onOpenSetup,
 }: WhatsAppInboxWorkspaceProps) {
   const isAdmin = currentUser?.role === "admin";
   const canManageTemplates = ["admin", "team_lead"].includes(currentUser?.role || "");
-  const [activeTab, setActiveTab] = useState<"inbox" | "templates" | "setup">("inbox");
+  const [activeTab, setActiveTab] = useState<"inbox" | "templates" | "setup">(
+    mode === "setup" ? "setup" : "inbox"
+  );
   const [mobilePane, setMobilePane] = useState<"list" | "chat">("list");
 
   // Inbox state
@@ -680,12 +686,15 @@ export function WhatsAppInboxWorkspace({
   return (
     <div
       className={
-        activeTab === "inbox"
+        mode === "setup"
+          ? "space-y-4"
+          : activeTab === "inbox"
           ? "h-full flex flex-col bg-card overflow-hidden"
           : "p-4 sm:p-6 max-w-7xl mx-auto space-y-4 overflow-y-auto h-full"
       }
     >
-      {/* Top Sub-Navigation */}
+      {/* Top Sub-Navigation (hidden when rendered inside Settings → WhatsApp Setup) */}
+      {mode !== "setup" && (
       <div
         className={
           activeTab === "inbox"
@@ -757,18 +766,24 @@ export function WhatsAppInboxWorkspace({
             {isAdmin && (
               <button
                 type="button"
-                onClick={() => setActiveTab("setup")}
-                className={`h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  activeTab === "setup" ? "bg-card text-foreground shadow-none border border-border font-semibold" : "border border-transparent text-muted-foreground hover:text-foreground"
-                }`}
+                onClick={() => {
+                  if (onOpenSetup) {
+                    onOpenSetup();
+                  } else {
+                    setActiveTab("setup");
+                  }
+                }}
+                className="h-7 px-2.5 rounded-md text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-colors border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                title="Configure WhatsApp in Settings"
               >
                 <Settings2 className="w-3.5 h-3.5" />
-                <span>WhatsApp Setup</span>
+                <span>Setup ↗</span>
               </button>
             )}
           </div>
         </div>
       </div>
+      )}
 
       {/* TAB 1: 2-PANE INBOX */}
       {activeTab === "inbox" && (

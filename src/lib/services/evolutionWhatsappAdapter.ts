@@ -166,6 +166,40 @@ export const EvolutionWhatsappAdapter = {
     return { id: res.json?.key?.id || res.json?.id || null, raw: res.json };
   },
 
+  async sendLocation(
+    cfg: EvolutionConfig,
+    toDigits: string,
+    params: {
+      latitude: number;
+      longitude: number;
+      name?: string;
+      address?: string;
+    }
+  ) {
+    const res = await this.request(
+      cfg,
+      `/message/sendLocation/${encodeURIComponent(cfg.instance)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          number: toDigits,
+          latitude: params.latitude,
+          longitude: params.longitude,
+          name: params.name || "Location",
+          address: params.address || "",
+        }),
+      }
+    );
+    if (!res.ok) {
+      throw new Error(
+        res.json?.response?.message?.[0] ||
+          res.json?.message ||
+          `Evolution sendLocation HTTP ${res.status}`
+      );
+    }
+    return { id: res.json?.key?.id || res.json?.id || null, raw: res.json };
+  },
+
   async sendMedia(
     cfg: EvolutionConfig,
     toDigits: string,

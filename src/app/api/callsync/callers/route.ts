@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
   if (session.user.role !== "admin") {
-    return NextResponse.json({ error: "Only Admins can map Linkmy callers." }, { status: 403 });
+    return NextResponse.json({ error: "Only Admins can map legacy CallSync callers." }, { status: 403 });
   }
 
   try {

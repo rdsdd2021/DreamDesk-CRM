@@ -10,6 +10,7 @@ import {
   RefreshControl,
 } from "react-native";
 import { useTheme } from "../context/ThemeContext";
+import { useWorkspace } from "../context/WorkspaceContext";
 import { Typography, Spacing, Touch } from "../theme/tokens";
 import { MobileApiClient } from "../api/mobileApiClient";
 import { MobileLead } from "../components/LeadCard";
@@ -27,42 +28,44 @@ import {
   FileCheck2,
 } from "lucide-react-native";
 
-export function QueueScreen({ navigation }: any) {
+export function QueueScreen({ navigation, route }: any) {
   const { colors } = useTheme();
+  const { dispositions: wsDispositions } = useWorkspace();
+  const customFilterQuery: string | undefined = route?.params?.filterQuery;
   const [queueLeads, setQueueLeads] = useState<MobileLead[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [completedCount, setCompletedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [dispositions, setDispositions] = useState<any[]>([]);
+  const [dispositions, setDispositions] = useState<any[]>(wsDispositions);
 
   const [isRapidLoggerOpen, setIsRapidLoggerOpen] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
+  const [callVerified, setCallVerified] = useState(false);
   const [isWhatsAppOpen, setIsWhatsAppOpen] = useState(false);
 
-  const { startCall } = useCallTracker((_leadId, _leadName, durationSec) => {
+  const { startCall } = useCallTracker((_leadId, _leadName, durationSec, meta) => {
     setCallDuration(durationSec);
+    setCallVerified(Boolean(meta?.verifiedFromCallLog));
     setIsRapidLoggerOpen(true);
   });
+
+  useEffect(() => {
+    if (wsDispositions.length > 0) setDispositions(wsDispositions);
+  }, [wsDispositions]);
 
   const loadQueue = useCallback(async (isPull = false) => {
     try {
       if (!isPull && queueLeads.length === 0) setLoading(true);
-      const [leadsRes, dispRes] = await Promise.all([
-        MobileApiClient.fetchJson<{ leads: MobileLead[] }>(
-          "/api/leads?calling_recency=uncalled_today&limit=50"
-        ),
-        MobileApiClient.fetchJson<any[]>("/api/dispositions"),
-      ]);
+      const endpoint = customFilterQuery
+        ? `/api/leads?${customFilterQuery}&limit=50`
+        : "/api/leads?calling_recency=uncalled_today&limit=50";
+      const leadsRes = await MobileApiClient.fetchJson<{ leads: MobileLead[] }>(endpoint);
 
       if (leadsRes.data?.leads) {
         setQueueLeads(leadsRes.data.leads);
         setCurrentIndex(0);
-        MobileCache.set("queue_leads", leadsRes.data.leads);
-      }
-      if (Array.isArray(dispRes.data)) {
-        setDispositions(dispRes.data);
-        MobileCache.set("dispositions", dispRes.data);
+        if (!customFilterQuery) MobileCache.set("queue_leads", leadsRes.data.leads);
       }
     } catch {
       // ignore
@@ -70,7 +73,7 @@ export function QueueScreen({ navigation }: any) {
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [customFilterQuery]);
 
   useEffect(() => {
     MobileCache.get<MobileLead[]>("queue_leads").then((cached) => {

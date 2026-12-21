@@ -2,7 +2,14 @@
   "expo": {
     "name": "DreamDesk CRM",
     "slug": "dreamdesk-crm",
-    "version": "1.5.0",
+    "scheme": "dreamdesk",
+    "version": "2.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/39985afe-050e-4571-a4f3-7d70b97169c8"
+    },
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -19,10 +26,18 @@
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
       "permissions": [
+        "READ_CALL_LOG",
         "READ_PHONE_STATE",
+        "READ_PHONE_NUMBERS",
         "CALL_PHONE",
         "POST_NOTIFICATIONS",
-        "ACCESS_NETWORK_STATE"
+        "ACCESS_NETWORK_STATE",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_DATA_SYNC",
+        "RECEIVE_BOOT_COMPLETED",
+        "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+        "WAKE_LOCK",
+        "SYSTEM_ALERT_WINDOW"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -34,10 +49,15 @@
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
-          "color": "#4f46e5"
+          "color": "#4f46e5",
+          "sounds": ["./assets/sounds/dreamdesk_alert.wav"]
         }
       ],
-      "expo-font"
+      "expo-font",
+      "expo-audio",
+      "./modules/call-log-sync/app.plugin.js",
+      "@react-native-community/datetimepicker",
+      "expo-asset"
     ],
     "extra": {
       "eas": {

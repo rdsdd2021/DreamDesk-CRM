@@ -103,7 +103,7 @@ function BreakdownChartCard({
   }, [data, effectiveChartType, splitSeries]);
 
   return (
-    <Card size="sm" className={`bg-card border border-border shadow-none ${className}`}>
+    <Card size="sm" className={`bento-card ${className}`}>
       <CardHeader className="pb-2">
         <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-2">
           <div className="min-w-0">
@@ -203,7 +203,12 @@ function BreakdownChartCard({
                     labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                     itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                   />
-                  <Bar dataKey="count" radius={[0, 4, 4, 0]} animationDuration={450}>
+                  <Bar
+                    dataKey="count"
+                    radius={[10, 10, 10, 10]}
+                    background={{ fill: "rgba(148,163,184,0.12)", radius: 10 }}
+                    animationDuration={450}
+                  >
                     {data.map((entry, index) => (
                       <Cell key={`hbar-${index}`} fill={entry.color || STREAM_COLORS[index % STREAM_COLORS.length]} />
                     ))}
@@ -233,7 +238,12 @@ function BreakdownChartCard({
                     labelStyle={RECHARTS_TOOLTIP_LABEL_STYLE}
                     itemStyle={RECHARTS_TOOLTIP_ITEM_STYLE}
                   />
-                  <Bar dataKey="count" radius={[4, 4, 0, 0]} animationDuration={450}>
+                  <Bar
+                    dataKey="count"
+                    radius={[10, 10, 10, 10]}
+                    background={{ fill: "rgba(148,163,184,0.12)", radius: 10 }}
+                    animationDuration={450}
+                  >
                     {data.map((entry, index) => (
                       <Cell key={`vbar-${index}`} fill={entry.color || STREAM_COLORS[index % STREAM_COLORS.length]} />
                     ))}
@@ -283,9 +293,10 @@ function BreakdownChartCard({
                     data={data}
                     cx="50%"
                     cy="46%"
-                    innerRadius={52}
+                    innerRadius={56}
                     outerRadius={82}
-                    paddingAngle={2}
+                    paddingAngle={4}
+                    cornerRadius={8}
                     stroke="var(--card)"
                     strokeWidth={2}
                     dataKey="count"
@@ -393,7 +404,7 @@ export function OverviewFunnelTab({
         if (cardId === "kpi_strip") {
           return (
             <div key="kpi_strip" className="lg:col-span-12 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-              <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
+              <div className="bento-card px-4 py-3.5 space-y-1">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Total Leads</span>
                   <InfoTip
@@ -409,7 +420,7 @@ export function OverviewFunnelTab({
                 </p>
               </div>
 
-              <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
+              <div className="bento-card px-4 py-3.5 space-y-1">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Conversion %</span>
                   <InfoTip
@@ -426,7 +437,7 @@ export function OverviewFunnelTab({
                 </p>
               </div>
 
-              <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
+              <div className="bento-card px-4 py-3.5 space-y-1">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Total Calls</span>
                   <InfoTip
@@ -445,7 +456,7 @@ export function OverviewFunnelTab({
                 </p>
               </div>
 
-              <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
+              <div className="bento-card px-4 py-3.5 space-y-1">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Unique Connected</span>
                   <InfoTip
@@ -464,7 +475,7 @@ export function OverviewFunnelTab({
                 </p>
               </div>
 
-              <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
+              <div className="bento-card px-4 py-3.5 space-y-1">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Talk Duration</span>
                   <InfoTip
@@ -483,7 +494,7 @@ export function OverviewFunnelTab({
                 </p>
               </div>
 
-              <div className="px-3.5 py-2.5 rounded-lg border border-border bg-card space-y-1">
+              <div className="bento-card px-4 py-3.5 space-y-1">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1">
                   <span>Profile Score</span>
                   <InfoTip
@@ -504,7 +515,7 @@ export function OverviewFunnelTab({
         if (cardId === "sales_funnel") {
           if (!(funnel.length > 0 || customFunnelCategories.length > 0)) return null;
           return (
-            <Card key="sales_funnel" size="sm" className="lg:col-span-12 bg-card border border-border shadow-none">
+            <Card key="sales_funnel" size="sm" className="lg:col-span-12 bento-card">
               <CardHeader>
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
@@ -812,9 +823,10 @@ export function OverviewFunnelTab({
                         data={statusData}
                         cx="50%"
                         cy="46%"
-                        innerRadius={56}
+                        innerRadius={58}
                         outerRadius={84}
-                        paddingAngle={3}
+                        paddingAngle={4}
+                        cornerRadius={8}
                         stroke="var(--card)"
                         strokeWidth={2}
                         dataKey="value"

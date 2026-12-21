@@ -675,7 +675,7 @@ export interface LeadActivity {
 }
 
 export type WhatsAppTemplateStatus = 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED' | 'DISABLED';
-export type WhatsAppTemplateHeaderType = 'NONE' | 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+export type WhatsAppTemplateHeaderType = 'NONE' | 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT' | 'LOCATION';
 
 export interface WhatsAppTemplateButton {
   type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER';
@@ -1423,4 +1423,86 @@ export interface CallSyncAutoDispositionRule {
   sub_disposition_id?: string | null;
   mark_unreachable: boolean;
   priority: number;
+}
+
+export type WaBroadcastCampaignStatus =
+  | "draft"
+  | "running"
+  | "paused"
+  | "completed"
+  | "stopped";
+
+export type WaBroadcastRecipientStatus =
+  | "pending"
+  | "sending"
+  | "sent"
+  | "delivered"
+  | "read"
+  | "replied"
+  | "failed"
+  | "skipped";
+
+export interface WaBroadcastCapabilities {
+  configured: boolean;
+  connected: boolean;
+  provider: "meta_direct" | "evolution";
+  supportsTemplates: boolean;
+  supportsForms: boolean;
+  supportsButtons: boolean;
+  supportsMedia: boolean;
+  supportsLocation: boolean;
+}
+
+export interface WaBroadcastCampaign {
+  id: string;
+  name: string;
+  status: WaBroadcastCampaignStatus;
+  provider: "meta_direct" | "evolution";
+  template_id?: string | null;
+  template_name?: string | null;
+  template_language?: string | null;
+  header_type?: string | null;
+  header_payload_json?: string | null;
+  body_preview?: string | null;
+  variable_mapping_json?: string | null;
+  button_params_json?: string | null;
+  custom_message?: string | null;
+  media_type?: string | null;
+  media_url?: string | null;
+  rate_per_minute: number;
+  created_by_id?: string | null;
+  created_by_name?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+  stats?: {
+    total: number;
+    pending: number;
+    sent: number;
+    delivered: number;
+    read: number;
+    replied: number;
+    failed: number;
+  };
+}
+
+export interface WaBroadcastRecipient {
+  id: number;
+  campaign_id: string;
+  lead_id?: number | null;
+  phone: string;
+  phone_normalized: string;
+  lead_name?: string | null;
+  status: WaBroadcastRecipientStatus;
+  wa_message_id?: string | null;
+  error_message?: string | null;
+  reply_text?: string | null;
+  reply_payload_json?: string | null;
+  activity_id?: number | null;
+  sent_at?: string | null;
+  delivered_at?: string | null;
+  read_at?: string | null;
+  replied_at?: string | null;
+  created_at: string;
 }

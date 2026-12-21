@@ -24,11 +24,15 @@ export async function GET(request: NextRequest) {
       console.error("DailyOps lookup error in /api/auth/me:", opsErr);
     }
 
+    const includeNativeSession =
+      request.headers.get("x-dreamdesk-native-app") === "1";
+
     return NextResponse.json({
       authenticated: true,
       user: session.user,
       permissions: session.permissions,
       expiresAt: session.expiresAt,
+      ...(includeNativeSession ? { sessionId: session.sessionId } : {}),
       allUsers,
       dailyOps,
     });

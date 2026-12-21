@@ -1,7 +1,7 @@
 "use client";
 
 import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { Lead, User, SchemaMeta, Disposition, DispositionCategory, Campaign, LeadActivity, ScoreBreakdown, LeadScoringPolicyConfig } from "@/types/crm";
 import {
   Sheet,
@@ -34,9 +34,9 @@ import { LeadTimeline } from "@/components/crm/LeadTimeline";
 import { LeadProfileHealthCard } from "@/components/crm/LeadProfileHealthCard";
 import { LeadAiCopilotBar } from "@/components/crm/LeadAiCopilotBar";
 import { ChangeImpactWarningModal, LeadImpactPreview } from "@/components/crm/ChangeImpactWarningModal";
-import { LeadDrawerHeader } from "@/components/crm/lead-drawer/LeadDrawerHeader";
-import { LeadDetailsTab } from "@/components/crm/lead-drawer/LeadDetailsTab";
+import { LeadDrawerHeader, LeadPropertiesSection } from "@/components/crm/lead-drawer/LeadDrawerHeader";
 import { LeadContactsModal } from "@/components/crm/lead-drawer/LeadContactsModal";
+import { LeadMobileActionBar } from "@/components/crm/lead-drawer/LeadMobileActionBar";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -208,13 +208,23 @@ export function EnhancedLeadDrawer({
   initialDispositions,
   initialCategories,
 }: EnhancedLeadDrawerProps) {
-  const [activeTab, setActiveTab] = useState<"overview" | "activity" | "calls" | "voice_broadcast" | "whatsapp" | "notes" | "details">("overview");
+  const [activeTab, setActiveTab] = useState<"actions" | "timeline" | "whatsapp">("actions");
+  const [timelineFilter, setTimelineFilter] = useState<"all" | "calls" | "notes" | "voice" | "system">("all");
+  const outcomeSectionRef = useRef<HTMLDivElement>(null);
   const [noteDraft, setNoteDraft] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [waOverridePhone, setWaOverridePhone] = useState<string | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const swipeOffsetRef = useRef(0);
+  const swipeWidthRef = useRef(360);
+  const swipeRafRef = useRef<number | null>(null);
+  const peekBackdropRef = useRef<HTMLDivElement | null>(null);
+  const peekCardRef = useRef<HTMLDivElement | null>(null);
+  const peekTitleRef = useRef<HTMLDivElement | null>(null);
+  const peekSubRef = useRef<HTMLDivElement | null>(null);
+  const didSwipeHapticRef = useRef(false);
+  const [isMobileOutcomeOpen, setIsMobileOutcomeOpen] = useState(false);
   const touchSwipeRef = useRef<{
     x: number;
     y: number;
@@ -226,8 +236,22 @@ export function EnhancedLeadDrawer({
     if (scrollRef.current) {
       scrollRef.current.scrollTop = 0;
     }
-    setSwipeOffsetX(0);
+    swipeOffsetRef.current = 0;
+    if (scrollRef.current) {
+      scrollRef.current.style.transition = "none";
+      scrollRef.current.style.transform = "";
+      scrollRef.current.style.opacity = "";
+    }
+    if (peekBackdropRef.current) {
+      peekBackdropRef.current.style.display = "none";
+    }
+    setIsMobileOutcomeOpen(false);
+    didSwipeHapticRef.current = false;
     touchSwipeRef.current = null;
+    const t = setTimeout(() => {
+      setSlideDirection("none");
+    }, 220);
+    return () => clearTimeout(t);
   }, [lead?.id]);
 
   // Counselor Ownership Lock Policy State
@@ -858,9 +882,8 @@ export function EnhancedLeadDrawer({
   };
 
   useEffect(() => {
-    if ((activeTab === "activity" || activeTab === "notes" || activeTab === "voice_broadcast") && lead?.id) {
+    if (activeTab === "timeline" && lead?.id) {
       fetchActivities(lead.id);
-    } else if (activeTab === "calls" && lead?.id) {
       fetchRecentCalls(lead.id);
     }
   }, [activeTab, lead?.id]);
@@ -927,12 +950,76 @@ export function EnhancedLeadDrawer({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, hasPrevLead, hasNextLead, onPrevLead, onNextLead, isNavigationLocked]);
 
+  const applySwipeDom = useCallback(
+    (offset: number, animate: boolean) => {
+      swipeOffsetRef.current = offset;
+      const w = swipeWidthRef.current || 360;
+      const el = scrollRef.current;
+      if (el) {
+        el.style.animation = "none";
+        el.style.willChange = offset !== 0 ? "transform, opacity" : "auto";
+        el.style.transition = animate
+          ? "transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out"
+          : "none";
+        if (offset === 0) {
+          el.style.transform = "";
+          el.style.opacity = "";
+        } else {
+          const rot = Math.max(-4, Math.min(4, offset * 0.025));
+          const scl = 1 - Math.min(0.04, Math.abs(offset) / 2500);
+          const op = Math.max(0.75, 1 - Math.abs(offset) / (w * 1.4));
+          el.style.transform = `translate3d(${offset}px, 0, 0) rotate(${rot}deg) scale(${scl})`;
+          el.style.opacity = String(op);
+        }
+      }
+
+      const bd = peekBackdropRef.current;
+      const pk = peekCardRef.current;
+      if (bd && pk) {
+        if (Math.abs(offset) <= 6) {
+          bd.style.display = "none";
+        } else {
+          bd.style.display = "flex";
+          const isNext = offset < 0;
+          const canSwipe = isNext ? hasNextLead : hasPrevLead;
+          const threshold = Math.min(110, w * 0.28);
+          const progress = Math.min(1, Math.abs(offset) / threshold);
+          pk.style.transition = animate ? "transform 200ms ease-out, opacity 200ms ease-out" : "none";
+          pk.style.transform = `scale(${0.94 + 0.06 * progress})`;
+          pk.style.opacity = String(0.4 + 0.6 * progress);
+          if (peekTitleRef.current) {
+            peekTitleRef.current.textContent = !canSwipe
+              ? isNext
+                ? "End of queue"
+                : "Start of queue"
+              : isNavigationLocked
+              ? "Save outcome first"
+              : isNext
+              ? "Next Lead →"
+              : "← Previous Lead";
+          }
+          if (peekSubRef.current) {
+            peekSubRef.current.textContent =
+              canSwipe && !isNavigationLocked
+                ? progress >= 1
+                  ? "Release to switch"
+                  : "Keep swiping..."
+                : "Swipe disabled";
+          }
+        }
+      }
+    },
+    [hasNextLead, hasPrevLead, isNavigationLocked]
+  );
+
   const handleDrawerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (selectedDispId || isAddContactOpen || activeTab === "whatsapp") return;
+    if (isMobileOutcomeOpen || selectedDispId || isAddContactOpen || activeTab === "whatsapp") return;
     if (e.touches.length !== 1) return;
     const target = e.target as HTMLElement | null;
     if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
     const t = e.touches[0];
+    swipeWidthRef.current = scrollRef.current?.clientWidth || 360;
+    didSwipeHapticRef.current = false;
     touchSwipeRef.current = { x: t.clientX, y: t.clientY, time: Date.now(), axis: null };
   };
 
@@ -944,33 +1031,54 @@ export function EnhancedLeadDrawer({
     const dy = t.clientY - start.y;
 
     if (!start.axis) {
-      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
-      start.axis = Math.abs(dx) > Math.abs(dy) * 1.4 ? "x" : "y";
+      if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+      start.axis = Math.abs(dx) > Math.abs(dy) * 1.35 ? "x" : "y";
     }
 
     if (start.axis === "x") {
-      const clamped = Math.max(-72, Math.min(72, dx * 0.45));
-      setSwipeOffsetX(clamped);
+      const w = swipeWidthRef.current || 360;
+      const canMoveDir = (dx < 0 && hasNextLead) || (dx > 0 && hasPrevLead);
+      const damped = !canMoveDir || isNavigationLocked ? dx * 0.35 : dx;
+      const clamped = Math.max(-w, Math.min(w, damped));
+      const threshold = Math.min(110, w * 0.28);
+      if (canMoveDir && !isNavigationLocked && Math.abs(clamped) >= threshold && !didSwipeHapticRef.current) {
+        didSwipeHapticRef.current = true;
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(10);
+        }
+      }
+      if (swipeRafRef.current) cancelAnimationFrame(swipeRafRef.current);
+      swipeRafRef.current = requestAnimationFrame(() => applySwipeDom(clamped, false));
     }
   };
 
   const handleDrawerTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
     const start = touchSwipeRef.current;
     touchSwipeRef.current = null;
+    if (swipeRafRef.current) {
+      cancelAnimationFrame(swipeRafRef.current);
+      swipeRafRef.current = null;
+    }
     if (!start || start.axis !== "x") {
-      setSwipeOffsetX(0);
+      applySwipeDom(0, true);
       return;
     }
 
+    const w = swipeWidthRef.current || 360;
     const t = e.changedTouches[0];
     const dx = t ? t.clientX - start.x : 0;
-    const elapsed = Date.now() - start.time;
-    const isSwipe = Math.abs(dx) > 60 || (Math.abs(dx) > 35 && elapsed < 260);
-    setSwipeOffsetX(0);
+    const elapsed = Math.max(1, Date.now() - start.time);
+    const velocity = Math.abs(dx) / elapsed;
+    const threshold = Math.min(110, w * 0.28);
+    const isSwipe = Math.abs(dx) > threshold || (Math.abs(dx) > 40 && velocity > 0.45);
 
-    if (!isSwipe) return;
+    if (!isSwipe) {
+      applySwipeDom(0, true);
+      return;
+    }
 
     if (isNavigationLocked) {
+      applySwipeDom(0, true);
       setToastMessage("Please save the call outcome before navigating to another student.");
       setSuccessToast(true);
       setTimeout(() => setSuccessToast(false), 3000);
@@ -978,11 +1086,19 @@ export function EnhancedLeadDrawer({
     }
 
     if (dx < 0 && hasNextLead && onNextLead) {
-      setSlideDirection("next");
-      onNextLead();
+      applySwipeDom(-w, true);
+      setTimeout(() => {
+        setSlideDirection("next");
+        onNextLead();
+      }, 150);
     } else if (dx > 0 && hasPrevLead && onPrevLead) {
-      setSlideDirection("prev");
-      onPrevLead();
+      applySwipeDom(w, true);
+      setTimeout(() => {
+        setSlideDirection("prev");
+        onPrevLead();
+      }, 150);
+    } else {
+      applySwipeDom(0, true);
     }
   };
 
@@ -1210,6 +1326,7 @@ export function EnhancedLeadDrawer({
       setCallNotes("");
       setCallOutcomePending(false);
       setCallSource("callsync");
+      setIsMobileOutcomeOpen(false);
 
       const willAdvance = Boolean(autoAdvanceOnSave && hasNextLead && onNextLead);
 
@@ -1358,6 +1475,11 @@ export function EnhancedLeadDrawer({
   };
 
   const noteActivities = activities.filter((a) => a.activity_type === "note");
+  const systemActivities = activities.filter(
+    (a) =>
+      ["field_update", "field_edit", "tag", "assigned", "stage_change", "created"].includes(a.activity_type) ||
+      String(a.title || "").startsWith("Outbound Call Initiated")
+  );
   const voiceBroadcastActivities = activities.filter((a) => {
     if (a.activity_type !== "call" || !a.metadata) return false;
     try {
@@ -1377,10 +1499,24 @@ export function EnhancedLeadDrawer({
   return (
     <>
     <Sheet open={isOpen} onOpenChange={(open) => !open && handleAttemptClose()}>
-      <SheetContent className="w-full sm:max-w-2xl md:max-w-4xl lg:max-w-[1060px] h-full max-h-screen overflow-hidden p-0 gap-0 flex flex-col md:flex-row bg-card border-l border-border shadow-none">
-        {/* LEFT PINNED ATTRIBUTE RAIL (~300-320px desktop, top stacked mobile) */}
+      <SheetContent className="w-full sm:max-w-2xl md:max-w-4xl lg:max-w-[1040px] h-full max-h-dvh overflow-hidden p-0 gap-0 flex flex-col md:flex-row bg-card border-l border-border">
+        {/* LEFT PINNED ATTRIBUTE RAIL (~300px desktop, ultra-compact collapsible top header mobile) */}
         <LeadDrawerHeader
           lead={lead}
+          priorityScore={scoreBreakdown?.final_score ?? lead.priority_score ?? 0}
+          schemaMeta={schemaMeta}
+          onFieldUpdated={(field, value) => {
+            const updatedLead: Lead = {
+              ...lead,
+              raw_attributes: {
+                ...(lead.raw_attributes || {}),
+                [field]: value,
+              },
+              updated_at: new Date().toISOString(),
+            };
+            onLeadUpdated?.(updatedLead, false);
+            fetchActivities(lead.id);
+          }}
           users={users}
           campaigns={campaigns}
           currentUser={currentUser}
@@ -1414,7 +1550,7 @@ export function EnhancedLeadDrawer({
           onToggleAddContact={() => setIsAddContactOpen((prev) => !prev)}
           successToast={successToast}
           toastMessage={toastMessage}
-          onViewCallback={() => setActiveTab("overview")}
+          onViewCallback={() => setActiveTab("actions")}
           unmaskedPhone={unmaskedPhone}
           isUnmasking={isUnmasking}
           handleUnmaskPhone={handleUnmaskPhone}
@@ -1429,45 +1565,28 @@ export function EnhancedLeadDrawer({
 
         {/* RIGHT TABBED CANVAS */}
         <div className="flex-1 min-w-0 flex flex-col bg-card overflow-hidden gap-0 relative">
-          {/* Attio-Style Underline Tab Bar */}
+          {/* 3-Tab Clean Underline Bar */}
           <div
             role="tablist"
             aria-label="Lead sections"
-            className="w-full flex items-center justify-start gap-0.5 h-10 px-3 sm:px-4 pr-14 bg-card border-b border-border shrink-0 overflow-x-auto no-scrollbar"
+            className="w-full grid grid-cols-3 sm:flex sm:items-center sm:justify-start gap-0 sm:gap-1 h-11 px-1 sm:px-5 md:pr-14 bg-card border-b border-border shrink-0"
           >
             {(
               [
-                { id: "overview" as const, label: "Overview", icon: LayoutGrid },
-                { id: "activity" as const, label: "Activity", icon: Activity, count: activities.length },
-                { id: "calls" as const, label: "Calls", icon: PhoneCall, count: recentCalls.length },
+                { id: "actions" as const, label: "Overview", icon: Sparkles },
                 {
-                  id: "voice_broadcast" as const,
-                  label: "Voice Broadcast",
-                  icon: Volume2,
-                  count: voiceBroadcastActivities.length,
+                  id: "timeline" as const,
+                  label: "Timeline",
+                  icon: Activity,
+                  count: activities.length + recentCalls.length,
                 },
                 { id: "whatsapp" as const, label: "WhatsApp", icon: MessageCircle },
-                {
-                  id: "notes" as const,
-                  label: "Notes",
-                  icon: FileText,
-                  count: noteActivities.length + (lead.notes ? 1 : 0),
-                },
-                {
-                  id: "details" as const,
-                  label: "Details",
-                  icon: SlidersHorizontal,
-                  count: dynamicAttributes.length,
-                  alwaysShowCount: true,
-                },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
-              const showCount =
-                "count" in tab &&
-                typeof tab.count === "number" &&
-                (tab.count > 0 || ("alwaysShowCount" in tab && tab.alwaysShowCount));
+              const tabCount = "count" in tab ? tab.count : undefined;
+              const showCount = typeof tabCount === "number" && tabCount > 0;
 
               return (
                 <button
@@ -1477,17 +1596,24 @@ export function EnhancedLeadDrawer({
                   aria-selected={isActive}
                   onClick={() => setActiveTab(tab.id)}
                   className={cn(
-                    "inline-flex items-center gap-1 flex-none h-10 px-2 text-xs rounded-t-md border-0 border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-0",
+                    "inline-flex items-center justify-center sm:justify-start gap-1 sm:gap-1.5 flex-none h-11 sm:h-10 px-1.5 sm:px-2.5 text-[11px] sm:text-xs rounded-t-lg border-0 border-b-2 transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-0",
                     isActive
-                      ? "border-b-foreground text-foreground font-medium"
-                      : "border-b-transparent text-muted-foreground font-normal hover:bg-muted/50 hover:text-foreground"
+                      ? "border-b-[var(--brand-orange)] text-[var(--brand-orange)] font-semibold"
+                      : "border-b-transparent text-muted-foreground font-medium hover:bg-muted/50 hover:text-foreground"
                   )}
                 >
                   <Icon className="w-3.5 h-3.5 shrink-0" />
                   <span>{tab.label}</span>
                   {showCount && (
-                    <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums leading-none">
-                      {tab.count}
+                    <span
+                      className={cn(
+                        "hidden sm:inline-flex rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none",
+                        isActive
+                          ? "bg-[var(--brand-orange-soft)] text-[var(--brand-orange)]"
+                          : "bg-muted text-muted-foreground"
+                      )}
+                    >
+                      {tabCount}
                     </span>
                   )}
                 </button>
@@ -1507,34 +1633,51 @@ export function EnhancedLeadDrawer({
             </div>
           )}
 
-          {/* Scrollable Tab Canvas Body */}
-          {Math.abs(swipeOffsetX) > 28 && (
+          {/* Scrollable Tab Canvas Body with 60fps Background Card-Deck Peek */}
+          <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
+          <div
+            ref={peekBackdropRef}
+            aria-hidden="true"
+            style={{ display: "none" }}
+            className="pointer-events-none absolute inset-0 z-0 flex flex-col justify-center p-4 bg-muted/35"
+          >
             <div
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 flex items-center justify-center w-8 h-8 rounded-full bg-foreground/90 text-background shadow-md animate-action-pop",
-                swipeOffsetX < 0 ? "right-3" : "left-3"
-              )}
+              ref={peekCardRef}
+              className="w-full rounded-2xl border border-border/80 bg-card p-5 shadow-lg space-y-4"
             >
-              {swipeOffsetX < 0 ? (
-                <ChevronRight className="w-4 h-4" />
-              ) : (
-                <ChevronLeft className="w-4 h-4" />
-              )}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-9 h-9 rounded-xl bg-muted flex items-center justify-center text-muted-foreground">
+                    <ChevronRight className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div ref={peekTitleRef} className="text-xs font-semibold text-foreground">
+                      Next Lead
+                    </div>
+                    <div ref={peekSubRef} className="text-[11px] text-muted-foreground">
+                      Keep swiping...
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="space-y-2 opacity-60">
+                <div className="h-3 w-2/3 rounded bg-muted" />
+                <div className="h-3 w-1/2 rounded bg-muted" />
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <div className="h-12 rounded-xl bg-muted/70" />
+                  <div className="h-12 rounded-xl bg-muted/70" />
+                </div>
+              </div>
             </div>
-          )}
+          </div>
           <div
             ref={scrollRef}
             key={lead.id}
             onTouchStart={handleDrawerTouchStart}
             onTouchMove={handleDrawerTouchMove}
             onTouchEnd={handleDrawerTouchEnd}
-            style={{
-              transform: swipeOffsetX !== 0 ? `translateX(${swipeOffsetX}px)` : undefined,
-              opacity: swipeOffsetX !== 0 ? Math.max(0.65, 1 - Math.abs(swipeOffsetX) / 220) : undefined,
-              transition: swipeOffsetX === 0 ? "transform 180ms ease-out, opacity 180ms ease-out" : "none",
-            }}
             className={cn(
+              "relative z-10 bg-card",
               activeTab === "whatsapp"
                 ? "flex-1 min-h-0 flex flex-col overflow-hidden p-0"
                 : "flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain touch-pan-y",
@@ -1543,82 +1686,236 @@ export function EnhancedLeadDrawer({
               slideDirection === "none" && "animate-in fade-in-60 duration-150"
             )}
           >
-            {/* TAB 1: OVERVIEW */}
-            {activeTab === "overview" && (
-            <div key={activeTab} role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none animate-tab-in">
+            {/* TAB 1: ACTIONS (Mobile: Full Lead Details first; Desktop: Call Outcome first) */}
+            {activeTab === "actions" && (
+            <div key={activeTab} role="tabpanel" className="flex flex-col gap-4 m-0 focus-visible:outline-none animate-tab-in">
+              {/* Mobile-Only Full Lead Details First */}
+              <div className="md:hidden order-1">
+                <LeadPropertiesSection
+                  lead={lead}
+                  schemaMeta={schemaMeta}
+                  onFieldUpdated={(field, value) => {
+                    const updatedLead: Lead = {
+                      ...lead,
+                      raw_attributes: {
+                        ...(lead.raw_attributes || {}),
+                        [field]: value,
+                      },
+                      updated_at: new Date().toISOString(),
+                    };
+                    onLeadUpdated?.(updatedLead, false);
+                    fetchActivities(lead.id);
+                  }}
+                  successToast={successToast}
+                  toastMessage={toastMessage}
+                  onViewCallback={() => setIsMobileOutcomeOpen(true)}
+                  unmaskedPhone={unmaskedPhone}
+                  isUnmasking={isUnmasking}
+                  handleUnmaskPhone={handleUnmaskPhone}
+                  copiedField={copiedField}
+                  handleCopyText={handleCopyText}
+                  isDialing={isDialing}
+                  handleStartCall={handleStartCall}
+                  handleWhatsAppContact={handleWhatsAppContact}
+                  switchingContactId={switchingContactId}
+                  handlePromoteContact={handlePromoteContact}
+                  handleSetWhatsAppContact={handleSetWhatsAppContact}
+                />
+              </div>
+
+              <div className="order-3">
               <LeadProfileHealthCard
                 score={scoreBreakdown?.final_score ?? lead.priority_score ?? 0}
                 breakdown={scoreBreakdown}
                 config={scoringConfig}
                 lead={lead}
               />
-
-              {/* 3x2 Flat Highlight Cards (Attio style, zero nested boxes) */}
-              <div className="space-y-2">
-                <div className="text-xs font-medium text-muted-foreground">Highlights</div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {schemaMeta
-                    .filter((m) => m.is_visible !== 0)
-                    .slice(0, 4)
-                    .map((field) => {
-                      const rawVal = lead.raw_attributes?.[field.key_name];
-                      const displayVal =
-                        rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== ""
-                          ? String(rawVal)
-                          : "—";
-                      return (
-                        <div
-                          key={field.key_name}
-                          className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0"
-                        >
-                          <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                            <span className="truncate">{field.display_label}</span>
-                            <SlidersHorizontal className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                          </div>
-                          <div
-                            className="text-[13px] font-medium text-foreground truncate"
-                            title={displayVal !== "—" ? displayVal : undefined}
-                          >
-                            {displayVal}
-                          </div>
-                        </div>
-                      );
-                    })}
-
-                  <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="inline-flex items-center gap-1 min-w-0">
-                        <span className="truncate">Priority Score</span>
-                        <InfoTip
-                          label="Priority Score"
-                          formula="0–100 = Primary/Academic Weight + Call Outcome Weight − Attempt Penalty"
-                          description="Blends profile completeness & academic fit with recent call outcomes, minus a penalty for repeated unanswered attempts."
-                        />
-                      </span>
-                      <Gauge className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                    </div>
-                    <div className="text-[13px] font-medium text-foreground tabular-nums truncate">
-                      {priorityScoreValue}
-                    </div>
-                  </div>
-
-                  <div className="rounded-lg border border-border bg-card px-3 py-2 space-y-0.5 min-w-0">
-                    <div className="flex items-center justify-between gap-1 text-[11px] text-muted-foreground">
-                      <span className="truncate">Attempts</span>
-                      <Hash className="w-3 h-3 text-muted-foreground/70 shrink-0" />
-                    </div>
-                    <div className="text-[13px] font-medium text-foreground tabular-nums truncate">
-                      {lead.attempt_count || 0} / 3
-                    </div>
-                  </div>
-                </div>
               </div>
 
-              {/* Compact Call Outcome & Rapid Logger */}
+              {/* CRM & Assignment Compact Card (order-2) */}
+              <div className="order-2 rounded-2xl border border-border/80 bg-card p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <UserCheck className="w-3.5 h-3.5 text-muted-foreground" />
+                    <span>CRM &amp; Assignment</span>
+                  </span>
+                  <span className="text-[11px] text-muted-foreground tabular-nums flex items-center gap-1">
+                    <Calendar className="w-3 h-3" />
+                    <span>Added {new Date(lead.created_at).toLocaleDateString()}</span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  {/* Counselor */}
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Counselor
+                    </span>
+                    <Select
+                      value={lead.assigned_to || "unassigned"}
+                      disabled={!isExemptRole && Boolean(leadLockInfo?.isLocked)}
+                      onValueChange={async (val) => {
+                        if (val === null || !isExemptRole) return;
+                        const targetUserId = val === "unassigned" ? null : val;
+                        const assignArg = val === "unassigned" ? "" : val;
+                        const targetLabel =
+                          val === "unassigned"
+                            ? "Unassigned"
+                            : users.find((u) => u.id === val)?.name || "Selected Counselor";
+
+                        const applyAssign = async () => {
+                          onAssignLead(lead.id, assignArg);
+                          setTimeout(() => {
+                            fetchActivities(lead.id);
+                            fetchLockStatus();
+                          }, 400);
+                        };
+
+                        try {
+                          const res = await fetch("/api/leads/impact-preview", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({
+                              action: "assign_change",
+                              lead_ids: [lead.id],
+                              target_user_id: targetUserId,
+                            }),
+                          });
+                          if (res.ok) {
+                            const preview: LeadImpactPreview = await res.json();
+                            if (preview.has_clashes) {
+                              setPendingImpact({
+                                action: "assign_change",
+                                targetLabel,
+                                preview,
+                                onConfirm: applyAssign,
+                              });
+                              return;
+                            }
+                          }
+                        } catch (err) {
+                          console.error("Impact preview failed, proceeding:", err);
+                        }
+
+                        await applyAssign();
+                      }}
+                    >
+                      <SelectTrigger className="w-full h-8 text-xs px-2.5 rounded-xl">
+                        <SelectValue>
+                          <span className="truncate">
+                            {users.find((u) => u.id === lead.assigned_to)?.name || "Unassigned"}
+                          </span>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unassigned" className="text-xs">
+                          Unassigned
+                        </SelectItem>
+                        {users.map((u) => (
+                          <SelectItem key={u.id} value={u.id} className="text-xs">
+                            {u.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    {leadLockInfo?.isLocked && (
+                      <div className="text-[10px] text-muted-foreground flex items-center gap-1">
+                        {isExemptRole ? (
+                          <ShieldAlert className="w-3 h-3 text-amber-500 shrink-0" />
+                        ) : (
+                          <Lock className="w-3 h-3 shrink-0" />
+                        )}
+                        <span>Locked ({leadLockInfo.daysRemaining ?? 0}d left)</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Stage */}
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Stage
+                    </span>
+                    <Select
+                      value={lead.status || "New"}
+                      disabled={!isExemptRole}
+                      onValueChange={(val) => {
+                        if (val) {
+                          onUpdateLeadStatus(lead.id, val);
+                          setTimeout(() => fetchActivities(lead.id), 350);
+                        }
+                      }}
+                    >
+                      <SelectTrigger className="w-full h-8 text-xs px-2.5 rounded-xl">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {stageOptions.map((s) => (
+                          <SelectItem key={s} value={s} className="text-xs">
+                            {s}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  {/* Campaign */}
+                  <div className="space-y-1 min-w-0">
+                    <span className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+                      Campaign
+                    </span>
+                    <Select
+                      value={lead.campaign_id || "unassigned"}
+                      disabled={updatingCampaign || !isExemptRole}
+                      onValueChange={(val) => {
+                        if (val !== null) handleCampaignChange(val);
+                      }}
+                    >
+                      <SelectTrigger className="w-full h-8 text-xs px-2.5 rounded-xl">
+                        <SelectValue placeholder="Campaign">
+                          <span className="truncate">
+                            {campaigns.find((c) => c.id === lead.campaign_id)?.name ||
+                              (lead as any).campaign_name ||
+                              "Unattributed"}
+                          </span>
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unassigned" className="text-xs text-muted-foreground">
+                          None (Unattributed)
+                        </SelectItem>
+                        {campaigns.map((c) => (
+                          <SelectItem key={c.id} value={c.id} className="text-xs">
+                            {c.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                {leadTags.length > 0 && (
+                  <div className="pt-2 border-t border-border/60 flex items-center gap-1.5 flex-wrap">
+                    <Bookmark className="w-3 h-3 text-muted-foreground shrink-0" />
+                    {leadTags.map((t) => (
+                      <span
+                        key={t}
+                        className="px-2 py-0.5 rounded-full bg-muted border border-border/70 text-[10px] font-medium text-foreground"
+                      >
+                        #{t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Call Outcome & Rapid Logger (Desktop Action-First: order-1; Hidden on mobile behind bottom Outcome sheet) */}
               <div
+                ref={outcomeSectionRef}
                 className={cn(
-                  "bg-card border rounded-lg p-3.5 space-y-3 shadow-none transition-colors duration-150",
-                  isNavigationLocked ? "border-foreground/40 ring-1 ring-foreground/15" : "border-border"
+                  "hidden md:block order-1 bg-card border rounded-2xl p-4 space-y-3 transition-colors duration-150",
+                  isNavigationLocked
+                    ? "border-[var(--brand-orange)]/60 ring-2 ring-[var(--brand-orange)]/15"
+                    : "border-border/80"
                 )}
               >
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1951,12 +2248,42 @@ export function EnhancedLeadDrawer({
             </div>
             )}
 
-            {/* TAB 2: ACTIVITY (Lazy-mounted LeadTimeline) */}
-            {activeTab === "activity" && (
-            <div key={activeTab} role="tabpanel" className="m-0 focus-visible:outline-none animate-tab-in">
+            {/* UNIFIED TAB 2: TIMELINE (All / Calls / Notes / Voice / System) */}
+            {activeTab === "timeline" && (
+              <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-muted/60 border border-border/70 flex-wrap">
+                {(
+                  [
+                    { id: "all" as const, label: "All" },
+                    { id: "calls" as const, label: `Calls (${recentCalls.length})` },
+                    { id: "notes" as const, label: `Notes (${noteActivities.length + (lead.notes ? 1 : 0)})` },
+                    { id: "voice" as const, label: `Voice (${voiceBroadcastActivities.length})` },
+                    { id: "system" as const, label: `System (${systemActivities.length})` },
+                  ] as const
+                ).map((pill) => (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() => setTimelineFilter(pill.id)}
+                    className={cn(
+                      "px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer whitespace-nowrap",
+                      timelineFilter === pill.id
+                        ? "bg-card text-foreground shadow-xs border border-border/70"
+                        : "text-muted-foreground hover:text-foreground border border-transparent"
+                    )}
+                  >
+                    {pill.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* TAB 2A: UNIFIED TIMELINE / SYSTEM */}
+            {activeTab === "timeline" && (timelineFilter === "all" || timelineFilter === "system") && (
+            <div key="timeline-activity" role="tabpanel" className="m-0 focus-visible:outline-none animate-tab-in">
                 <LeadTimeline
                   lead={lead}
                   activities={activities}
+                  filter={timelineFilter === "system" ? "system" : "all"}
                   loading={loadingActivities}
                   onRefresh={() => {
                     if (lead?.id) {
@@ -1982,9 +2309,9 @@ export function EnhancedLeadDrawer({
             </div>
             )}
 
-            {/* TAB 3: CALLS (Dedicated Synced Calls List) */}
-            {activeTab === "calls" && (
-            <div key={activeTab} role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
+            {/* TAB 2B: CALLS (Dedicated Synced Calls List) */}
+            {activeTab === "timeline" && timelineFilter === "calls" && (
+            <div key="timeline-calls" role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <PhoneCall className="w-3.5 h-3.5" />
@@ -2197,9 +2524,9 @@ export function EnhancedLeadDrawer({
             </div>
             )}
 
-            {/* TAB 3b: VOICE BROADCAST (Dedicated Smartflo IVR Logs) */}
-            {activeTab === "voice_broadcast" && (
-            <div key={activeTab} role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
+            {/* TAB 2C: VOICE BROADCAST (Dedicated Smartflo IVR Logs) */}
+            {activeTab === "timeline" && timelineFilter === "voice" && (
+            <div key="timeline-voice" role="tabpanel" className="space-y-3 m-0 focus-visible:outline-none animate-tab-in">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                   <Volume2 className="w-3.5 h-3.5" />
@@ -2331,9 +2658,9 @@ export function EnhancedLeadDrawer({
             </div>
             )}
 
-            {/* TAB 5: NOTES */}
-            {activeTab === "notes" && (
-            <div key={activeTab} role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none animate-tab-in">
+            {/* TAB 2D: NOTES */}
+            {activeTab === "timeline" && timelineFilter === "notes" && (
+            <div key="timeline-notes" role="tabpanel" className="space-y-4 m-0 focus-visible:outline-none animate-tab-in">
               <div className="space-y-2">
                 <div className="text-xs font-medium text-muted-foreground">Add Note</div>
                 <div className="space-y-2">
@@ -2408,23 +2735,383 @@ export function EnhancedLeadDrawer({
             </div>
             )}
 
-            {/* TAB 6: DETAILS (Searchable Dynamic Attributes) */}
-            {activeTab === "details" && (
-              <LeadDetailsTab
-                rawAttributes={lead.raw_attributes}
-                schemaMeta={schemaMeta}
-                copiedField={copiedField}
-                onCopyText={handleCopyText}
-              />
-            )}
           </div>
+          </div>
+
+          <LeadMobileActionBar
+            isDialing={isDialing}
+            hasPhone={Boolean(lead.phone)}
+            hasPrevLead={hasPrevLead}
+            hasNextLead={hasNextLead}
+            isNavigationLocked={isNavigationLocked}
+            onCall={() => handleStartCall()}
+            onWhatsApp={() => {
+              setWaOverridePhone(null);
+              setActiveTab("whatsapp");
+            }}
+            onFocusOutcome={() => setIsMobileOutcomeOpen(true)}
+            onPrevLead={() => {
+              if (isNavigationLocked) {
+                appToast.error("Please save or log the call outcome before navigating.");
+                return;
+              }
+              setSlideDirection("prev");
+              onPrevLead?.();
+            }}
+            onNextLead={() => {
+              if (isNavigationLocked) {
+                appToast.error("Please save or log the call outcome before navigating.");
+                return;
+              }
+              setSlideDirection("next");
+              onNextLead?.();
+            }}
+          />
         </div>
+    {/* Mobile Progressive Outcome Bottom Sheet (Tap Outcome -> Dispositions -> Sub-Dispositions & Form) */}
+    {isMobileOutcomeOpen && (
+      <div className="absolute inset-0 z-40 md:hidden flex flex-col justify-end">
+        <div
+          className="absolute inset-0 bg-black/45 backdrop-blur-[2px] animate-backdrop-in"
+          onClick={() => setIsMobileOutcomeOpen(false)}
+          aria-hidden="true"
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Call Outcome"
+          className="relative z-10 w-full max-h-[84dvh] bg-card border-t border-border rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-sheet-up pb-[env(safe-area-inset-bottom)]"
+        >
+          {/* Drag Handle */}
+          <div className="w-10 h-1 rounded-full bg-muted-foreground/30 mx-auto mt-2.5 mb-1 shrink-0" />
+
+          {!selectedDispObj ? (
+            /* STEP 1: Dispositions Picker */
+            <div key="mobile-step-dispositions" className="flex flex-col min-h-0 flex-1 animate-step-back">
+              <div className="px-4 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Sparkles className="w-4 h-4 text-[var(--brand-orange)] shrink-0" />
+                  <span className="text-sm font-semibold text-foreground truncate">Log Call Outcome</span>
+                </div>
+                <div className="flex items-center gap-2.5 shrink-0">
+                  <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer select-none">
+                    <Checkbox
+                      checked={autoAdvanceOnSave}
+                      onCheckedChange={(checked) => {
+                        const val = Boolean(checked);
+                        setAutoAdvanceOnSave(val);
+                        if (typeof window !== "undefined") {
+                          localStorage.setItem("dreamdesk_auto_advance_leads", val ? "1" : "0");
+                        }
+                      }}
+                      className="h-3.5 w-3.5 rounded"
+                    />
+                    <span>Auto-next</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileOutcomeOpen(false)}
+                    className="h-7 w-7 rounded-full bg-muted/70 hover:bg-muted flex items-center justify-center text-muted-foreground cursor-pointer"
+                    aria-label="Close outcome sheet"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5 overscroll-contain">
+                <LeadAiCopilotBar
+                  leadId={lead.id}
+                  notesText={callNotes}
+                  onApplyParsedNotes={(parsed) => {
+                    if (parsed.disposition_id) setSelectedDispId(parsed.disposition_id);
+                    if (parsed.sub_disposition_id) setSelectedSubDispId(parsed.sub_disposition_id);
+                    if (parsed.callback_at) setCallbackDate(parsed.callback_at);
+                    if (parsed.clean_notes) setCallNotes(parsed.clean_notes);
+                  }}
+                  onFieldApplied={(_field, label, value) => {
+                    setToastMessage(`Updated ${label} → "${value}"`);
+                    setSuccessToast(true);
+                    setTimeout(() => setSuccessToast(false), 2500);
+                    fetchActivities(lead.id);
+                  }}
+                />
+
+                {/* Compact CallSync Status Strip */}
+                <div className="rounded-xl border border-border bg-muted/30 px-3 py-2 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                    {effectiveLinkedCall ? (
+                      <StatusDotBadge
+                        tone={effectiveDurationTier === "unanswered" || effectiveDurationTier === "short_drop" ? "warning" : "positive"}
+                        className="text-[10px] h-5 px-1.5"
+                      >
+                        {effectiveDurationTier === "unanswered"
+                          ? "No Answer · 0s"
+                          : effectiveDurationTier === "short_drop"
+                          ? `Short Drop · ${effectiveLinkedCall.duration_sec}s`
+                          : `Talk ${formatCallDuration(Number(effectiveLinkedCall.duration_sec || 0))}`}
+                      </StatusDotBadge>
+                    ) : (
+                      <span className="text-[11px] text-muted-foreground flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        Waiting for CallSync
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchRecentCalls(lead.id)}
+                    disabled={refreshingCalls}
+                    className="h-6 px-2 rounded-md border border-border bg-background text-[11px] font-medium text-muted-foreground flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCw className={cn("w-3 h-3", refreshingCalls && "animate-spin")} />
+                    <span>Sync</span>
+                  </button>
+                </div>
+
+                {/* Grouped Funnel Stage Dispositions */}
+                {groupedReachableStages.length === 0 ? (
+                  <div className="p-4 rounded-xl border border-dashed border-border text-center text-xs text-muted-foreground">
+                    No active call dispositions configured for this campaign.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {groupedReachableStages.map((stageGroup) => {
+                      const StageIcon =
+                        stageGroup.behavior === "positive"
+                          ? Flame
+                          : stageGroup.behavior === "negative"
+                          ? XCircle
+                          : Clock;
+                      const ItemIcon =
+                        stageGroup.behavior === "positive"
+                          ? CheckCircle2
+                          : stageGroup.behavior === "negative"
+                          ? XCircle
+                          : Clock;
+                      return (
+                        <div key={stageGroup.id} className="space-y-1.5">
+                          <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                            <StageIcon className="w-3 h-3" />
+                            <span>{stageGroup.label}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {stageGroup.items.map((disp) => (
+                              <button
+                                key={disp.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedDispId(disp.id);
+                                  setSelectedSubDispId("");
+                                  setCallbackDate("");
+                                }}
+                                className="inline-flex items-center gap-1.5 px-3 min-h-9 rounded-xl text-xs font-medium border border-border bg-background hover:bg-muted text-foreground transition-all active:scale-[0.97] cursor-pointer select-none"
+                              >
+                                <ItemIcon className="w-3.5 h-3.5 shrink-0 text-muted-foreground" />
+                                <span>{disp.name}</span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* STEP 2: Sub-Dispositions + Dynamic Form + Save */
+            <div key={`mobile-step-form-${selectedDispObj.id}`} className="flex flex-col min-h-0 flex-1 animate-step-forward">
+              <div className="px-4 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDispId("");
+                      setSelectedSubDispId("");
+                      setCallbackDate("");
+                    }}
+                    className="h-7 px-2 rounded-lg border border-border bg-muted/50 hover:bg-muted text-[11px] font-medium text-foreground flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Back</span>
+                  </button>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-foreground truncate">{selectedDispObj.name}</div>
+                    <div className="text-[11px] text-muted-foreground truncate">
+                      {selectedDispObj.category_label || "Call Outcome Details"}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileOutcomeOpen(false)}
+                  className="h-7 w-7 rounded-full bg-muted/70 hover:bg-muted flex items-center justify-center text-muted-foreground shrink-0 cursor-pointer"
+                  aria-label="Close outcome sheet"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 overscroll-contain">
+                {selectedDispObj.sub_dispositions && selectedDispObj.sub_dispositions.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-muted-foreground" />
+                        <span>Specific Reason <span className="text-destructive">*</span></span>
+                      </label>
+                      <span className="text-[11px] font-medium text-destructive">Required</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {selectedDispObj.sub_dispositions.map((sub) => {
+                        const isSubActive = selectedSubDispId === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => setSelectedSubDispId(isSubActive ? "" : sub.id)}
+                            className={cn(
+                              "px-3 min-h-9 text-xs font-medium rounded-xl border transition-all active:scale-[0.97] cursor-pointer select-none flex items-center gap-1.5",
+                              isSubActive
+                                ? "bg-foreground text-background border-foreground"
+                                : "bg-background border-border hover:bg-muted text-foreground"
+                            )}
+                          >
+                            <span>{sub.name}</span>
+                            {isSubActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {selectedDispObj.requires_callback === 1 && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                        <span>Callback Time <span className="text-destructive">*</span></span>
+                      </label>
+                      <span className="text-[11px] font-medium text-destructive">Required</span>
+                    </div>
+                    <Input
+                      type="datetime-local"
+                      value={callbackDate}
+                      onChange={(e) => setCallbackDate(e.target.value)}
+                      className="h-9 text-xs bg-background border-border rounded-xl font-mono tabular-nums"
+                    />
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" onClick={() => setCallbackInHours(2)} className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-background border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer">+2 Hours</button>
+                      <button type="button" onClick={() => setCallbackInHours(4)} className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-background border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer">+4 Hours</button>
+                      <button type="button" onClick={() => setCallbackTomorrow(11)} className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-background border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer">Tomorrow 11 AM</button>
+                      <button type="button" onClick={() => setCallbackTomorrow(16)} className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-background border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer">Tomorrow 4 PM</button>
+                      <button type="button" onClick={setCallbackNextMonday} className="px-2.5 py-1.5 text-[11px] font-medium rounded-lg bg-background border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer">Next Mon</button>
+                    </div>
+                  </div>
+                )}
+
+                {(() => {
+                  const isSelectedDispUnreachable =
+                    (selectedDispObj.category_behavior || selectedDispObj.category) === "unreachable" ||
+                    ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(selectedDispObj.code);
+                  const showGuardrail =
+                    !isSelectedDispUnreachable &&
+                    callSource === "callsync" &&
+                    effectiveLinkedCall &&
+                    (effectiveDurationTier === "unanswered" || effectiveDurationTier === "short_drop");
+                  const rnrOpt = unreachableOptions.find((o) => o.code === "RNR") || unreachableOptions[0];
+                  if (!showGuardrail || !effectiveLinkedCall) return null;
+                  return (
+                    <div className="rounded-xl border border-border bg-muted/40 p-3 space-y-2">
+                      <div className="flex items-start gap-2 text-xs">
+                        <AlertTriangle className="w-4 h-4 text-muted-foreground shrink-0 mt-0.5" />
+                        <div className="space-y-0.5">
+                          <div className="font-medium text-foreground">
+                            {effectiveDurationTier === "unanswered"
+                              ? "Linked call had 0s talk time. Did you actually speak?"
+                              : `Short ${effectiveLinkedCall.duration_sec}s call — confirm conversation.`}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {rnrOpt && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDispId("");
+                              setSelectedSubDispId("");
+                              setCallbackDate("");
+                              handleInstantUnreachable(rnrOpt);
+                              setIsMobileOutcomeOpen(false);
+                            }}
+                            className="h-7 px-2.5 rounded-lg border border-border bg-background text-[11px] font-medium text-foreground flex items-center gap-1 cursor-pointer"
+                          >
+                            <PhoneOff className="w-3 h-3 text-muted-foreground" />
+                            <span>Switch to RNR</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-foreground flex items-center justify-between">
+                    <span>Call Notes &amp; Remarks</span>
+                    <span className="text-[11px] font-normal text-muted-foreground">Optional</span>
+                  </label>
+                  <Textarea
+                    value={callNotes}
+                    onChange={(e) => setCallNotes(e.target.value)}
+                    placeholder="e.g. Student inquiring about fees, entrance test, campus visit..."
+                    className="text-xs min-h-[76px] bg-background border-border rounded-xl resize-none"
+                  />
+                </div>
+              </div>
+
+              <div className="px-4 py-3 border-t border-border bg-muted/20 flex items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setSelectedDispId("");
+                    setSelectedSubDispId("");
+                    setCallbackDate("");
+                  }}
+                  className="h-10 px-3.5 text-xs font-medium rounded-xl border-border cursor-pointer"
+                >
+                  Back
+                </Button>
+                <Button
+                  type="button"
+                  disabled={savingDisp || isMissingMandatoryOutcomeFields}
+                  onClick={() => handleSaveDynamicOutcome()}
+                  className="flex-1 h-10 px-4 text-xs font-semibold bg-[var(--brand-orange)] hover:bg-[var(--brand-orange-hover)] text-white rounded-xl cursor-pointer gap-1.5 disabled:opacity-50"
+                >
+                  {savingDisp ? <RotateCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                  <span>
+                    {savingDisp
+                      ? "Saving..."
+                      : autoAdvanceOnSave && hasNextLead
+                      ? "Save & Next"
+                      : "Save Outcome"}
+                  </span>
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    )}
+
       </SheetContent>
     </Sheet>
 
-    {/* Centered Sub-Disposition & Call Outcome Dialog */}
+    {/* Centered Sub-Disposition & Call Outcome Dialog (Desktop md+) */}
     <Dialog
-      open={Boolean(selectedDispObj)}
+      open={Boolean(selectedDispObj) && !isMobileOutcomeOpen}
       onOpenChange={(open) => {
         if (!open) {
           setSelectedDispId("");

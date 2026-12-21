@@ -41,6 +41,7 @@ export function SystemDiagnosticsDrawer({ isOpen, onClose }: SystemDiagnosticsDr
   const [data, setData] = useState<any | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expandedErrorId, setExpandedErrorId] = useState<string | null>(null);
+  const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
 
   const fetchDiagnostics = async () => {
     setLoading(true);
@@ -155,9 +156,16 @@ export function SystemDiagnosticsDrawer({ isOpen, onClose }: SystemDiagnosticsDr
                     </div>
                   </div>
                 </div>
-                <Badge variant="outline" className="text-[10px] bg-background text-emerald-600 border-emerald-500/30">
-                  Healthy
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  {data.app?.version && (
+                    <Badge variant="outline" className="text-[10px] font-mono bg-background text-foreground border-border">
+                      v{data.app.version}
+                    </Badge>
+                  )}
+                  <Badge variant="outline" className="text-[10px] bg-background text-emerald-600 border-emerald-500/30">
+                    Healthy
+                  </Badge>
+                </div>
               </div>
 
               {/* Database Metrics Grid */}
@@ -201,6 +209,98 @@ export function SystemDiagnosticsDrawer({ isOpen, onClose }: SystemDiagnosticsDr
                   </div>
                 </div>
               </div>
+
+              {/* DB Maintenance & Deploy Log */}
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-primary" />
+                    <span>DB Maintenance &amp; Deploy Log</span>
+                  </span>
+                  {data.indexHealth && (
+                    <Badge variant="secondary" className="text-[10px] font-mono">
+                      {data.indexHealth.dynamicIndexCount} / {data.indexHealth.filterableFieldCount} attr indexes
+                    </Badge>
+                  )}
+                </div>
+
+                {!data.maintenanceRuns || data.maintenanceRuns.length === 0 ? (
+                  <div className="p-3.5 rounded-xl border border-border/60 bg-muted/10 text-[11px] text-muted-foreground">
+                    No maintenance runs logged yet. Run <code className="font-mono text-foreground">npm run db:maintain</code> or deploy with <code className="font-mono text-foreground">start:prod</code>.
+                  </div>
+                ) : (
+                  <div className="border border-border/80 rounded-xl divide-y divide-border/60 bg-card overflow-hidden">
+                    {data.maintenanceRuns.slice(0, 5).map((run: any) => (
+                      <div key={run.id} className="p-2.5 text-[11px] flex items-center justify-between gap-2">
+                        <div className="min-w-0 space-y-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <Badge variant="outline" className="text-[10px] font-mono py-0">
+                              v{run.app_version}
+                            </Badge>
+                            <span className="font-medium text-foreground capitalize">{String(run.trigger || "deploy").replace(/_/g, " ")}</span>
+                            <span className={run.status === "ok" ? "text-emerald-600 dark:text-emerald-400 font-semibold" : "text-destructive font-semibold"}>
+                              {run.status}
+                            </span>
+                          </div>
+                          <div className="text-[10px] text-muted-foreground font-mono">
+                            {run.indexes_checked} idx · {run.rows_normalized} normalized · FTS: {run.fts_status || "n/a"} · {run.duration_ms}ms
+                          </div>
+                        </div>
+                        <div className="text-[10px] text-muted-foreground shrink-0 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>{run.started_at ? new Date(run.started_at).toLocaleString() : ""}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Release Notes / Update Log */}
+              {Array.isArray(data.changelog) && data.changelog.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-border/60">
+                  <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                    <HardDrive className="w-3.5 h-3.5 text-primary" />
+                    <span>Release Notes &amp; Update Log</span>
+                  </span>
+                  <div className="border border-border/80 rounded-xl divide-y divide-border/60 bg-card overflow-hidden">
+                    {data.changelog.map((rel: any) => {
+                      const isExp = expandedVersion === rel.version;
+                      return (
+                        <div key={rel.version} className="p-2.5 text-xs space-y-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedVersion(isExp ? null : rel.version)}
+                            className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2">
+                              <Badge variant="outline" className="text-[10px] font-mono py-0">
+                                {rel.version}
+                              </Badge>
+                              <span className="text-[11px] text-muted-foreground">{rel.date}</span>
+                            </div>
+                            {isExp ? <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />}
+                          </button>
+                          {isExp && (
+                            <div className="pt-1.5 space-y-2 border-t border-border/40 text-[11px]">
+                              {rel.sections?.map((sec: any, sIdx: number) => (
+                                <div key={sIdx} className="space-y-1">
+                                  <div className="font-semibold text-foreground">{sec.title}</div>
+                                  <ul className="list-disc pl-4 space-y-0.5 text-muted-foreground">
+                                    {sec.items?.map((item: string, iIdx: number) => (
+                                      <li key={iIdx}>{item.replace(/\*\*/g, "").replace(/`/g, "")}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Server Error Logs */}
               <div className="space-y-2 pt-2 border-t border-border/60">

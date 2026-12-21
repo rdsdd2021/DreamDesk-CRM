@@ -1,0 +1,7 @@
+{
+  "name": "call-log-sync",
+  "version": "1.0.0",
+  "description": "Local Expo native module for Android Work-SIM CallLog sync and OEM recording folder matching",
+  "main": "src/index.ts",
+  "types": "src/index.ts"
+}

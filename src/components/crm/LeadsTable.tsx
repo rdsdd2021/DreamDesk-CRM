@@ -108,20 +108,47 @@ function InlineScoreCell({
     );
   }
 
-  const scoreNum = initialScore || 0;
-  const colorClass =
-    scoreNum >= 25
-      ? "text-foreground bg-muted/60 border-border/80"
-      : "text-muted-foreground bg-muted/40 border-border/60";
+  const scoreNum = Math.max(0, Math.min(100, initialScore || 0));
+  const filledTicks = Math.round(scoreNum / 10);
+  const tickColor =
+    scoreNum >= 70
+      ? "bg-emerald-500"
+      : scoreNum >= 40
+      ? "bg-amber-400"
+      : "bg-[var(--brand-orange)]";
+  const badgeClass =
+    scoreNum >= 70
+      ? "text-emerald-700 bg-emerald-50 border-emerald-200/80 dark:text-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800/60"
+      : scoreNum >= 40
+      ? "text-amber-700 bg-amber-50 border-amber-200/80 dark:text-amber-300 dark:bg-amber-950/40 dark:border-amber-800/60"
+      : "text-[#c85111] bg-[#fff1e8] border-[#ffd6bc] dark:text-orange-300 dark:bg-orange-950/40 dark:border-orange-800/60";
 
   return (
     <button
       type="button"
       onClick={() => setIsEditing(true)}
-      title="Click to edit score"
-      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-mono font-bold border transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out hover:scale-105 cursor-pointer ${colorClass}`}
+      title={`Lead score: ${initialScore || 0} (click to edit)`}
+      className="inline-flex items-center gap-2 group cursor-pointer"
     >
-      <span>{scoreNum}</span>
+      <span className="inline-flex items-center gap-[2px]" aria-hidden="true">
+        {Array.from({ length: 10 }).map((_, i) => (
+          <span
+            key={i}
+            className={cn(
+              "w-[3px] h-3 rounded-full transition-colors",
+              i < filledTicks ? tickColor : "bg-border"
+            )}
+          />
+        ))}
+      </span>
+      <span
+        className={cn(
+          "inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-mono font-bold border tabular-nums transition-transform duration-150 group-hover:scale-105",
+          badgeClass
+        )}
+      >
+        {initialScore || 0}
+      </span>
     </button>
   );
 }
@@ -547,7 +574,7 @@ export function LeadsTable({
     }
 
     return (
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 p-2.5 sm:p-3">
         {leads.map((lead) => {
           let rawAttrs: Record<string, any> = {};
           try {
@@ -555,229 +582,97 @@ export function LeadsTable({
           } catch {}
 
           const isSelected = selectedLeadIds.includes(lead.id) || isAllFilteredSelected;
+          const initials = (lead.name || "S")
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((p) => p[0]?.toUpperCase() || "")
+            .join("") || "S";
+          const subtitleParts = [
+            lead.phone,
+            rawAttrs.stream || rawAttrs.course,
+            rawAttrs.city,
+          ].filter(Boolean);
 
           return (
             <div
               key={lead.id}
+              onClick={() => onViewLeadDetails(lead)}
               className={cn(
-                "bg-card border border-border/80 rounded-xl p-2.5 sm:p-3 shadow-2xs hover:shadow-xs transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out active:scale-[0.99] space-y-2 relative text-xs flex flex-col justify-between",
+                "bg-card border border-border/80 rounded-2xl p-3.5 shadow-2xs transition-transform duration-150 ease-out active:scale-[0.99] space-y-2.5 relative text-xs flex flex-col justify-between cursor-pointer",
                 isSelected ? "border-primary/60 bg-primary/[0.03] ring-1 ring-primary/20" : "",
                 activeLeadId === lead.id ? "ring-2 ring-primary border-transparent" : ""
               )}
             >
-              {/* Header: Checkbox, Name, Lead Code, Stage Dropdown */}
-              <div className="space-y-1.5">
-                <div className="flex items-start justify-between gap-1.5">
-                  <div className="flex items-start gap-2 min-w-0">
-                    {!isTelecaller && (
-                      <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={() => onToggleLeadSelection(lead.id)}
-                        className="mt-0.5"
-                        aria-label={`Select ${lead.lead_code}`}
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span
-                          className="font-bold text-xs sm:text-sm text-foreground hover:text-primary transition-colors cursor-pointer truncate max-w-[170px]"
-                          onClick={() => onViewLeadDetails(lead)}
-                        >
-                          {lead.name || "Unnamed Student"}
-                        </span>
-                        <Badge variant="outline" className="font-mono text-[10px] font-semibold px-1 py-0 text-muted-foreground rounded">
-                          {lead.lead_code}
-                        </Badge>
-                        {renderAttemptPill(lead)}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5 flex-wrap">
-                        {rawAttrs.stream && <span className="font-medium text-foreground/90">{rawAttrs.stream}</span>}
-                        {rawAttrs.city && (
-                          <>
-                            <span>•</span>
-                            <span>{rawAttrs.city}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
+              {/* Row 1: Avatar + Name + Code + Stage */}
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-primary/10 text-primary font-bold text-xs flex items-center justify-center shrink-0 border border-primary/20">
+                    {initials}
                   </div>
-
-                  {/* Inline Stage Dropdown */}
-                  {!isTelecaller ? (
-                    <DropdownMenu>
-                      <DropdownMenuTrigger className="focus:outline-none cursor-pointer shrink-0 focus-visible:ring-2 focus-visible:ring-ring">
-                        <span className="inline-flex items-center gap-1 hover:ring-2 hover:ring-primary/20 rounded-md transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out">
-                          {getStatusBadge(lead.status)}
-                          <ChevronDown className="w-3 h-3 text-muted-foreground" />
-                        </span>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-44 text-xs p-1.5 rounded-xl shadow-xl">
-                        <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
-                          Change Stage
-                        </div>
-                        {getLeadStageOptions(lead.status).map((st) => (
-                          <DropdownMenuItem
-                            key={st}
-                            onClick={() => onInlineUpdate?.(lead.id, "status", st)}
-                            className={`gap-2 cursor-pointer text-xs rounded-lg py-1.5 px-2 ${lead.status === st ? "font-bold bg-primary/10 text-primary" : ""}`}
-                          >
-                            {getStatusBadge(st)}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  ) : (
-                    <div className="shrink-0">{getStatusBadge(lead.status)}</div>
-                  )}
-                </div>
-
-                {/* Academic & Score Box - Full Width for Mobile Visibility */}
-                <div className="space-y-1.5 text-xs bg-muted/40 p-2 rounded-lg border border-border/70">
-                  {/* Dedicated Full-Width School Row (No Truncation) */}
-                  <div className="space-y-0.5">
-                    <span className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider flex items-center gap-1">
-                      <School className="w-3 h-3 text-primary/70 shrink-0" />
-                      <span>School / College</span>
-                    </span>
-                    <p className="font-semibold text-foreground text-xs leading-snug break-words">
-                      {rawAttrs.school || <span className="text-muted-foreground/60 italic font-normal">Not specified</span>}
-                    </p>
-                  </div>
-
-                  {/* Academic Stream & Score Badges */}
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-border/50 flex-wrap">
-                    <div className="flex items-center gap-1 flex-wrap min-w-0">
-                      {rawAttrs.stream && (
-                        <span className="px-1.5 py-0.2 text-[10px] font-medium rounded bg-background border border-border/70 text-foreground truncate max-w-[140px]">
-                          {rawAttrs.stream}
-                        </span>
-                      )}
-                      {rawAttrs.course && (
-                        <span className="px-1.5 py-0.2 text-[10px] font-medium rounded bg-background border border-border/70 text-muted-foreground truncate max-w-[140px]">
-                          {rawAttrs.course}
-                        </span>
-                      )}
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-[14px] text-foreground truncate">
+                        {lead.name || "Unnamed Student"}
+                      </span>
+                      <span className="font-mono text-[10px] font-semibold text-muted-foreground bg-muted px-1.5 py-0.5 rounded shrink-0">
+                        {lead.lead_code}
+                      </span>
                     </div>
-
-                    <div className="flex items-center gap-1 shrink-0">
-                      {rawAttrs.score ? (
-                        <span className="px-1.5 py-0.2 text-[10px] font-mono font-bold rounded bg-primary/10 text-primary border border-primary/20">
-                          {rawAttrs.score}%
-                        </span>
-                      ) : null}
-                      {rawAttrs.jee_percentile && (
-                        <span className="px-1.5 py-0.2 text-[10px] font-mono rounded bg-muted/60 text-foreground font-bold border border-border/80">
-                          JEE {rawAttrs.jee_percentile}%
-                        </span>
-                      )}
+                    <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                      {subtitleParts.join(" · ") || "No contact info"}
                     </div>
                   </div>
                 </div>
 
-                {/* Lead Tags Badges */}
-                {lead.tags && lead.tags.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1">
-                    {lead.tags.map((t) => (
-                      <span
-                        key={t}
-                        className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20"
-                      >
-                        #{t}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                {/* Scheduled Callback Alert */}
-                {lead.callback_at && (
-                  <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-muted/60 border border-border/80 text-foreground">
-                    <div className="flex items-center gap-1.5 font-medium text-[11px]">
-                      <Clock className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-                      <span>Callback: {new Date(lead.callback_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Fast Call Outcome (Disposition) Selector */}
-                <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
-                  <div className="flex items-center gap-1.5 flex-1 min-w-0">
-                    {!isTelecaller && dispositions.length > 0 && onQuickDispositionChange ? (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger className="focus:outline-none max-w-full focus-visible:ring-2 focus-visible:ring-ring">
-                          {lead.disposition_name ? (
-                            <span
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs truncate max-w-full cursor-pointer hover:ring-2 hover:ring-primary/20 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out"
-                              style={{
-                                backgroundColor: `${lead.disposition_color || "#3b82f6"}15`,
-                                borderColor: `${lead.disposition_color || "#3b82f6"}40`,
-                                color: lead.disposition_color || "#3b82f6",
-                              }}
-                            >
-                              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: lead.disposition_color || "#3b82f6" }} />
-                              <span className="truncate">{lead.disposition_name}</span>
-                              <ChevronDown className="w-3 h-3 opacity-60 ml-0.5" />
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-dashed border-border text-[11px] text-muted-foreground hover:border-primary/40 cursor-pointer">
-                              <span>Set Disposition</span>
-                              <ChevronDown className="w-3 h-3 opacity-60" />
-                            </span>
-                          )}
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="w-56 text-xs max-h-60 overflow-y-auto">
-                          {dispositions.map((d) => {
-                            const isUnreach =
-                              (d.category_behavior || d.category) === "unreachable" ||
-                              d.code === "INVALID_NUM" ||
-                              ["RNR", "BUSY", "SWITCH_OFF", "INVALID_NUM"].includes(d.code);
-                            return (
-                              <DropdownMenuItem
-                                key={d.id}
-                                onClick={() => openQuickDispDialog(lead, d, isUnreach)}
-                                className="gap-2 cursor-pointer text-xs"
-                              >
-                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
-                                <span className="truncate flex-1">{d.name}</span>
-                                <span className="text-[10px] font-mono text-muted-foreground">{d.score > 0 ? `+${d.score}` : d.score}</span>
-                              </DropdownMenuItem>
-                            );
-                          })}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    ) : lead.disposition_name ? (
-                      <span
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border shadow-2xs truncate max-w-full"
-                        style={{
-                          backgroundColor: `${lead.disposition_color || "#3b82f6"}15`,
-                          borderColor: `${lead.disposition_color || "#3b82f6"}40`,
-                          color: lead.disposition_color || "#3b82f6",
-                        }}
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: lead.disposition_color || "#3b82f6" }} />
-                        <span className="truncate">{lead.disposition_name}</span>
-                      </span>
-                    ) : (
-                      <span className="text-[11px] text-muted-foreground/60 italic">Uncontacted</span>
-                    )}
-                  </div>
-
-                  {lead.assigned_user_name && (
-                    <div className="flex items-center gap-1 text-[11px] text-muted-foreground font-medium shrink-0">
-                      <UserCheck className="w-3 h-3 text-primary" />
-                      <span className="truncate max-w-[100px]">{lead.assigned_user_name}</span>
-                    </div>
-                  )}
+                <div className="shrink-0 flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                  {getStatusBadge(lead.status)}
                 </div>
               </div>
 
-              {/* Action Buttons for Telecallers & Counselors */}
-              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+              {/* Row 2: Disposition Pill + Attempt/Callback + Counselor */}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                  {lead.disposition_name ? (
+                    <span
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold border truncate max-w-[180px]"
+                      style={{
+                        backgroundColor: `${lead.disposition_color || "#3b82f6"}15`,
+                        borderColor: `${lead.disposition_color || "#3b82f6"}40`,
+                        color: lead.disposition_color || "#3b82f6",
+                      }}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: lead.disposition_color || "#3b82f6" }} />
+                      <span className="truncate">{lead.disposition_name}</span>
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-muted/70 text-muted-foreground">
+                      Uncontacted
+                    </span>
+                  )}
+                  {renderAttemptPill(lead)}
+                  {lead.callback_at && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                      <Clock className="w-2.5 h-2.5" />
+                      {new Date(lead.callback_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                    </span>
+                  )}
+                </div>
+
+                {lead.assigned_user_name && (
+                  <span className="text-[11px] text-muted-foreground truncate max-w-[95px]">
+                    {lead.assigned_user_name}
+                  </span>
+                )}
+              </div>
+
+              {/* Row 3: Clean Action Strip */}
+              <div className="flex items-center gap-2 pt-1 border-t border-border/50" onClick={(e) => e.stopPropagation()}>
                 {lead.phone ? (
                   <button
                     onClick={(e) => handleTriggerCall(lead.id, e)}
                     disabled={dialingLeadId === lead.id}
-                    className="col-span-1 h-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs flex items-center justify-center gap-1.5 shadow-2xs active:scale-95 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer"
-                    title="Direct Phone Call"
+                    className="flex-1 h-9 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
                   >
                     {dialingLeadId === lead.id ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -787,30 +682,30 @@ export function LeadsTable({
                     <span>{dialingLeadId === lead.id ? "Calling..." : "Call"}</span>
                   </button>
                 ) : (
-                  <button disabled className="col-span-1 h-8 rounded-lg bg-muted text-muted-foreground text-xs flex items-center justify-center opacity-50">
+                  <button disabled className="flex-1 h-9 rounded-xl bg-muted text-muted-foreground text-xs flex items-center justify-center opacity-50">
                     No Phone
                   </button>
                 )}
 
-                {lead.phone && lead.whatsapp_status !== "invalid" ? (
+                {lead.phone && lead.whatsapp_status !== "invalid" && (
                   <button
                     onClick={(e) => handleTriggerWhatsApp(lead.id, e)}
-                    className="col-span-1 h-8 rounded-lg bg-muted/60 border border-border/80 text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-95 transition-[color,background-color,border-color,opacity,transform] duration-150 ease-out cursor-pointer hover:bg-muted"
+                    className="h-9 px-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 font-semibold text-xs flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform cursor-pointer"
                     title="Message on WhatsApp"
                   >
                     <MessageSquare className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
+                    <span>WA</span>
                   </button>
-                ) : null}
+                )}
 
-                <Button
-                  variant="outline"
+                <button
+                  type="button"
                   onClick={() => onViewLeadDetails(lead)}
-                  className="col-span-1 h-8 rounded-lg text-xs font-semibold border-border/80 hover:bg-muted text-foreground cursor-pointer"
+                  className="h-9 px-3 rounded-xl bg-muted/60 border border-border/80 text-foreground font-semibold text-xs flex items-center justify-center gap-1 active:scale-[0.98] transition-transform cursor-pointer"
                 >
-                  <Eye className="w-3.5 h-3.5 mr-1 text-muted-foreground" />
-                  <span>Details</span>
-                </Button>
+                  <Eye className="w-3.5 h-3.5 text-muted-foreground" />
+                  <span>Open</span>
+                </button>
               </div>
             </div>
           );
@@ -864,7 +759,7 @@ export function LeadsTable({
       )}
 
       {/* Top View Mode Switcher & Page Info Bar */}
-      <div className="flex items-center justify-between px-3 py-1.5 bg-muted/30 border-b border-border text-xs">
+      <div className="hidden md:flex items-center justify-between px-3 py-1.5 bg-muted/30 border-b border-border text-xs">
         <div className="flex items-center gap-2">
           <Checkbox
             checked={isAllPageSelected || isAllFilteredSelected}
@@ -890,8 +785,13 @@ export function LeadsTable({
         )}
       </div>
 
-      {/* Table Container */}
-      <div className="overflow-x-auto min-h-[420px]">
+      {/* Mobile Touch-Friendly Card Grid (< md) */}
+      <div className="md:hidden">
+        {renderCardsView()}
+      </div>
+
+      {/* Desktop Table Container (md+) */}
+      <div className="hidden md:block overflow-x-auto min-h-[420px]">
           <Table
             className="[&_td]:overflow-hidden [&_td]:text-ellipsis"
             style={{
@@ -911,6 +811,7 @@ export function LeadsTable({
                       checked={isAllPageSelected || isAllFilteredSelected}
                       onCheckedChange={onToggleSelectAllPage}
                       aria-label="Select all on page"
+                      className="data-checked:bg-[#F26B21] data-checked:border-[#F26B21] data-checked:text-white dark:data-checked:bg-[#F26B21] dark:data-checked:border-[#F26B21]"
                     />
                   </div>
                 </TableHead>
@@ -1114,13 +1015,13 @@ export function LeadsTable({
                     key={lead.id}
                     data-state={isSelected ? "selected" : undefined}
                     className={cn(
-                      "cursor-pointer text-[13px] transition-[color,background-color,transform] duration-150 active:scale-[0.99] border-b border-border",
-                      density === "compact" ? "h-9" : "h-[38px]",
+                      "cursor-pointer text-[13px] transition-[color,background-color,transform] duration-150 active:scale-[0.99] border-b border-border/70",
+                      density === "compact" ? "h-10" : "h-[46px]",
                       isSelected
-                        ? "bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                        ? "bg-[#FFF9F5] dark:bg-orange-950/20 hover:bg-[#FFF4EC] dark:hover:bg-orange-950/30"
                         : activeLeadId === lead.id
-                          ? "bg-blue-50/70 dark:bg-blue-950/30 shadow-[inset_2px_0_0_0_#2563eb] font-medium"
-                          : "hover:bg-muted/40"
+                          ? "bg-[#FFF9F5] dark:bg-orange-950/20 shadow-[inset_3px_0_0_0_#F26B21] font-medium"
+                          : "hover:bg-muted/45"
                     )}
                     onClick={() => onViewLeadDetails(lead)}
                   >
@@ -1132,6 +1033,7 @@ export function LeadsTable({
                             checked={isSelected}
                             onCheckedChange={() => onToggleLeadSelection(lead.id)}
                             aria-label={`Select lead ${lead.lead_code}`}
+                            className="data-checked:bg-[#F26B21] data-checked:border-[#F26B21] data-checked:text-white dark:data-checked:bg-[#F26B21] dark:data-checked:border-[#F26B21]"
                           />
                         </div>
                       </TableCell>

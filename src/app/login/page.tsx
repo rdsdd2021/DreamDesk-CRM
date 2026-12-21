@@ -18,6 +18,12 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  getSafeNextUrl,
+  notifyNativeLogout,
+  notifyNativeTheme,
+  syncAuthToNative,
+} from "@/lib/nativeBridge";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -38,13 +44,25 @@ export default function LoginPage() {
   });
 
   useEffect(() => {
-    const isDarkMode = document.documentElement.classList.contains("dark");
+    let isDarkMode = document.documentElement.classList.contains("dark");
+    try {
+      const savedTheme = localStorage.getItem("dreamdesk_theme");
+      if (savedTheme === "dark") {
+        document.documentElement.classList.add("dark");
+        isDarkMode = true;
+      } else if (savedTheme === "light") {
+        document.documentElement.classList.remove("dark");
+        isDarkMode = false;
+      }
+    } catch {}
     setIsDark(isDarkMode);
+    notifyNativeTheme(isDarkMode);
 
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       if (params.get("reason") === "deactivated") {
         setWasDeactivated(true);
+        notifyNativeLogout();
       }
 
       try {
@@ -78,6 +96,7 @@ export default function LoginPage() {
       document.documentElement.classList.remove("dark");
       localStorage.setItem("dreamdesk_theme", "light");
     }
+    notifyNativeTheme(nextDark);
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -107,7 +126,13 @@ export default function LoginPage() {
         throw new Error(data.error || "Authentication failed.");
       }
 
-      window.location.replace("/");
+      if (data.sessionId && data.user) {
+        syncAuthToNative(data.sessionId, data.user);
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const nextUrl = getSafeNextUrl(params.get("next"));
+      window.location.replace(nextUrl || "/");
     } catch (err: any) {
       setError(err.message || "Invalid credentials. Please verify your details.");
       setLoading(false);

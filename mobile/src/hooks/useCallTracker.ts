@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { AppState, AppStateStatus, Linking, Alert } from "react-native";
 import { MobileApiClient } from "../api/mobileApiClient";
+import { NativeCallSync } from "../services/nativeCallSync";
 
 interface CallSession {
   leadId: number;
@@ -8,13 +9,22 @@ interface CallSession {
   startTime: number;
 }
 
+export interface CallEndedMeta {
+  verifiedFromCallLog?: boolean;
+  callType?: string;
+}
+
 /**
- * Tracks outgoing phone dialer launches via AppState so that when the counselor
- * returns from the native phone app, we compute the exact elapsed call duration
- * and immediately open the Rapid Outcome Logger.
+ * Tracks outgoing phone dialer launches via AppState and upgrades duration
+ * with Android's real carrier CallLog duration via NativeCallSync when available.
  */
 export function useCallTracker(
-  onCallEnded: (leadId: number, leadName: string, durationSeconds: number) => void
+  onCallEnded: (
+    leadId: number,
+    leadName: string,
+    durationSeconds: number,
+    meta?: CallEndedMeta
+  ) => void
 ) {
   const activeCallRef = useRef<CallSession | null>(null);
   const appStateRef = useRef<string>(AppState.currentState || "active");
@@ -22,7 +32,7 @@ export function useCallTracker(
   callbackRef.current = onCallEnded;
 
   useEffect(() => {
-    const subscription = AppState.addEventListener("change", (nextState) => {
+    const subscription = AppState.addEventListener("change", (nextState: AppStateStatus) => {
       const prevState = appStateRef.current;
       appStateRef.current = nextState;
 
@@ -35,7 +45,28 @@ export function useCallTracker(
         const session = activeCallRef.current;
         activeCallRef.current = null;
         const elapsedSec = Math.max(1, Math.round((Date.now() - session.startTime) / 1000));
-        callbackRef.current(session.leadId, session.leadName, elapsedSec);
+
+        if (NativeCallSync.isAvailable()) {
+          // Give Android ~1.2s to commit the CallLog row, then read exact carrier duration.
+          setTimeout(() => {
+            const latest = NativeCallSync.getLatestWorkSimCall(session.startTime - 5000);
+            void NativeCallSync.syncNow();
+            if (latest) {
+              callbackRef.current(session.leadId, session.leadName, latest.durationSec, {
+                verifiedFromCallLog: true,
+                callType: latest.callType,
+              });
+            } else {
+              callbackRef.current(session.leadId, session.leadName, elapsedSec, {
+                verifiedFromCallLog: false,
+              });
+            }
+          }, 1200);
+        } else {
+          callbackRef.current(session.leadId, session.leadName, elapsedSec, {
+            verifiedFromCallLog: false,
+          });
+        }
       }
     });
 
