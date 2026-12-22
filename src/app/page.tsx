@@ -26,6 +26,7 @@ import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AnalyticsDashboard } from "@/components/crm/AnalyticsDashboard";
 import { BroadcastsWorkspace } from "@/components/crm/BroadcastsWorkspace";
 import { SettingsHubWorkspace, SettingsTab } from "@/components/crm/SettingsHubWorkspace";
+import { parseNavFromSearch, buildNavUrl } from "@/hooks/useUrlNavigationSync";
 import { WorkQueueTabs, WorkQueueId } from "@/components/crm/WorkQueueTabs";
 import { DynamicFacetToolbar } from "@/components/crm/DynamicFacetToolbar";
 import { FilterSidebar } from "@/components/crm/FilterSidebar";
@@ -233,20 +234,29 @@ export default function CRMPage() {
   // Navigation & View State (persisted in localStorage so refresh resumes where you left off)
   const [currentView, setCurrentViewRaw] = useState<string>("leads");
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsTab>("campaigns");
+  const [settingsViewMode, setSettingsViewMode] = useState<"directory" | "detail">("directory");
   const [viewHydrated, setViewHydrated] = useState(false);
+  const applyingPopStateRef = useRef(false);
 
   const setCurrentView = useCallback((view: string) => {
     if (view === "outreach") {
       setCurrentViewRaw("broadcasts");
       return;
     }
+    if (view === "settings") {
+      setSettingsViewMode("directory");
+      setCurrentViewRaw("settings");
+      return;
+    }
     if (view === "dispositions") {
       setSettingsSubTab("outcomes");
+      setSettingsViewMode("detail");
       setCurrentViewRaw("settings");
       return;
     }
     if (view === "campaigns" || view === "fields" || view === "import" || view === "policies" || view === "activity") {
       setSettingsSubTab(view);
+      setSettingsViewMode("detail");
       setCurrentViewRaw("settings");
       return;
     }
@@ -255,8 +265,32 @@ export default function CRMPage() {
 
   useEffect(() => {
     try {
-      const savedView = localStorage.getItem("dreamdesk_current_view");
-      if (savedView) setCurrentView(savedView);
+      const parsed = parseNavFromSearch(window.location.search);
+      if (parsed.hasUrlView && parsed.view) {
+        if (parsed.view === "settings") {
+          setCurrentViewRaw("settings");
+          if (parsed.tab) {
+            setSettingsSubTab(parsed.tab);
+            setSettingsViewMode("detail");
+          } else {
+            setSettingsViewMode("directory");
+          }
+        } else {
+          setCurrentView(parsed.view);
+        }
+      } else {
+        const savedView = localStorage.getItem("dreamdesk_current_view");
+        if (savedView) setCurrentView(savedView);
+      }
+      if (parsed.leadId) {
+        fetch(`/api/leads/${parsed.leadId}`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            const found = d?.lead || d;
+            if (found && found.id) setSelectedLeadForDetail(found);
+          })
+          .catch(() => {});
+      }
     } catch {
       // ignore
     } finally {
@@ -831,11 +865,48 @@ export default function CRMPage() {
 
     window.handleAndroidHardwareBack = handleBackAction;
 
-    const onPopState = (e: PopStateEvent) => {
-      const outcome = handleBackAction();
-      if (outcome === "HANDLED") {
-        // Kept user inside the app and handled closing the current modal/drawer
-        e.preventDefault?.();
+    const onPopState = () => {
+      // First close ephemeral mobile overlays if open
+      const s = backStateRef.current;
+      if (s.isCommandCenterOpen) {
+        setIsCommandCenterOpen(false);
+        return;
+      }
+      if (s.isMobileNavOpen) {
+        setIsMobileNavOpen(false);
+        return;
+      }
+      if (s.filterDrawerOpen) {
+        setFilterDrawerOpen(false);
+        return;
+      }
+
+      // Restore exact URL state (works cleanly for Back & Forward!)
+      applyingPopStateRef.current = true;
+      const parsed = parseNavFromSearch(window.location.search);
+      const nextView = parsed.view || "leads";
+      if (nextView === "settings") {
+        setCurrentViewRaw("settings");
+        if (parsed.tab) {
+          setSettingsSubTab(parsed.tab);
+          setSettingsViewMode("detail");
+        } else {
+          setSettingsViewMode("directory");
+        }
+      } else {
+        setCurrentViewRaw(nextView === "outreach" ? "broadcasts" : nextView);
+      }
+
+      if (parsed.leadId) {
+        fetch(`/api/leads/${parsed.leadId}`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            const found = d?.lead || d;
+            if (found && found.id) setSelectedLeadForDetail(found);
+          })
+          .catch(() => {});
+      } else {
+        setSelectedLeadForDetail(null);
       }
     };
 
@@ -847,21 +918,29 @@ export default function CRMPage() {
     };
   }, [setCurrentView]);
 
-  // Push history state whenever a drawer or modal opens to capture browser edge-swipe back
+  // Sync navigation state to real URL & browser history (Back/Forward + Refresh + Shareable Links)
   useEffect(() => {
-    if (
-      selectedLeadForDetail ||
-      filterDrawerOpen ||
-      isMobileNavOpen ||
-      isCommandCenterOpen
-    ) {
-      window.history.pushState({ modalOpen: true }, "");
+    if (!viewHydrated || typeof window === "undefined") return;
+    if (applyingPopStateRef.current) {
+      applyingPopStateRef.current = false;
+      return;
+    }
+    const targetUrl = buildNavUrl({
+      view: currentView,
+      settingsSubTab,
+      settingsViewMode,
+      leadId: selectedLeadForDetail?.id ?? null,
+    });
+    const currentUrl = `${window.location.pathname}${window.location.search}`;
+    if (targetUrl !== currentUrl) {
+      window.history.pushState({ url: targetUrl }, "", targetUrl);
     }
   }, [
-    Boolean(selectedLeadForDetail),
-    filterDrawerOpen,
-    isMobileNavOpen,
-    isCommandCenterOpen,
+    viewHydrated,
+    currentView,
+    settingsSubTab,
+    settingsViewMode,
+    selectedLeadForDetail?.id,
   ]);
 
   // Debounce search
@@ -2630,6 +2709,8 @@ export default function CRMPage() {
                 <SettingsHubWorkspace
                   initialTab={settingsSubTab}
                   onTabChange={setSettingsSubTab}
+                  viewMode={settingsViewMode}
+                  onViewModeChange={setSettingsViewMode}
                   currentUser={currentUser}
                   users={users}
                   canAccessView={canAccessView}

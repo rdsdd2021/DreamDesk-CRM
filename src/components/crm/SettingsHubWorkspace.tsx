@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { APP_VERSION } from "@/lib/version";
 import { Campaign, SchemaMeta, User, WorkspaceConfig } from "@/types/crm";
 import { CampaignsWorkspace } from "@/components/crm/CampaignsWorkspace";
@@ -26,6 +26,12 @@ import {
   BookOpen,
   ExternalLink,
   ArrowUpRight,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  Search,
+  Check,
+  X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +49,8 @@ export type SettingsTab =
 
 interface SettingsHubWorkspaceProps {
   initialTab?: SettingsTab;
+  viewMode?: "directory" | "detail";
+  onViewModeChange?: (mode: "directory" | "detail") => void;
   currentUser: User | null;
   users: User[];
   canAccessView: (view: string) => boolean;
@@ -68,12 +76,16 @@ interface SettingsNavItem {
   label: string;
   description: string;
   icon: React.ComponentType<{ className?: string }>;
+  iconBg: string;
+  iconColor: string;
   badge?: string;
   visible: boolean;
 }
 
 export function SettingsHubWorkspace({
-  initialTab = "campaigns",
+  initialTab,
+  viewMode: controlledViewMode,
+  onViewModeChange,
   currentUser,
   users,
   canAccessView,
@@ -98,80 +110,102 @@ export function SettingsHubWorkspace({
       id: "campaigns",
       group: "crm",
       label: "Campaigns",
-      description: "Manage lead sources, ad campaigns, budgets, and attribution.",
+      description: "Lead sources, ad campaigns, budgets, and attribution.",
       icon: Target,
+      iconBg: "bg-orange-500/10",
+      iconColor: "text-orange-600 dark:text-orange-400",
+      badge: campaigns.length > 0 ? `${campaigns.length}` : undefined,
       visible: canAccessView("campaigns"),
     },
     {
       id: "outcomes",
       group: "crm",
       label: "Flow Studio",
-      description: "Design calling flows, funnel stages, 1-tap outcomes, and test live with the caller simulator.",
+      description: "Calling flows, funnel stages, 1-tap outcomes, actions, and simulator.",
       icon: Sparkles,
+      iconBg: "bg-violet-500/10",
+      iconColor: "text-violet-600 dark:text-violet-400",
       visible: canAccessView("dispositions"),
     },
     {
       id: "fields",
       group: "crm",
       label: "Custom Fields",
-      description: "Define lead attributes, filterable facets, and table display fields.",
+      description: "Lead attributes, filterable facets, and table display fields.",
       icon: SlidersHorizontal,
+      iconBg: "bg-sky-500/10",
+      iconColor: "text-sky-600 dark:text-sky-400",
+      badge: schemaMeta.length > 0 ? `${schemaMeta.length}` : undefined,
       visible: canAccessView("fields"),
     },
     {
       id: "import",
       group: "crm",
       label: "CSV Import",
-      description: "Upload bulk student sheets, map columns, and handle duplicate records.",
+      description: "Upload bulk sheets, map columns, and deduplicate records.",
       icon: Upload,
+      iconBg: "bg-emerald-500/10",
+      iconColor: "text-emerald-600 dark:text-emerald-400",
       visible: canAccessView("import"),
     },
     {
       id: "whatsapp_setup",
       group: "channels",
       label: "WhatsApp Setup",
-      description: "Connect Meta Cloud API or Evolution API, webhooks, and AI Copilot.",
+      description: "Meta Cloud API or Evolution API, webhooks, and AI Copilot.",
       icon: MessageSquare,
+      iconBg: "bg-green-500/10",
+      iconColor: "text-green-600 dark:text-green-400",
       visible: isAdmin,
     },
     {
       id: "api",
       group: "channels",
       label: "API & Webhooks",
-      description: "Generate API keys, configure outbound webhooks, and browse REST docs.",
+      description: "Scoped API keys, outbound webhooks, and REST OpenAPI docs.",
       icon: KeyRound,
+      iconBg: "bg-indigo-500/10",
+      iconColor: "text-indigo-600 dark:text-indigo-400",
       visible: isAdmin,
     },
     {
       id: "policies",
       group: "governance",
       label: "Policies & Locks",
-      description: "Enforce counselor ownership locks, masking, and daily ops rules.",
+      description: "Ownership locks, contact masking, and daily ops guardrails.",
       icon: ShieldCheck,
+      iconBg: "bg-amber-500/10",
+      iconColor: "text-amber-600 dark:text-amber-400",
       visible: canAccessView("policies"),
     },
     {
       id: "activity",
       group: "governance",
       label: "Activity Log",
-      description: "Audit trail of assignments, stage moves, imports, and supervisor overrides.",
+      description: "Audit trail of assignments, stage moves, imports, and overrides.",
       icon: History,
+      iconBg: "bg-slate-500/10",
+      iconColor: "text-slate-600 dark:text-slate-300",
       visible: canAccessView("activity"),
     },
     {
       id: "workspace",
       group: "system",
       label: "Workspace & Terminology",
-      description: "Customize organization name, entity/team labels, timezone, and currency.",
+      description: "Organization name, record/team labels, timezone, and currency.",
       icon: Building2,
+      iconBg: "bg-rose-500/10",
+      iconColor: "text-rose-600 dark:text-rose-400",
       visible: isAdmin,
     },
     {
       id: "updates",
       group: "system",
       label: "Updates & Changelog",
-      description: "Release notes, automated DB maintenance runs, and live system health.",
+      description: "Release notes, DB maintenance runs, and system health.",
       icon: Rocket,
+      iconBg: "bg-cyan-500/10",
+      iconColor: "text-cyan-600 dark:text-cyan-400",
       badge: APP_VERSION,
       visible: isAdmin,
     },
@@ -184,17 +218,48 @@ export function SettingsHubWorkspace({
     return visibleItems[0]?.id || "updates";
   };
 
-  const [activeTab, setActiveTab] = useState<SettingsTab>(() =>
+  const [internalViewMode, setInternalViewMode] = useState<"directory" | "detail">("directory");
+  const viewMode = controlledViewMode ?? internalViewMode;
+  const setViewMode = (mode: "directory" | "detail") => {
+    setInternalViewMode(mode);
+    onViewModeChange?.(mode);
+  };
+  const [internalActiveTab, setInternalActiveTab] = useState<SettingsTab>(() =>
     resolveValidTab(initialTab)
   );
+  const activeTab =
+    controlledViewMode !== undefined && initialTab
+      ? resolveValidTab(initialTab)
+      : internalActiveTab;
+  const setActiveTab = (tab: SettingsTab) => {
+    setInternalActiveTab(tab);
+  };
+  const [searchQuery, setSearchQuery] = useState("");
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const jumpRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setActiveTab(resolveValidTab(initialTab));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialTab]);
+    if (!jumpOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (jumpRef.current && !jumpRef.current.contains(e.target as Node)) {
+        setJumpOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setJumpOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [jumpOpen]);
 
-  const handleSelect = (tab: SettingsTab) => {
+  const handleOpenItem = (tab: SettingsTab) => {
     setActiveTab(tab);
+    setViewMode("detail");
+    setJumpOpen(false);
     onTabChange?.(tab);
   };
 
@@ -208,106 +273,217 @@ export function SettingsHubWorkspace({
     { id: "system", label: "System" },
   ];
 
-  return (
-    <div className="flex flex-col lg:flex-row gap-6 items-start">
-      {/* Mobile Horizontal Pill Bar (< lg) */}
-      <div className="flex lg:hidden w-full overflow-x-auto pb-1">
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-muted/70 border border-border shrink-0">
-          {visibleItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelect(item.id)}
-                className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap",
-                  isActive
-                    ? "bg-card text-[var(--brand-orange)] shadow-xs border border-border/70"
-                    : "text-muted-foreground hover:text-foreground border border-transparent"
-                )}
-              >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+  const filteredItems = searchQuery.trim()
+    ? visibleItems.filter((item) => {
+        const q = searchQuery.toLowerCase();
+        return (
+          item.label.toLowerCase().includes(q) ||
+          item.description.toLowerCase().includes(q)
+        );
+      })
+    : visibleItems;
 
-      {/* Desktop Grouped Left Settings Rail (lg+) */}
-      <aside className="hidden lg:flex lg:w-60 shrink-0 flex-col gap-4 rounded-2xl border border-border/80 bg-card p-3 sticky top-4">
+  // DIRECTORY VIEW: Full-width Bento Card Hub (Zero Double Sidebar)
+  if (viewMode === "directory") {
+    return (
+      <div className="w-full space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 pb-4 border-b border-border/70">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">
+              Settings
+            </h1>
+            <p className="text-xs text-muted-foreground mt-1">
+              Configure your CRM, calling flows, integrations, and workspace rules.
+            </p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search settings..."
+              className="w-full h-9 pl-8.5 pr-8 rounded-xl border border-border bg-card text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50 transition-all"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
         {groups.map((grp) => {
-          const groupItems = visibleItems.filter((i) => i.group === grp.id);
+          const groupItems = filteredItems.filter((i) => i.group === grp.id);
           if (groupItems.length === 0) return null;
 
           return (
-            <div key={grp.id} className="space-y-1">
-              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-[0.08em] text-muted-foreground/80">
+            <section key={grp.id} className="space-y-3">
+              <h2 className="text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground px-0.5">
                 {grp.label}
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
+                {groupItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleOpenItem(item.id)}
+                      className="group text-left rounded-2xl border border-border/80 bg-card p-4 hover:border-primary/40 hover:shadow-sm transition-all cursor-pointer flex flex-col justify-between gap-3"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <span
+                            className={cn(
+                              "w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-transform group-hover:scale-105",
+                              item.iconBg,
+                              item.iconColor
+                            )}
+                          >
+                            <Icon className="w-4 h-4" />
+                          </span>
+                          {item.badge ? (
+                            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                              {item.badge}
+                            </span>
+                          ) : (
+                            <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                            {item.label}
+                          </div>
+                          <p className="text-xs text-muted-foreground mt-1 leading-relaxed line-clamp-2">
+                            {item.description}
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
-              {groupItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
+            </section>
+          );
+        })}
+
+        {filteredItems.length === 0 && (
+          <div className="rounded-2xl border border-dashed border-border bg-card/50 p-12 text-center space-y-2">
+            <p className="text-sm font-medium text-foreground">
+              No settings match &ldquo;{searchQuery}&rdquo;
+            </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              className="text-xs font-semibold text-primary hover:underline cursor-pointer"
+            >
+              Clear search
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // FOCUS MODE: 100% Full-Width Tool Workspace with Breadcrumb + Quick Jump Switcher
+  return (
+    <div className="w-full space-y-4">
+      <div className="pb-3 border-b border-border/70 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setViewMode("directory")}
+            className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg border border-border bg-card hover:bg-muted/60 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>All Settings</span>
+          </button>
+
+          <span className="text-muted-foreground/40 text-sm">/</span>
+
+          {activeItem && (
+            <div className="flex items-center gap-2 min-w-0">
+              <span
+                className={cn(
+                  "w-7 h-7 rounded-lg flex items-center justify-center shrink-0",
+                  activeItem.iconBg,
+                  activeItem.iconColor
+                )}
+              >
+                <activeItem.icon className="w-3.5 h-3.5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-foreground truncate leading-tight">
+                  {activeItem.label}
+                </h2>
+                <p className="text-[11px] text-muted-foreground truncate hidden sm:block">
+                  {activeItem.description}
+                </p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Quick Jump Dropdown */}
+        <div className="relative shrink-0" ref={jumpRef}>
+          <button
+            type="button"
+            onClick={() => setJumpOpen((v) => !v)}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted/60 text-xs font-medium text-foreground transition-colors cursor-pointer"
+          >
+            <span>Switch</span>
+            <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+          </button>
+
+          {jumpOpen && (
+            <div className="absolute right-0 top-full mt-1.5 w-64 rounded-2xl border border-border bg-popover shadow-xl z-40 p-2 max-h-80 overflow-y-auto space-y-2">
+              {groups.map((grp) => {
+                const groupItems = visibleItems.filter((i) => i.group === grp.id);
+                if (groupItems.length === 0) return null;
                 return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelect(item.id)}
-                    className={cn(
-                      "w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-[13px] transition-colors cursor-pointer text-left",
-                      isActive
-                        ? "bg-[var(--brand-orange-soft)] text-[var(--brand-orange)] font-semibold"
-                        : "text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium"
-                    )}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        className={cn(
-                          "w-4 h-4 shrink-0",
-                          isActive
-                            ? "text-[var(--brand-orange)]"
-                            : "text-muted-foreground"
-                        )}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </span>
-                    {item.badge && (
-                      <span
-                        className={cn(
-                          "text-[10px] font-mono px-1.5 py-0.5 rounded-full shrink-0",
-                          isActive
-                            ? "bg-[var(--brand-orange)] text-white"
-                            : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                  </button>
+                  <div key={grp.id} className="space-y-0.5">
+                    <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      {grp.label}
+                    </div>
+                    {groupItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = item.id === activeTab;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleOpenItem(item.id)}
+                          className={cn(
+                            "w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer text-left transition-colors",
+                            isActive
+                              ? "bg-muted text-foreground font-semibold"
+                              : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                          )}
+                        >
+                          <span className="flex items-center gap-2 min-w-0">
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate">{item.label}</span>
+                          </span>
+                          {isActive && <Check className="w-3.5 h-3.5 shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </div>
-          );
-        })}
-      </aside>
+          )}
+        </div>
+      </div>
 
-      {/* Right Settings Content Canvas */}
-      <div className="flex-1 min-w-0 w-full space-y-4">
-        {activeItem && (
-          <div className="pb-3 border-b border-border/80 flex items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold tracking-tight text-foreground">
-                {activeItem.label}
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {activeItem.description}
-              </p>
-            </div>
-          </div>
-        )}
-
+      {/* 100% Full-Width Content Canvas */}
+      <div className="w-full min-w-0">
         {activeTab === "campaigns" && canAccessView("campaigns") && (
           <CampaignsWorkspace
             onFilterByCampaign={onFilterByCampaign}
