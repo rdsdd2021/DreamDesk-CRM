@@ -50,9 +50,9 @@ class CallSyncWorker(
 
     private val sharedClient: OkHttpClient by lazy {
       OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(120, TimeUnit.SECONDS)
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
         .build()
     }
 
@@ -503,7 +503,20 @@ class CallSyncWorker(
                   callHash = callHash,
                   fileUri = match.uri,
                   fileName = match.fileName,
-                  mimeType = match.mimeType
+                  mimeType = match.mimeType,
+                  fileKey = match.fileKey
+                )
+              } else if (callLogId != null || callHash != null) {
+                store.upsertAwaitingRecording(
+                  AwaitingRecording(
+                    callKey = cid.ifBlank { callHash ?: "cl_${callLogId}_$callEndMs" },
+                    callLogId = callLogId,
+                    callHash = callHash,
+                    contactNumber = orig.contactNumber,
+                    contactName = orig.contactName,
+                    callEndMs = callEndMs,
+                    expiresAtMs = System.currentTimeMillis() + 15L * 60L * 1000L
+                  )
                 )
               }
             }
@@ -521,7 +534,32 @@ class CallSyncWorker(
         return false
       }
 
-      // 3. Upload pending recordings
+      // 3. Retry matching recordings that hadn't finished writing on earlier sync passes
+      if (prefs.recordingEnabled && prefs.recordingTreeUri.isNotBlank()) {
+        for (aw in store.getAwaitingRecordings(25)) {
+          val match = RecordingMatcher.findBestMatch(
+            appCtx,
+            prefs.recordingTreeUri,
+            aw.contactNumber,
+            aw.contactName,
+            aw.callEndMs,
+            store
+          )
+          if (match != null) {
+            store.enqueueRecording(
+              callLogId = aw.callLogId,
+              callHash = aw.callHash,
+              fileUri = match.uri,
+              fileName = match.fileName,
+              mimeType = match.mimeType,
+              fileKey = match.fileKey
+            )
+            store.deleteAwaitingRecording(aw.callKey)
+          }
+        }
+      }
+
+      // 4. Upload pending recordings
       uploadPendingRecordings(appCtx, prefs, store)
       return true
     }
@@ -646,6 +684,7 @@ class CallSyncWorker(
 
           sharedClient.newCall(req).execute().use { res ->
             if (res.isSuccessful) {
+              store.markFileUploaded(rec.fileKey ?: rec.fileUri)
               store.markFileUploaded(rec.fileUri)
               store.deletePendingRecording(rec.id)
             } else if (res.code == 400 || res.code == 404 || res.code == 413) {

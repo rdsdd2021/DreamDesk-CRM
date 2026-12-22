@@ -27,7 +27,18 @@ data class QueuedRecording(
   val fileUri: String,
   val fileName: String,
   val mimeType: String,
+  val fileKey: String?,
   val retryCount: Int
+)
+
+data class AwaitingRecording(
+  val callKey: String,
+  val callLogId: Long?,
+  val callHash: String?,
+  val contactNumber: String,
+  val contactName: String?,
+  val callEndMs: Long,
+  val expiresAtMs: Long
 )
 
 class SyncQueueStore(context: Context) :
@@ -63,10 +74,23 @@ class SyncQueueStore(context: Context) :
         file_uri TEXT NOT NULL UNIQUE,
         file_name TEXT NOT NULL,
         mime_type TEXT NOT NULL,
+        file_key TEXT,
         retry_count INTEGER NOT NULL DEFAULT 0,
-        next_retry_at INTEGER NOT NULL DEFAULT 0,
-        metadata_json TEXT,
-        is_backfill INTEGER NOT NULL DEFAULT 0
+        next_retry_at INTEGER NOT NULL DEFAULT 0
+      )
+      """.trimIndent()
+    )
+
+    db.execSQL(
+      """
+      CREATE TABLE IF NOT EXISTS awaiting_recordings (
+        call_key TEXT PRIMARY KEY,
+        call_log_id INTEGER,
+        call_hash TEXT,
+        contact_number TEXT NOT NULL,
+        contact_name TEXT,
+        call_end_ms INTEGER NOT NULL,
+        expires_at_ms INTEGER NOT NULL
       )
       """.trimIndent()
     )
@@ -97,6 +121,26 @@ class SyncQueueStore(context: Context) :
       } catch (_: Exception) {}
       try {
         db.execSQL("ALTER TABLE pending_calls ADD COLUMN is_backfill INTEGER NOT NULL DEFAULT 0")
+      } catch (_: Exception) {}
+    }
+    if (oldVersion < 3) {
+      try {
+        db.execSQL("ALTER TABLE pending_recordings ADD COLUMN file_key TEXT")
+      } catch (_: Exception) {}
+      try {
+        db.execSQL(
+          """
+          CREATE TABLE IF NOT EXISTS awaiting_recordings (
+            call_key TEXT PRIMARY KEY,
+            call_log_id INTEGER,
+            call_hash TEXT,
+            contact_number TEXT NOT NULL,
+            contact_name TEXT,
+            call_end_ms INTEGER NOT NULL,
+            expires_at_ms INTEGER NOT NULL
+          )
+          """.trimIndent()
+        )
       } catch (_: Exception) {}
     }
   }
@@ -167,7 +211,7 @@ class SyncQueueStore(context: Context) :
     for (id in ids) {
       writableDatabase.execSQL(
         "UPDATE pending_calls SET retry_count = retry_count + 1, next_retry_at = ? WHERE client_call_id = ?",
-        arrayOf(now + 60_000L, id)
+        arrayOf(now + 15_000L, id)
       )
     }
   }
@@ -177,7 +221,8 @@ class SyncQueueStore(context: Context) :
     callHash: String?,
     fileUri: String,
     fileName: String,
-    mimeType: String
+    mimeType: String,
+    fileKey: String? = null
   ) {
     val cv = ContentValues().apply {
       if (callLogId != null && callLogId > 0) put("call_log_id", callLogId) else putNull("call_log_id")
@@ -185,6 +230,7 @@ class SyncQueueStore(context: Context) :
       put("file_uri", fileUri)
       put("file_name", fileName)
       put("mime_type", mimeType)
+      if (!fileKey.isNullOrBlank()) put("file_key", fileKey) else putNull("file_key")
     }
     writableDatabase.insertWithOnConflict(
       "pending_recordings",
@@ -199,7 +245,7 @@ class SyncQueueStore(context: Context) :
     val list = mutableListOf<QueuedRecording>()
     val cursor = readableDatabase.rawQuery(
       """
-      SELECT id, call_log_id, call_hash, file_uri, file_name, mime_type, retry_count
+      SELECT id, call_log_id, call_hash, file_uri, file_name, mime_type, file_key, retry_count
       FROM pending_recordings
       WHERE next_retry_at <= ?
       ORDER BY id ASC
@@ -217,12 +263,62 @@ class SyncQueueStore(context: Context) :
             fileUri = c.getString(3),
             fileName = c.getString(4),
             mimeType = c.getString(5),
-            retryCount = c.getInt(6)
+            fileKey = if (c.isNull(6)) null else c.getString(6),
+            retryCount = c.getInt(7)
           )
         )
       }
     }
     return list
+  }
+
+  fun upsertAwaitingRecording(item: AwaitingRecording) {
+    val cv = ContentValues().apply {
+      put("call_key", item.callKey)
+      if (item.callLogId != null && item.callLogId > 0) put("call_log_id", item.callLogId) else putNull("call_log_id")
+      if (!item.callHash.isNullOrBlank()) put("call_hash", item.callHash) else putNull("call_hash")
+      put("contact_number", item.contactNumber)
+      if (!item.contactName.isNullOrBlank()) put("contact_name", item.contactName) else putNull("contact_name")
+      put("call_end_ms", item.callEndMs)
+      put("expires_at_ms", item.expiresAtMs)
+    }
+    writableDatabase.insertWithOnConflict("awaiting_recordings", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+  }
+
+  fun getAwaitingRecordings(limit: Int = 25): List<AwaitingRecording> {
+    val now = System.currentTimeMillis()
+    writableDatabase.delete("awaiting_recordings", "expires_at_ms <= ?", arrayOf(now.toString()))
+    val list = mutableListOf<AwaitingRecording>()
+    val cursor = readableDatabase.rawQuery(
+      """
+      SELECT call_key, call_log_id, call_hash, contact_number, contact_name, call_end_ms, expires_at_ms
+      FROM awaiting_recordings
+      WHERE expires_at_ms > ?
+      ORDER BY call_end_ms DESC
+      LIMIT ?
+      """.trimIndent(),
+      arrayOf(now.toString(), limit.toString())
+    )
+    cursor.use { c ->
+      while (c.moveToNext()) {
+        list.add(
+          AwaitingRecording(
+            callKey = c.getString(0),
+            callLogId = if (c.isNull(1)) null else c.getLong(1),
+            callHash = if (c.isNull(2)) null else c.getString(2),
+            contactNumber = c.getString(3),
+            contactName = if (c.isNull(4)) null else c.getString(4),
+            callEndMs = c.getLong(5),
+            expiresAtMs = c.getLong(6)
+          )
+        )
+      }
+    }
+    return list
+  }
+
+  fun deleteAwaitingRecording(callKey: String) {
+    writableDatabase.delete("awaiting_recordings", "call_key = ?", arrayOf(callKey))
   }
 
   fun deletePendingRecording(id: Long) {
@@ -287,6 +383,6 @@ class SyncQueueStore(context: Context) :
 
   companion object {
     private const val DB_NAME = "dreamdesk_callsync_queue.db"
-    private const val DB_VERSION = 2
+    private const val DB_VERSION = 3
   }
 }

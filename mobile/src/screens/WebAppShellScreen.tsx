@@ -38,7 +38,7 @@ import type { RootStackParamList } from "../navigation/RootNavigator";
 
 export const SERVER_PRESETS = [
   { label: "Production", url: "https://dreamdesk.assistt.in" },
-  { label: "Tunnel (Dev)", url: "https://statements-she-squad-focus.trycloudflare.com" },
+  { label: "Tunnel (Dev)", url: "https://forbes-kissing-paying-performance.trycloudflare.com" },
 ] as const;
 
 interface WebViewHandle {
@@ -212,6 +212,7 @@ export function WebAppShellScreen() {
   const pendingDeepLinkRef = useRef<DeepLinkPayload | null>(null);
   const handledNotifIdsRef = useRef<Set<string>>(new Set());
   const pushRegisteredCookieRef = useRef<string | null>(null);
+  const autoSetupPromptedRef = useRef(false);
   const currentServerUrlRef = useRef<string>(DEFAULT_SERVER_URL);
 
   const insets = useSafeAreaInsets();
@@ -627,6 +628,17 @@ export function WebAppShellScreen() {
                 void syncLocalNotificationsFallback();
               }
             }
+
+            if (!autoSetupPromptedRef.current && NativeCallSync.isAvailable()) {
+              const h = NativeCallSync.checkPermissionsAndHealth();
+              if (
+                h &&
+                (!h.hasCallLogPermission || !h.hasPhoneStatePermission || h.workSimSlot < 0)
+              ) {
+                autoSetupPromptedRef.current = true;
+                navigation.navigate("CallSyncSetup");
+              }
+            }
           }
           pushNativeStatusToWeb();
           break;
@@ -634,6 +646,7 @@ export function WebAppShellScreen() {
 
         case "AUTH_LOGOUT": {
           pushRegisteredCookieRef.current = null;
+          autoSetupPromptedRef.current = false;
           setIsAuthenticated(false);
           NativeCallSync.stopNativeSyncOnLogout();
           await unregisterPushNotifications();

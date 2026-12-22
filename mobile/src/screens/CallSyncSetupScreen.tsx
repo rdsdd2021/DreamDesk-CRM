@@ -35,9 +35,14 @@ import {
   RefreshCw,
   ExternalLink,
   ChevronLeft,
+  ChevronDown,
+  ChevronUp,
   ArrowRight,
   Server,
   Check,
+  FolderOpen,
+  PhoneIncoming,
+  History,
 } from "lucide-react-native";
 
 interface WizardStepMeta {
@@ -53,53 +58,28 @@ interface WizardStepMeta {
 const WIZARD_STEPS: WizardStepMeta[] = [
   {
     key: "permissions",
-    eyebrow: "PERMISSIONS",
-    titleLine1: "Unlock Smart",
-    titleLine2: "Call Tracking",
-    lead: "Grant call log & alert access so DreamDesk keeps your ",
-    highlight: "pipeline synced automatically.",
+    eyebrow: "STEP 1 · ACCESS",
+    titleLine1: "Allow Call &",
+    titleLine2: "Alert Access",
+    lead: "One tap grants call log, SIM, alerts, and ",
+    highlight: "always-awake background sync.",
   },
   {
     key: "sim",
-    eyebrow: "DUAL-SIM PRIVACY",
-    titleLine1: "Choose Your",
+    eyebrow: "STEP 2 · AUTO-PILOT",
+    titleLine1: "Pick Your",
     titleLine2: "Work SIM",
-    lead: "Personal SIM calls stay ",
-    highlight: "100% private on-device and are never uploaded.",
+    lead: "Tap your office SIM to turn live sync ON. ",
+    highlight: "Personal calls stay private on-device.",
   },
   {
     key: "recording",
-    eyebrow: "RECORDINGS",
-    titleLine1: "Capture Every",
-    titleLine2: "Connected Call",
-    lead: "Link your dialer or 3rd-party recorder folder for ",
-    highlight: "automatic cloud playback.",
+    eyebrow: "STEP 3 · EXTRAS",
+    titleLine1: "Recordings,",
+    titleLine2: "Popup & History",
+    lead: "Optionally link call recordings, Caller ID popup, or ",
+    highlight: "import older call logs.",
     optional: true,
-  },
-  {
-    key: "overlay",
-    eyebrow: "CALLER ID POPUP",
-    titleLine1: "Know Who's",
-    titleLine2: "Calling Instantly",
-    lead: "Display student stage, disposition & notes ",
-    highlight: "before you even answer.",
-    optional: true,
-  },
-  {
-    key: "battery",
-    eyebrow: "RELIABILITY",
-    titleLine1: "Keep Sync",
-    titleLine2: "Always Awake",
-    lead: "Disable battery limits so background sync and ",
-    highlight: "real-time alerts never pause.",
-  },
-  {
-    key: "server",
-    eyebrow: "CONNECTION",
-    titleLine1: "Connect &",
-    titleLine2: "Go Live",
-    lead: "Verify your active DreamDesk URL and ",
-    highlight: "switch on background sync.",
   },
 ];
 
@@ -140,6 +120,7 @@ export function CallSyncSetupScreen() {
   const [serverUrl, setServerUrl] = useState(DEFAULT_SERVER_URL);
   const [savedServerUrl, setSavedServerUrl] = useState(DEFAULT_SERVER_URL);
   const [savingServer, setSavingServer] = useState(false);
+  const [serverExpanded, setServerExpanded] = useState(false);
   const [backfillState, setBackfillState] = useState<NativeBackfillProgress | null>(null);
   const [backfilling, setBackfilling] = useState(false);
 
@@ -186,16 +167,23 @@ export function CallSyncSetupScreen() {
     Animated.parallel([
       Animated.timing(slideAnim, {
         toValue: 0,
-        duration: 260,
+        duration: 240,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
       Animated.timing(fadeAnim, {
         toValue: 1,
-        duration: 230,
+        duration: 220,
         useNativeDriver: true,
       }),
     ]).start();
+  };
+
+  const handleOpenServerSwitcher = () => {
+    setServerExpanded(true);
+    if (stepIndex !== 2) {
+      animateToStep(2);
+    }
   };
 
   const handleSaveServerUrl = async (targetUrl?: string) => {
@@ -209,7 +197,6 @@ export function CallSyncSetupScreen() {
     try {
       const hostChanged = extractHost(normalized) !== extractHost(savedServerUrl);
       if (hostChanged) {
-        // Clear stale cookie from previous server so user gets a clean login screen
         await MobileApiClient.setSessionCookie(null);
       }
       await MobileApiClient.setServerUrl(normalized);
@@ -239,13 +226,10 @@ export function CallSyncSetupScreen() {
   const batteryExempt = Boolean(health?.batteryExempt);
   const syncEnabled = Boolean(health?.enabled);
 
-  const stepCompleted: Record<OnboardingStepKey, boolean> = {
-    permissions: allCorePermsGranted,
-    sim: workSimSelected,
-    recording: folderSelected,
-    overlay: overlayGranted,
-    battery: batteryExempt,
-    server: syncEnabled && Boolean(savedServerUrl),
+  const stepCompleted: Record<string, boolean> = {
+    permissions: allCorePermsGranted && batteryExempt,
+    sim: workSimSelected && syncEnabled,
+    recording: folderSelected || overlayGranted,
   };
 
   const handleRequestPermissions = async () => {
@@ -262,22 +246,41 @@ export function CallSyncSetupScreen() {
         perms.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
       }
       await PermissionsAndroid.requestMultiple(perms);
+      const updated = NativeCallSync.checkPermissionsAndHealth();
+      if (updated && !updated.batteryExempt) {
+        NativeCallSync.requestBatteryOptimizationExemption();
+        setTimeout(refreshState, 1500);
+      }
       refreshState();
     } catch (err: any) {
       Alert.alert("Permission Error", err?.message || "Could not request permissions.");
     }
   };
 
-  const handleSelectWorkSim = (sim: NativeSimInfo) => {
+  const handleSelectWorkSim = async (sim: NativeSimInfo) => {
     const label = `SIM ${sim.slotIndex + 1} · ${sim.carrierName}`;
+    const [url, sessionCookie] = await Promise.all([
+      MobileApiClient.getServerUrl(),
+      MobileApiClient.getSessionCookie(),
+    ]);
+    const hasAuth = Boolean(sessionCookie);
     const next = NativeCallSync.configureSync({
       workSimSlot: sim.slotIndex,
       workSimSubId: sim.subscriptionId,
       workSimIccId: sim.iccId,
       workSimLabel: label,
       workSimAccountId: "",
+      serverUrl: url,
+      sessionCookie: sessionCookie || "",
+      enabled: hasAuth,
     });
     if (next) setHealth(next);
+    if (hasAuth) {
+      void NativeCallSync.syncNow().then((synced) => {
+        if (synced) setHealth(synced);
+        setTimeout(refreshState, 1200);
+      });
+    }
   };
 
   const handleCalibrateAccountId = (accountId: string) => {
@@ -330,32 +333,6 @@ export function CallSyncSetupScreen() {
 
   const handleToggleOverlay = (val: boolean) => {
     const next = NativeCallSync.configureSync({ callerIdOverlayEnabled: val });
-    if (next) setHealth(next);
-  };
-
-  const handleRequestBattery = () => {
-    NativeCallSync.requestBatteryOptimizationExemption();
-    setTimeout(refreshState, 1500);
-  };
-
-  const handleToggleEnabled = async (val: boolean) => {
-    if (val && sims.length >= 2 && (health?.workSimSlot ?? -1) < 0) {
-      Alert.alert(
-        "Select Work SIM First",
-        "You have a dual-SIM phone. Please pick your Work SIM in Step 2 so Personal SIM calls are never synced."
-      );
-      animateToStep(1);
-      return;
-    }
-    const [url, sessionCookie] = await Promise.all([
-      MobileApiClient.getServerUrl(),
-      MobileApiClient.getSessionCookie(),
-    ]);
-    const next = NativeCallSync.configureSync({
-      serverUrl: url,
-      sessionCookie: sessionCookie || "",
-      enabled: val,
-    });
     if (next) setHealth(next);
   };
 
@@ -415,7 +392,7 @@ export function CallSyncSetupScreen() {
   const bfPct = bfTotal > 0 ? Math.min(100, Math.round((bfDone / bfTotal) * 100)) : bfActive ? 10 : 0;
 
   const currentStep = WIZARD_STEPS[stepIndex];
-  const isCurrentDone = stepCompleted[currentStep.key];
+  const isCurrentDone = Boolean(stepCompleted[currentStep.key]);
   const lastSyncText =
     health?.lastSyncAtMs && health.lastSyncAtMs > 0
       ? new Date(health.lastSyncAtMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -424,30 +401,26 @@ export function CallSyncSetupScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
-      {/* Top Layer: Clean Hairline Progress + Quick Server Jump */}
-      <View style={styles.topHeader}>
+      {/* Top Layer: Hairline Progress + Quick Server Jump */}
+      <View style={[styles.topHeader, { paddingTop: Math.max(insets.top, 12) }]}>
         <View style={styles.topRow}>
           <Text style={[styles.eyebrowText, { color: colors.textMuted }]}>
             {currentStep.eyebrow} · {stepIndex + 1}/{WIZARD_STEPS.length}
           </Text>
 
-          {currentStep.key !== "server" ? (
-            <TouchableOpacity
-              onPress={() => animateToStep(WIZARD_STEPS.length - 1)}
-              activeOpacity={0.8}
-              style={[
-                styles.quickServerBtn,
-                { backgroundColor: colors.card, borderColor: colors.border },
-              ]}
-            >
-              <Server size={12} color={colors.primary} />
-              <Text style={[styles.quickServerText, { color: colors.textPrimary }]}>
-                Server
-              </Text>
-            </TouchableOpacity>
-          ) : (
-            <View style={{ width: 68 }} />
-          )}
+          <TouchableOpacity
+            onPress={handleOpenServerSwitcher}
+            activeOpacity={0.8}
+            style={[
+              styles.quickServerBtn,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <Server size={12} color={colors.primary} />
+            <Text style={[styles.quickServerText, { color: colors.textPrimary }]}>
+              Server
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={[styles.hairlineTrack, { backgroundColor: colors.border }]}>
@@ -486,7 +459,7 @@ export function CallSyncSetupScreen() {
             hostLabel={savedServerUrl}
           />
 
-          {/* Bold 2-Line Editorial Headline + Concise Lead */}
+          {/* Bold 2-Line Headline + Concise Lead */}
           <View style={styles.copyBlock}>
             <Text style={[styles.displayTitle, { color: colors.textPrimary }]}>
               {currentStep.titleLine1}
@@ -515,7 +488,7 @@ export function CallSyncSetupScreen() {
             </View>
           )}
 
-          {/* Crisp Aligned Action Card */}
+          {/* Action Surface */}
           <View
             style={[
               styles.actionSurface,
@@ -530,11 +503,13 @@ export function CallSyncSetupScreen() {
                     { label: "Phone State", ok: Boolean(health?.hasPhoneStatePermission) },
                     { label: "SIM Info", ok: Boolean(health?.hasPhoneNumbersPermission) },
                     { label: "Alerts", ok: Boolean(health?.hasNotificationsPermission) },
+                    { label: "Always Awake", ok: batteryExempt },
                   ].map((item) => (
                     <View
                       key={item.label}
                       style={[
                         styles.permItem,
+                        item.label === "Always Awake" ? { width: "100%" } : null,
                         {
                           backgroundColor: item.ok ? colors.successMuted : colors.background,
                           borderColor: item.ok ? colors.success + "44" : colors.border,
@@ -568,19 +543,34 @@ export function CallSyncSetupScreen() {
                   style={[
                     styles.cardBtn,
                     {
-                      backgroundColor: allCorePermsGranted ? colors.successMuted : colors.primaryMuted,
-                      borderColor: allCorePermsGranted ? colors.success + "55" : colors.primary + "44",
+                      backgroundColor:
+                        allCorePermsGranted && batteryExempt
+                          ? colors.successMuted
+                          : colors.primaryMuted,
+                      borderColor:
+                        allCorePermsGranted && batteryExempt
+                          ? colors.success + "55"
+                          : colors.primary + "44",
                     },
                   ]}
                 >
-                  {allCorePermsGranted ? <CheckCircle2 size={16} color={colors.success} /> : null}
+                  {allCorePermsGranted && batteryExempt ? (
+                    <CheckCircle2 size={16} color={colors.success} />
+                  ) : null}
                   <Text
                     style={[
                       styles.cardBtnText,
-                      { color: allCorePermsGranted ? colors.success : colors.primary },
+                      {
+                        color:
+                          allCorePermsGranted && batteryExempt ? colors.success : colors.primary,
+                      },
                     ]}
                   >
-                    {allCorePermsGranted ? "All Core Permissions Ready" : "Request Android Permissions"}
+                    {allCorePermsGranted && batteryExempt
+                      ? "All Permissions & Battery Ready"
+                      : allCorePermsGranted
+                      ? "Allow Always-Awake Battery"
+                      : "Grant All Access (1 Tap)"}
                   </Text>
                 </TouchableOpacity>
               </>
@@ -599,7 +589,7 @@ export function CallSyncSetupScreen() {
                       return (
                         <TouchableOpacity
                           key={`${sim.slotIndex}-${sim.subscriptionId}`}
-                          onPress={() => handleSelectWorkSim(sim)}
+                          onPress={() => void handleSelectWorkSim(sim)}
                           activeOpacity={0.85}
                           style={[
                             styles.simOption,
@@ -640,8 +630,40 @@ export function CallSyncSetupScreen() {
                   </View>
                 )}
 
+                {workSimSelected && syncEnabled ? (
+                  <View
+                    style={[
+                      styles.autoPilotBanner,
+                      {
+                        backgroundColor: colors.successMuted,
+                        borderColor: colors.success + "44",
+                      },
+                    ]}
+                  >
+                    <CheckCircle2 size={15} color={colors.success} />
+                    <Text style={[styles.autoPilotText, { color: colors.success }]}>
+                      Live sync is ON — calls upload instantly after hanging up.
+                    </Text>
+                  </View>
+                ) : workSimSelected && !syncEnabled ? (
+                  <View
+                    style={[
+                      styles.autoPilotBanner,
+                      {
+                        backgroundColor: colors.warningMuted,
+                        borderColor: colors.warning + "44",
+                      },
+                    ]}
+                  >
+                    <AlertTriangle size={14} color={colors.warning} />
+                    <Text style={[styles.autoPilotText, { color: colors.warning }]}>
+                      Work SIM saved. Log in to DreamDesk to start automatic uploads.
+                    </Text>
+                  </View>
+                ) : null}
+
                 {workSimSelected && recentAccountIds.length > 0 && (
-                  <View style={{ gap: 6, marginTop: 4 }}>
+                  <View style={{ gap: 6, marginTop: 2 }}>
                     <Text style={[styles.microHeading, { color: colors.textMuted }]}>
                       Optional OEM Calibration
                     </Text>
@@ -681,181 +703,15 @@ export function CallSyncSetupScreen() {
 
             {currentStep.key === "recording" && (
               <>
-                <View style={styles.toggleRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.toggleTitle, { color: colors.textPrimary }]}>
-                      Auto-Upload Audio
-                    </Text>
-                    <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
-                      {brandGuide.brandLabel}
-                      {brandInfo?.isGoogleDialer ? " · Google Phone" : ""}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={Boolean(health?.recordingEnabled)}
-                    onValueChange={handleToggleRecording}
-                    disabled={!isNative}
-                    trackColor={{ false: colors.borderStrong, true: colors.primary }}
-                    thumbColor="#fff"
-                  />
-                </View>
-
-                <View
-                  style={[
-                    styles.hintPanel,
-                    { backgroundColor: colors.background, borderColor: colors.border },
-                  ]}
-                >
-                  <Text style={[styles.hintBody, { color: colors.textSecondary }]}>
-                    {brandGuide.steps}
-                  </Text>
-                  <Text style={[styles.hintPath, { color: colors.primary }]}>
-                    Folder: {brandGuide.folderHint}
-                  </Text>
-                </View>
-
-                {brandGuide.playStoreUrl && brandGuide.playStoreLabel ? (
-                  <TouchableOpacity
-                    onPress={() => void Linking.openURL(brandGuide.playStoreUrl!)}
-                    activeOpacity={0.85}
-                    style={[
-                      styles.cardBtn,
-                      {
-                        backgroundColor: colors.warningMuted,
-                        borderColor: colors.warning + "44",
-                      },
-                    ]}
-                  >
-                    <ExternalLink size={14} color={colors.warning} />
-                    <Text style={[styles.cardBtnText, { color: colors.warning }]}>
-                      {brandGuide.playStoreLabel}
-                    </Text>
-                  </TouchableOpacity>
-                ) : null}
-
-                <TouchableOpacity
-                  disabled={!isNative}
-                  onPress={handlePickRecordingFolder}
-                  activeOpacity={0.85}
-                  style={[
-                    styles.cardBtn,
-                    {
-                      backgroundColor: folderSelected ? colors.successMuted : colors.primaryMuted,
-                      borderColor: folderSelected ? colors.success + "55" : colors.primary + "44",
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.cardBtnText,
-                      { color: folderSelected ? colors.success : colors.primary },
-                    ]}
-                  >
-                    {folderSelected
-                      ? `${health?.recordingFolderName || "Folder Selected"} (Change)`
-                      : brandGuide.tier === 2
-                      ? "Select Custom Folder"
-                      : "Select Recording Folder"}
-                  </Text>
-                </TouchableOpacity>
-              </>
-            )}
-
-            {currentStep.key === "overlay" && (
-              <>
-                <View style={styles.toggleRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.toggleTitle, { color: colors.textPrimary }]}>
-                      Incoming Call Popup
-                    </Text>
-                    <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
-                      Truecaller-style CRM lead card
-                    </Text>
-                  </View>
-                  <Switch
-                    value={health?.callerIdOverlayEnabled ?? true}
-                    onValueChange={handleToggleOverlay}
-                    disabled={!isNative}
-                    trackColor={{ false: colors.borderStrong, true: colors.primary }}
-                    thumbColor="#fff"
-                  />
-                </View>
-
-                <TouchableOpacity
-                  disabled={!isNative}
-                  onPress={handleRequestOverlay}
-                  activeOpacity={0.85}
-                  style={[
-                    styles.cardBtn,
-                    {
-                      backgroundColor: overlayGranted ? colors.successMuted : colors.primaryMuted,
-                      borderColor: overlayGranted ? colors.success + "55" : colors.primary + "44",
-                    },
-                  ]}
-                >
-                  {overlayGranted ? <CheckCircle2 size={16} color={colors.success} /> : null}
-                  <Text
-                    style={[
-                      styles.cardBtnText,
-                      { color: overlayGranted ? colors.success : colors.primary },
-                    ]}
-                  >
-                    {overlayGranted ? "Overlay Permission Granted" : "Allow Display Over Other Apps"}
-                  </Text>
-                </TouchableOpacity>
-              </>
-            )}
-
-            {currentStep.key === "battery" && (
-              <TouchableOpacity
-                disabled={!isNative}
-                onPress={handleRequestBattery}
-                activeOpacity={0.85}
-                style={[
-                  styles.cardBtn,
-                  {
-                    backgroundColor: batteryExempt ? colors.successMuted : colors.primaryMuted,
-                    borderColor: batteryExempt ? colors.success + "55" : colors.primary + "44",
-                  },
-                ]}
-              >
-                {batteryExempt ? <CheckCircle2 size={16} color={colors.success} /> : null}
-                <Text
-                  style={[
-                    styles.cardBtnText,
-                    { color: batteryExempt ? colors.success : colors.primary },
-                  ]}
-                >
-                  {batteryExempt ? "Battery Optimization Disabled" : "Disable Battery Optimization"}
-                </Text>
-              </TouchableOpacity>
-            )}
-
-            {currentStep.key === "server" && (
-              <>
-                <View style={styles.toggleRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.toggleTitle, { color: colors.textPrimary }]}>
-                      Background Call Sync
-                    </Text>
-                    <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
-                      Last sync: {lastSyncText} · Queue: {health?.pendingCallsCount ?? 0}
-                    </Text>
-                  </View>
-                  <Switch
-                    value={syncEnabled}
-                    onValueChange={handleToggleEnabled}
-                    disabled={!isNative}
-                    trackColor={{ false: colors.borderStrong, true: colors.success }}
-                    thumbColor="#fff"
-                  />
-                </View>
-
                 {health?.lastError ? (
                   <View
                     style={[
                       styles.inlineNotice,
-                      { backgroundColor: colors.dangerMuted, borderColor: colors.danger + "44" },
+                      {
+                        backgroundColor: colors.dangerMuted,
+                        borderColor: colors.danger + "44",
+                        marginBottom: 0,
+                      },
                     ]}
                   >
                     <AlertTriangle size={14} color={colors.danger} />
@@ -865,169 +721,361 @@ export function CallSyncSetupScreen() {
                   </View>
                 ) : null}
 
-                <View style={styles.presetRow}>
-                  {SERVER_PRESETS.map((preset) => {
-                    const active = savedServerUrl === preset.url;
-                    return (
-                      <TouchableOpacity
-                        key={preset.url}
-                        onPress={() => void handleSaveServerUrl(preset.url)}
-                        activeOpacity={0.85}
-                        style={[
-                          styles.presetChip,
-                          {
-                            backgroundColor: active ? colors.primaryMuted : colors.background,
-                            borderColor: active ? colors.primary : colors.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.presetText,
-                            { color: active ? colors.primary : colors.textSecondary },
-                          ]}
-                        >
-                          {preset.label}
+                {/* Call Recordings Folder Section */}
+                <View style={styles.sectionBlock}>
+                  <View style={styles.toggleRow}>
+                    <View style={styles.rowTitleWrap}>
+                      <FolderOpen size={15} color={colors.primary} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.toggleTitle, { color: colors.textPrimary }]}>
+                          Call Recordings Folder
                         </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
+                        <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
+                          {brandGuide.brandLabel}
+                          {brandInfo?.isGoogleDialer ? " · Google Phone" : ""}
+                        </Text>
+                      </View>
+                    </View>
+                    <Switch
+                      value={Boolean(health?.recordingEnabled)}
+                      onValueChange={handleToggleRecording}
+                      disabled={!isNative}
+                      trackColor={{ false: colors.borderStrong, true: colors.primary }}
+                      thumbColor="#fff"
+                    />
+                  </View>
 
-                <TextInput
-                  value={serverUrl}
-                  onChangeText={setServerUrl}
-                  placeholder="https://dreamdesk.assistt.in"
-                  placeholderTextColor={colors.textMuted}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="url"
-                  style={[
-                    styles.urlInput,
-                    {
-                      backgroundColor: colors.background,
-                      borderColor: colors.border,
-                      color: colors.textPrimary,
-                    },
-                  ]}
-                />
-
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  <TouchableOpacity
-                    disabled={savingServer}
-                    onPress={() => void handleSaveServerUrl()}
-                    activeOpacity={0.85}
-                    style={[
-                      styles.cardBtn,
-                      {
-                        flex: 1,
-                        backgroundColor: colors.primaryMuted,
-                        borderColor: colors.primary + "44",
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.cardBtnText, { color: colors.primary }]}>
-                      {savingServer ? "Saving..." : "Save & Connect"}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {isNative && (
-                    <TouchableOpacity
-                      disabled={syncing}
-                      onPress={handleSyncNow}
-                      style={[
-                        styles.iconSquareBtn,
-                        { backgroundColor: colors.background, borderColor: colors.border },
-                      ]}
-                    >
-                      {syncing ? (
-                        <ActivityIndicator size="small" color={colors.primary} />
-                      ) : (
-                        <RefreshCw size={16} color={colors.primary} />
-                      )}
-                    </TouchableOpacity>
-                  )}
-                </View>
-
-                {isNative && (
                   <View
                     style={[
                       styles.hintPanel,
-                      {
-                        backgroundColor: colors.background,
-                        borderColor: bfStatus === "done" ? colors.success + "44" : colors.border,
-                        gap: 8,
-                        marginTop: 2,
-                      },
+                      { backgroundColor: colors.background, borderColor: colors.border },
                     ]}
                   >
-                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                      <Text style={{ fontSize: 12.5, fontWeight: "700", color: colors.textPrimary }}>
-                        Full History Backfill
-                      </Text>
-                      <Text style={{ fontSize: 11, fontWeight: "700", color: bfStatus === "done" ? colors.success : colors.primary }}>
-                        {bfStatus === "scanning"
-                          ? "Scanning…"
-                          : bfStatus === "syncing"
-                          ? `${bfPct}% (${bfDone}/${bfTotal})`
-                          : bfStatus === "done"
-                          ? `${bfTotal} calls`
-                          : "Ready"}
-                      </Text>
-                    </View>
-
-                    {(bfActive || bfTotal > 0) && (
-                      <View
-                        style={{
-                          height: 6,
-                          width: "100%",
-                          borderRadius: 99,
-                          backgroundColor: colors.cardMuted,
-                          overflow: "hidden",
-                        }}
-                      >
-                        <View
-                          style={{
-                            height: "100%",
-                            width: `${bfStatus === "done" ? 100 : bfPct}%`,
-                            borderRadius: 99,
-                            backgroundColor: bfStatus === "done" ? colors.success : colors.primary,
-                          }}
-                        />
-                      </View>
-                    )}
-
-                    <Text style={{ fontSize: 11.5, color: colors.textMuted, lineHeight: 16 }}>
-                      {bfOldestMs > 0
-                        ? `Synced back to ${formatBackfillSpan(bfOldestMs)}`
-                        : "Imports all Work-SIM call logs available on this phone (3–4+ months if retained) with full metadata."}
+                    <Text style={[styles.hintBody, { color: colors.textSecondary }]}>
+                      {brandGuide.steps}
                     </Text>
+                    <Text style={[styles.hintPath, { color: colors.primary }]}>
+                      Folder: {brandGuide.folderHint}
+                    </Text>
+                  </View>
 
+                  {brandGuide.playStoreUrl && brandGuide.playStoreLabel ? (
                     <TouchableOpacity
-                      disabled={bfActive}
-                      onPress={() => void handleStartFullBackfill()}
+                      onPress={() => void Linking.openURL(brandGuide.playStoreUrl!)}
                       activeOpacity={0.85}
                       style={[
                         styles.cardBtn,
                         {
                           minHeight: 40,
-                          backgroundColor: bfStatus === "done" ? colors.successMuted : colors.primaryMuted,
-                          borderColor: bfStatus === "done" ? colors.success + "55" : colors.primary + "44",
+                          backgroundColor: colors.warningMuted,
+                          borderColor: colors.warning + "44",
                         },
                       ]}
                     >
-                      {bfActive ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+                      <ExternalLink size={14} color={colors.warning} />
+                      <Text style={[styles.cardBtnText, { fontSize: 12.5, color: colors.warning }]}>
+                        {brandGuide.playStoreLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
+
+                  <TouchableOpacity
+                    disabled={!isNative}
+                    onPress={handlePickRecordingFolder}
+                    activeOpacity={0.85}
+                    style={[
+                      styles.cardBtn,
+                      {
+                        minHeight: 42,
+                        backgroundColor: folderSelected ? colors.successMuted : colors.primaryMuted,
+                        borderColor: folderSelected
+                          ? colors.success + "55"
+                          : colors.primary + "44",
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.cardBtnText,
+                        {
+                          fontSize: 13,
+                          color: folderSelected ? colors.success : colors.primary,
+                        },
+                      ]}
+                    >
+                      {folderSelected
+                        ? `${health?.recordingFolderName || "Folder Selected"} (Change)`
+                        : brandGuide.tier === 2
+                        ? "Select Custom Folder"
+                        : "Select Recording Folder"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={[styles.sectionDivider, { backgroundColor: colors.border }]} />
+
+                {/* Caller ID Popup Section */}
+                <View style={styles.sectionBlock}>
+                  <View style={styles.toggleRow}>
+                    <View style={styles.rowTitleWrap}>
+                      <PhoneIncoming size={15} color={colors.primary} />
+                      <View style={{ flex: 1 }}>
+                        <Text style={[styles.toggleTitle, { color: colors.textPrimary }]}>
+                          Caller ID Popup
+                        </Text>
+                        <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
+                          {overlayGranted
+                            ? "Overlay permission granted"
+                            : "Show lead stage before you answer"}
+                        </Text>
+                      </View>
+                    </View>
+                    <Switch
+                      value={health?.callerIdOverlayEnabled ?? true}
+                      onValueChange={handleToggleOverlay}
+                      disabled={!isNative}
+                      trackColor={{ false: colors.borderStrong, true: colors.primary }}
+                      thumbColor="#fff"
+                    />
+                  </View>
+
+                  {!overlayGranted && (
+                    <TouchableOpacity
+                      disabled={!isNative}
+                      onPress={handleRequestOverlay}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.cardBtn,
+                        {
+                          minHeight: 40,
+                          backgroundColor: colors.background,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.cardBtnText, { fontSize: 12.5, color: colors.primary }]}>
+                        Allow Display Over Other Apps
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+
+                {isNative && (
+                  <>
+                    <View style={[styles.sectionDivider, { backgroundColor: colors.border }]} />
+
+                    {/* Full History Backfill + Sync Now */}
+                    <View style={styles.sectionBlock}>
+                      <View style={styles.toggleRow}>
+                        <View style={styles.rowTitleWrap}>
+                          <History size={15} color={colors.primary} />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.toggleTitle, { color: colors.textPrimary }]}>
+                              Full Call History
+                            </Text>
+                            <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
+                              Last sync: {lastSyncText} · Queue: {health?.pendingCallsCount ?? 0}
+                            </Text>
+                          </View>
+                        </View>
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            fontWeight: "700",
+                            color: bfStatus === "done" ? colors.success : colors.primary,
+                          }}
+                        >
+                          {bfStatus === "scanning"
+                            ? "Scanning…"
+                            : bfStatus === "syncing"
+                            ? `${bfPct}% (${bfDone}/${bfTotal})`
+                            : bfStatus === "done"
+                            ? `${bfTotal} calls`
+                            : "Ready"}
+                        </Text>
+                      </View>
+
+                      {(bfActive || bfTotal > 0) && (
+                        <View
+                          style={{
+                            height: 6,
+                            width: "100%",
+                            borderRadius: 99,
+                            backgroundColor: colors.cardMuted,
+                            overflow: "hidden",
+                          }}
+                        >
+                          <View
+                            style={{
+                              height: "100%",
+                              width: `${bfStatus === "done" ? 100 : bfPct}%`,
+                              borderRadius: 99,
+                              backgroundColor: bfStatus === "done" ? colors.success : colors.primary,
+                            }}
+                          />
+                        </View>
+                      )}
+
+                      <Text style={{ fontSize: 11.5, color: colors.textMuted, lineHeight: 16 }}>
+                        {bfOldestMs > 0
+                          ? `Synced back to ${formatBackfillSpan(bfOldestMs)}`
+                          : "Imports all Work-SIM call logs available on this phone (3–4+ months if retained) with full metadata."}
+                      </Text>
+
+                      <View style={{ flexDirection: "row", gap: 8 }}>
+                        <TouchableOpacity
+                          disabled={bfActive}
+                          onPress={() => void handleStartFullBackfill()}
+                          activeOpacity={0.85}
+                          style={[
+                            styles.cardBtn,
+                            {
+                              flex: 1,
+                              minHeight: 40,
+                              backgroundColor:
+                                bfStatus === "done" ? colors.successMuted : colors.primaryMuted,
+                              borderColor:
+                                bfStatus === "done"
+                                  ? colors.success + "55"
+                                  : colors.primary + "44",
+                            },
+                          ]}
+                        >
+                          {bfActive ? <ActivityIndicator size="small" color={colors.primary} /> : null}
+                          <Text
+                            style={[
+                              styles.cardBtnText,
+                              {
+                                fontSize: 12.5,
+                                color: bfStatus === "done" ? colors.success : colors.primary,
+                              },
+                            ]}
+                          >
+                            {bfActive
+                              ? "Syncing History…"
+                              : bfStatus === "done"
+                              ? "Re-Sync Full History"
+                              : "Sync Full History"}
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          disabled={syncing}
+                          onPress={handleSyncNow}
+                          style={[
+                            styles.iconSquareBtn,
+                            {
+                              width: 40,
+                              height: 40,
+                              backgroundColor: colors.background,
+                              borderColor: colors.border,
+                            },
+                          ]}
+                        >
+                          {syncing ? (
+                            <ActivityIndicator size="small" color={colors.primary} />
+                          ) : (
+                            <RefreshCw size={15} color={colors.primary} />
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  </>
+                )}
+
+                <View style={[styles.sectionDivider, { backgroundColor: colors.border }]} />
+
+                {/* Collapsible Server URL Switcher */}
+                <TouchableOpacity
+                  onPress={() => setServerExpanded((v) => !v)}
+                  activeOpacity={0.8}
+                  style={styles.collapseHeader}
+                >
+                  <View style={styles.rowTitleWrap}>
+                    <Server size={14} color={colors.textMuted} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.toggleTitle, { fontSize: 13, color: colors.textPrimary }]}>
+                        Server URL
+                      </Text>
                       <Text
-                        style={[
-                          styles.cardBtnText,
-                          { fontSize: 12.5, color: bfStatus === "done" ? colors.success : colors.primary },
-                        ]}
+                        style={[styles.toggleSub, { fontSize: 11, color: colors.textMuted }]}
+                        numberOfLines={1}
                       >
-                        {bfActive
-                          ? "Syncing History…"
-                          : bfStatus === "done"
-                          ? "Re-Sync Full History"
-                          : "Sync Full History"}
+                        {extractHost(savedServerUrl)}
+                      </Text>
+                    </View>
+                  </View>
+                  {serverExpanded ? (
+                    <ChevronUp size={16} color={colors.textMuted} />
+                  ) : (
+                    <ChevronDown size={16} color={colors.textMuted} />
+                  )}
+                </TouchableOpacity>
+
+                {serverExpanded && (
+                  <View style={{ gap: 8 }}>
+                    <View style={styles.presetRow}>
+                      {SERVER_PRESETS.map((preset) => {
+                        const active = savedServerUrl === preset.url;
+                        return (
+                          <TouchableOpacity
+                            key={preset.url}
+                            onPress={() => void handleSaveServerUrl(preset.url)}
+                            activeOpacity={0.85}
+                            style={[
+                              styles.presetChip,
+                              {
+                                backgroundColor: active ? colors.primaryMuted : colors.background,
+                                borderColor: active ? colors.primary : colors.border,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.presetText,
+                                { color: active ? colors.primary : colors.textSecondary },
+                              ]}
+                            >
+                              {preset.label}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+
+                    <TextInput
+                      value={serverUrl}
+                      onChangeText={setServerUrl}
+                      placeholder="https://dreamdesk.assistt.in"
+                      placeholderTextColor={colors.textMuted}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="url"
+                      style={[
+                        styles.urlInput,
+                        {
+                          backgroundColor: colors.background,
+                          borderColor: colors.border,
+                          color: colors.textPrimary,
+                        },
+                      ]}
+                    />
+
+                    <TouchableOpacity
+                      disabled={savingServer}
+                      onPress={() => void handleSaveServerUrl()}
+                      activeOpacity={0.85}
+                      style={[
+                        styles.cardBtn,
+                        {
+                          minHeight: 42,
+                          backgroundColor: colors.primaryMuted,
+                          borderColor: colors.primary + "44",
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.cardBtnText, { fontSize: 13, color: colors.primary }]}>
+                        {savingServer ? "Saving..." : "Save & Connect"}
                       </Text>
                     </TouchableOpacity>
                   </View>
@@ -1038,7 +1086,7 @@ export function CallSyncSetupScreen() {
         </Animated.View>
       </ScrollView>
 
-      {/* Bottom Dock: Elongating Dot Pagination + Aligned Pill Controls */}
+      {/* Bottom Dock */}
       <View
         style={[
           styles.bottomDock,
@@ -1051,7 +1099,7 @@ export function CallSyncSetupScreen() {
         <View style={styles.dotsRow}>
           {WIZARD_STEPS.map((s, idx) => {
             const active = idx === stepIndex;
-            const done = stepCompleted[s.key];
+            const done = Boolean(stepCompleted[s.key]);
             return (
               <TouchableOpacity
                 key={s.key}
@@ -1108,7 +1156,7 @@ export function CallSyncSetupScreen() {
                   : currentStep.optional
                   ? "Skip for now"
                   : "Next Step"
-                : "Get Started"}
+                : "Done — Back to CRM"}
             </Text>
             <ArrowRight size={17} color="#ffffff" />
           </TouchableOpacity>
@@ -1122,7 +1170,6 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   topHeader: {
     paddingHorizontal: 20,
-    paddingTop: 12,
     gap: 10,
   },
   topRow: {
@@ -1171,21 +1218,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     marginTop: 6,
-    marginBottom: 18,
+    marginBottom: 16,
     paddingHorizontal: 6,
   },
   displayTitle: {
-    fontSize: 30,
-    lineHeight: 35,
+    fontSize: 28,
+    lineHeight: 33,
     fontWeight: "800",
     letterSpacing: -0.7,
     textAlign: "center",
   },
   leadText: {
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13.5,
+    lineHeight: 19,
     textAlign: "center",
-    maxWidth: 310,
+    maxWidth: 320,
   },
   inlineNotice: {
     width: "100%",
@@ -1281,6 +1328,21 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   simTagText: { fontSize: 10.5, fontWeight: "800", letterSpacing: 0.4 },
+  autoPilotBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderRadius: 13,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+  },
+  autoPilotText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "700",
+    lineHeight: 16,
+  },
   microHeading: { fontSize: 11, fontWeight: "700" },
   chipWrap: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   miniChip: {
@@ -1289,6 +1351,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
+  sectionBlock: {
+    gap: 8,
+  },
+  sectionDivider: {
+    height: 1,
+    width: "100%",
+  },
+  rowTitleWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+  },
   toggleRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1296,19 +1371,25 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   toggleTitle: { fontSize: 14, fontWeight: "700" },
-  toggleSub: { fontSize: 12, marginTop: 2 },
+  toggleSub: { fontSize: 11.5, marginTop: 1 },
+  collapseHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
   hintPanel: {
     borderRadius: 14,
     borderWidth: 1,
-    padding: 12,
+    padding: 11,
     gap: 5,
   },
-  hintBody: { fontSize: 12, lineHeight: 17 },
-  hintPath: { fontSize: 12, fontWeight: "700" },
+  hintBody: { fontSize: 11.5, lineHeight: 16 },
+  hintPath: { fontSize: 11.5, fontWeight: "700" },
   presetRow: { flexDirection: "row", gap: 8 },
   presetChip: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 38,
     borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
@@ -1317,7 +1398,7 @@ const styles = StyleSheet.create({
   },
   presetText: { fontSize: 12.5, fontWeight: "700" },
   urlInput: {
-    minHeight: 46,
+    minHeight: 42,
     borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 13,

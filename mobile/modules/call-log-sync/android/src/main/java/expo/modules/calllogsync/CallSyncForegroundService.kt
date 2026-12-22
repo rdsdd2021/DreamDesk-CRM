@@ -1,15 +1,22 @@
 package expo.modules.calllogsync
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.provider.CallLog
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -17,6 +24,8 @@ class CallSyncForegroundService : Service() {
 
   private var notificationClient: NotificationRealtimeClient? = null
   private val syncExecutor = Executors.newSingleThreadScheduledExecutor()
+  private var callLogObserver: ContentObserver? = null
+  private var lastObserverTriggerMs: Long = 0L
 
   override fun onCreate() {
     super.onCreate()
@@ -59,8 +68,11 @@ class CallSyncForegroundService : Service() {
       startForeground(NOTIFICATION_ID, notification)
     }
 
-    if (prefs.enabled) {
+    if (prefs.enabled && hasAuth) {
       CallSyncWorker.schedulePeriodic(this)
+      registerCallLogObserver()
+    } else {
+      unregisterCallLogObserver()
     }
 
     if (hasAuth) {
@@ -73,14 +85,47 @@ class CallSyncForegroundService : Service() {
     }
 
     if (intent?.action == ACTION_SYNC_AFTER_CALL && prefs.enabled && hasAuth) {
-      syncExecutor.schedule({ CallSyncWorker.executeSync(applicationContext) }, 2500L, TimeUnit.MILLISECONDS)
+      syncExecutor.schedule({ CallSyncWorker.executeSync(applicationContext) }, 2000L, TimeUnit.MILLISECONDS)
       syncExecutor.schedule({ CallSyncWorker.executeSync(applicationContext) }, 10000L, TimeUnit.MILLISECONDS)
+      syncExecutor.schedule({ CallSyncWorker.executeSync(applicationContext) }, 28000L, TimeUnit.MILLISECONDS)
     }
 
     return START_STICKY
   }
 
+  private fun registerCallLogObserver() {
+    if (callLogObserver != null) return
+    val granted = ContextCompat.checkSelfPermission(
+      this, Manifest.permission.READ_CALL_LOG
+    ) == PackageManager.PERMISSION_GRANTED
+    if (!granted) return
+    try {
+      val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+          super.onChange(selfChange)
+          val now = System.currentTimeMillis()
+          if (now - lastObserverTriggerMs < 1500L) return
+          lastObserverTriggerMs = now
+          syncExecutor.schedule({ CallSyncWorker.executeSync(applicationContext) }, 800L, TimeUnit.MILLISECONDS)
+          syncExecutor.schedule({ CallSyncWorker.executeSync(applicationContext) }, 15000L, TimeUnit.MILLISECONDS)
+        }
+      }
+      contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
+      callLogObserver = observer
+    } catch (_: Exception) {}
+  }
+
+  private fun unregisterCallLogObserver() {
+    callLogObserver?.let {
+      try {
+        contentResolver.unregisterContentObserver(it)
+      } catch (_: Exception) {}
+    }
+    callLogObserver = null
+  }
+
   override fun onDestroy() {
+    unregisterCallLogObserver()
     notificationClient?.stop()
     notificationClient = null
     syncExecutor.shutdownNow()
