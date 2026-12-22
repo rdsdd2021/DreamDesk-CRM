@@ -102,7 +102,12 @@ object SimMatcher {
    * On devices with >= 2 active SIMs and a configured Work SIM, any call that does not
    * positively match the Work SIM is dropped on-device.
    */
-  fun matchesWorkSim(context: Context, cursor: Cursor, prefs: SyncPrefs): Boolean {
+  fun matchesWorkSim(
+    context: Context,
+    cursor: Cursor,
+    prefs: SyncPrefs,
+    recordSkippedDiag: Boolean = true
+  ): Boolean {
     if (!prefs.hasWorkSimConfigured()) {
       return true
     }
@@ -123,13 +128,24 @@ object SimMatcher {
 
     if (candidates.isEmpty()) {
       // Single-SIM fallback allowed; dual-SIM fails closed so personal SIM calls never leak.
-      return !isDualSim
+      if (isDualSim) {
+        if (recordSkippedDiag) recordSkipped(prefs, "<empty>")
+        return false
+      }
+      return true
     }
 
     val targetAccountId = prefs.workSimAccountId.trim()
     val targetSubId = if (prefs.workSimSubId >= 0) prefs.workSimSubId.toString() else ""
     val targetIcc = normalizeIcc(prefs.workSimIccId)
     val targetSlot = if (prefs.workSimSlot >= 0) prefs.workSimSlot.toString() else ""
+    val rawLabelCandidates = linkedSetOf<String>()
+    if (prefs.workSimRawLabel.isNotBlank()) rawLabelCandidates.add(prefs.workSimRawLabel.trim())
+    if (prefs.workSimLabel.isNotBlank()) {
+      rawLabelCandidates.add(prefs.workSimLabel.trim())
+      val afterDot = prefs.workSimLabel.substringAfter("·", "").trim()
+      if (afterDot.isNotBlank()) rawLabelCandidates.add(afterDot)
+    }
 
     for (raw in candidates) {
       val normRaw = normalizeIcc(raw)
@@ -157,15 +173,17 @@ object SimMatcher {
       }
 
       // 5. Fallback substring match when subId is embedded in a composite Telecom account ID
-      if (targetSubId.isNotEmpty() && raw.contains("sub_$targetSubId")) {
+      if (targetSubId.isNotEmpty() && (raw.contains("sub_$targetSubId") || raw.contains("subId=$targetSubId"))) {
         return true
       }
     }
 
     // 6. TelecomManager PhoneAccount check as last resort
+    var telecomAcctId: String? = null
     try {
       val acctIdx = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
       val acctId = if (acctIdx >= 0) cursor.getString(acctIdx)?.trim() else null
+      telecomAcctId = acctId
       if (!acctId.isNullOrBlank()) {
         val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
         val accounts = tm?.callCapablePhoneAccounts.orEmpty()
@@ -173,9 +191,12 @@ object SimMatcher {
           if (handle.id.equals(acctId, ignoreCase = true)) {
             val pa = tm?.getPhoneAccount(handle)
             val label = pa?.label?.toString()?.trim() ?: ""
-            if (prefs.workSimLabel.isNotBlank() && label.isNotBlank() &&
-              label.equals(prefs.workSimLabel, ignoreCase = true)
-            ) {
+            val shortDesc = pa?.shortDescription?.toString()?.trim() ?: ""
+            val matchedLabel = rawLabelCandidates.any { target ->
+              (label.isNotBlank() && (label.equals(target, ignoreCase = true) || label.contains(target, ignoreCase = true) || target.contains(label, ignoreCase = true))) ||
+                (shortDesc.isNotBlank() && (shortDesc.equals(target, ignoreCase = true) || shortDesc.contains(target, ignoreCase = true)))
+            }
+            if (matchedLabel) {
               return true
             }
           }
@@ -187,6 +208,19 @@ object SimMatcher {
       // ignore
     }
 
+    if (recordSkippedDiag) {
+      recordSkipped(prefs, telecomAcctId?.takeIf { it.isNotBlank() } ?: candidates.firstOrNull() ?: "<unknown>")
+    }
     return false
+  }
+
+  private fun recordSkipped(prefs: SyncPrefs, accountId: String) {
+    try {
+      prefs.skippedSimCount = (prefs.skippedSimCount + 1).coerceAtMost(999_999)
+      prefs.lastSkippedAccountId = accountId
+      prefs.lastSkippedAtMs = System.currentTimeMillis()
+    } catch (_: Exception) {
+      // ignore
+    }
   }
 }

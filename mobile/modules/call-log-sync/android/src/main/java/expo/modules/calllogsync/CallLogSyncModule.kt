@@ -117,9 +117,15 @@ class CallLogSyncModule : Module() {
       }
       if (config.containsKey("workSimAccountId")) {
         prefs.workSimAccountId = config["workSimAccountId"]?.toString() ?: ""
+        prefs.skippedSimCount = 0
+        prefs.lastSkippedAccountId = ""
+        prefs.lastSkippedAtMs = 0L
       }
       if (config.containsKey("workSimLabel")) {
         prefs.workSimLabel = config["workSimLabel"]?.toString() ?: ""
+      }
+      if (config.containsKey("workSimRawLabel")) {
+        prefs.workSimRawLabel = config["workSimRawLabel"]?.toString() ?: ""
       }
       if (config.containsKey("recordingEnabled")) {
         prefs.recordingEnabled = (config["recordingEnabled"] as? Boolean) ?: true
@@ -127,12 +133,16 @@ class CallLogSyncModule : Module() {
       if (config.containsKey("callerIdOverlayEnabled")) {
         prefs.callerIdOverlayEnabled = (config["callerIdOverlayEnabled"] as? Boolean) ?: true
       }
+      val wasEnabled = prefs.enabled
       if (config.containsKey("enabled")) {
         prefs.enabled = (config["enabled"] as? Boolean) ?: false
       }
 
       if (prefs.enabled && prefs.sessionCookie.isNotBlank()) {
         CallSyncWorker.schedulePeriodic(ctx)
+        if (!wasEnabled) {
+          CallSyncWorker.enqueueImmediate(ctx, 0L, "dreamdesk_callsync_now")
+        }
       } else {
         CallSyncWorker.cancelAll(ctx)
       }
@@ -260,7 +270,7 @@ class CallLogSyncModule : Module() {
         val dateIdx = c.getColumnIndex(CallLog.Calls.DATE)
         val durIdx = c.getColumnIndex(CallLog.Calls.DURATION)
         while (c.moveToNext()) {
-          if (!SimMatcher.matchesWorkSim(ctx, c, prefs)) continue
+          if (!SimMatcher.matchesWorkSim(ctx, c, prefs, recordSkippedDiag = false)) continue
           val rawType = if (typeIdx >= 0) c.getInt(typeIdx) else CallLog.Calls.OUTGOING_TYPE
           val callType = when (rawType) {
             CallLog.Calls.INCOMING_TYPE -> "incoming"
@@ -313,8 +323,12 @@ class CallLogSyncModule : Module() {
       "pendingCallsCount" to pendingCalls,
       "pendingRecordingsCount" to pendingRecs,
       "lastSyncAtMs" to prefs.lastSyncAtMs.toDouble(),
+      "lastCallAtMs" to prefs.lastCallAtMs.toDouble(),
       "lastError" to prefs.lastError,
       "deviceId" to prefs.deviceId,
+      "skippedSimCount" to prefs.skippedSimCount,
+      "lastSkippedAccountId" to prefs.lastSkippedAccountId,
+      "lastSkippedAtMs" to prefs.lastSkippedAtMs.toDouble(),
       "backfillCompleted" to prefs.backfillCompleted,
       "backfillStatus" to prefs.backfillStatus,
       "backfillTotal" to prefs.backfillTotal,

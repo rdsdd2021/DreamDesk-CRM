@@ -44,16 +44,11 @@ import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import { RealtimeStatusPill } from "@/components/providers/RealtimeProvider";
 import {
-  formatNativeSyncSubtitle,
-  getNativePendingCount,
-  getNativeShortSimLabel,
-  getNativeSyncHealthTone,
   isNativeApp,
   NativeDeepLinkPayload,
   notifyNativeLogout,
   notifyNativeTheme,
   syncAuthToNative,
-  useNativeAppStatus,
 } from "@/lib/nativeBridge";
 import { GlobalErrorBoundary } from "@/components/ui/GlobalErrorBoundary";
 import { WorkspaceErrorBoundary } from "@/components/ui/WorkspaceErrorBoundary";
@@ -115,15 +110,6 @@ export default function CRMPage() {
   const [presenceUpdatedAt, setPresenceUpdatedAt] = useState<string | null>(null);
   const [dailyCheckin, setDailyCheckin] = useState<any>(null);
   const [dailyAutoStats, setDailyAutoStats] = useState<any>(null);
-
-  const {
-    isNative: isNativeShell,
-    status: nativeCallSyncStatus,
-    openCallSyncSetup,
-  } = useNativeAppStatus();
-  const nativeSyncTone = getNativeSyncHealthTone(nativeCallSyncStatus);
-  const nativePendingCount = getNativePendingCount(nativeCallSyncStatus);
-  const nativeShortSim = getNativeShortSimLabel(nativeCallSyncStatus);
 
   const buildLoginRedirectUrl = useCallback((reason?: string) => {
     const params = new URLSearchParams();
@@ -541,10 +527,10 @@ export default function CRMPage() {
   }, []);
 
   useEffect(() => {
-    if (isNativeShell) {
+    if (isNativeApp()) {
       notifyNativeTheme(isDark);
     }
-  }, [isNativeShell, isDark]);
+  }, [isDark]);
 
   const toggleTheme = () => {
     const nextDark = !isDark;
@@ -2268,56 +2254,20 @@ export default function CRMPage() {
             )}
           </div>
 
-          {/* Right Header Actions: Live Sync Pill + AI Copilot + Status + Notification + Theme Mode */}
+          {/* Right Header Actions: Live Sync Pill + AI Copilot (desktop) + Status + Notification + Theme Mode */}
           <div className="flex items-center gap-2 shrink-0">
             <RealtimeStatusPill />
 
-            {/* AI Copilot Trigger */}
+            {/* AI Copilot Trigger (Desktop only — hidden on mobile to keep header clean) */}
             {currentUser && (
               <button
                 type="button"
                 onClick={() => setIsAiCopilotOpen(true)}
                 title="DreamDesk AI Copilot (Ctrl+J)"
-                className="h-8 px-2.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                className="hidden md:flex h-8 px-2.5 rounded-lg border border-indigo-500/30 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs font-semibold items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">AI Copilot</span>
-              </button>
-            )}
-
-            {/* Native App Only: Call Sync & Work SIM Live Status Pill */}
-            {isNativeShell && (
-              <button
-                type="button"
-                onClick={openCallSyncSetup}
-                title={formatNativeSyncSubtitle(nativeCallSyncStatus)}
-                aria-label="Call Sync and Work SIM Settings"
-                className={cn(
-                  "h-8 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors",
-                  nativeSyncTone === "emerald"
-                    ? "border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
-                    : nativeSyncTone === "amber"
-                    ? "border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300"
-                    : "border-rose-500/35 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300"
-                )}
-              >
-                <span
-                  className={cn(
-                    "w-2 h-2 rounded-full shrink-0",
-                    nativeSyncTone === "emerald"
-                      ? "bg-emerald-500"
-                      : nativeSyncTone === "amber"
-                      ? "bg-amber-500 animate-pulse"
-                      : "bg-rose-500 animate-pulse"
-                  )}
-                />
-                <PhoneCall className="w-3 h-3 shrink-0" />
-                <span className="max-w-[54px] truncate">{nativeShortSim}</span>
-                {nativePendingCount > 0 && (
-                  <span className="px-1 py-0 rounded-full text-[10px] font-mono font-bold bg-amber-500 text-white leading-tight tabular-nums">
-                    {nativePendingCount > 99 ? "99+" : nativePendingCount}
-                  </span>
-                )}
+                <span>AI Copilot</span>
               </button>
             )}
 

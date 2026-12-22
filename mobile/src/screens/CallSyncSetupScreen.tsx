@@ -269,6 +269,7 @@ export function CallSyncSetupScreen() {
       workSimSubId: sim.subscriptionId,
       workSimIccId: sim.iccId,
       workSimLabel: label,
+      workSimRawLabel: sim.displayName || sim.carrierName || "",
       workSimAccountId: "",
       serverUrl: url,
       sessionCookie: sessionCookie || "",
@@ -339,12 +340,45 @@ export function CallSyncSetupScreen() {
   const handleSyncNow = async () => {
     setSyncing(true);
     try {
+      const [url, sessionCookie] = await Promise.all([
+        MobileApiClient.getServerUrl(),
+        MobileApiClient.getSessionCookie(),
+      ]);
+      if (sessionCookie && (health?.workSimSlot ?? -1) >= 0 && !health?.enabled) {
+        NativeCallSync.configureSync({
+          serverUrl: url,
+          sessionCookie,
+          enabled: true,
+        });
+      }
       const next = await NativeCallSync.syncNow();
-      if (next) setHealth(next);
+      if (next) {
+        setHealth(next);
+        if (next.lastError) {
+          Alert.alert("Sync Issue", next.lastError);
+        } else if ((next.skippedSimCount ?? 0) > 0 && next.lastSkippedAccountId) {
+          Alert.alert(
+            "SIM Filter Notice",
+            `${next.skippedSimCount} recent call(s) were skipped because their SIM account ID didn't match your Work SIM.\n\nUse "Calibrate to this SIM" below if that was your Work SIM.`
+          );
+        } else {
+          Alert.alert(
+            "Live Sync Complete",
+            `Queue: ${next.pendingCallsCount} call(s) · Last call: ${
+              next.lastCallAtMs && next.lastCallAtMs > 0
+                ? new Date(next.lastCallAtMs).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })
+                : "None yet"
+            }`
+          );
+        }
+      }
       setTimeout(() => {
         refreshState();
         setSyncing(false);
-      }, 1500);
+      }, 600);
     } catch {
       setSyncing(false);
     }
@@ -397,6 +431,16 @@ export function CallSyncSetupScreen() {
     health?.lastSyncAtMs && health.lastSyncAtMs > 0
       ? new Date(health.lastSyncAtMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
       : "Never";
+  const lastCallText =
+    health?.lastCallAtMs && health.lastCallAtMs > 0
+      ? new Date(health.lastCallAtMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : "None";
+  const skippedSimCount = health?.skippedSimCount ?? 0;
+  const lastSkippedAccountId = health?.lastSkippedAccountId ?? "";
+  const canCalibrateSkipped =
+    skippedSimCount > 0 &&
+    Boolean(lastSkippedAccountId) &&
+    !lastSkippedAccountId.startsWith("<");
   const progressPct = ((stepIndex + 1) / WIZARD_STEPS.length) * 100;
 
   return (
@@ -874,7 +918,7 @@ export function CallSyncSetupScreen() {
                               Full Call History
                             </Text>
                             <Text style={[styles.toggleSub, { color: colors.textMuted }]}>
-                              Last sync: {lastSyncText} · Queue: {health?.pendingCallsCount ?? 0}
+                              Sync: {lastSyncText} · Last call: {lastCallText} · Queue: {health?.pendingCallsCount ?? 0}
                             </Text>
                           </View>
                         </View>
@@ -894,6 +938,45 @@ export function CallSyncSetupScreen() {
                             : "Ready"}
                         </Text>
                       </View>
+
+                      {skippedSimCount > 0 && (
+                        <View
+                          style={[
+                            styles.hintPanel,
+                            {
+                              backgroundColor: colors.warningMuted,
+                              borderColor: colors.warning + "44",
+                            },
+                          ]}
+                        >
+                          <Text style={[styles.hintBody, { color: colors.warning, fontWeight: "700" }]}>
+                            {skippedSimCount} call(s) skipped by Dual-SIM filter
+                            {lastSkippedAccountId ? ` (ID: ${lastSkippedAccountId})` : ""}
+                          </Text>
+                          <Text style={[styles.hintBody, { color: colors.textSecondary }]}>
+                            Normal for Personal SIM calls. If a Work SIM call was skipped, tap below to calibrate.
+                          </Text>
+                          {canCalibrateSkipped && (
+                            <TouchableOpacity
+                              onPress={() => handleCalibrateAccountId(lastSkippedAccountId)}
+                              activeOpacity={0.85}
+                              style={[
+                                styles.cardBtn,
+                                {
+                                  minHeight: 36,
+                                  marginTop: 4,
+                                  backgroundColor: colors.background,
+                                  borderColor: colors.warning + "55",
+                                },
+                              ]}
+                            >
+                              <Text style={[styles.cardBtnText, { fontSize: 12, color: colors.warning }]}>
+                                Calibrate Work SIM to this ID
+                              </Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      )}
 
                       {(bfActive || bfTotal > 0) && (
                         <View

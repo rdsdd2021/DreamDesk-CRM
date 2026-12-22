@@ -955,6 +955,8 @@ function initializeSchema(db: Database.Database) {
     ["backfill_done", "INTEGER NOT NULL DEFAULT 0"],
     ["backfill_oldest_at", "DATETIME"],
     ["backfill_newest_at", "DATETIME"],
+    ["skipped_sim_count", "INTEGER NOT NULL DEFAULT 0"],
+    ["last_skipped_account_id", "TEXT"],
   ];
   for (const [col, def] of mobileDevMigrations) {
     if (!mobileDevColNames.has(col)) {

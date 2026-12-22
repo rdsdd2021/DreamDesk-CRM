@@ -69,6 +69,8 @@ export interface MobileDeviceHeartbeatInput {
   backfill_done?: number | null;
   backfill_oldest_at?: string | null;
   backfill_newest_at?: string | null;
+  skipped_sim_count?: number | null;
+  last_skipped_account_id?: string | null;
 }
 
 function formatUtcIsoToIstString(iso: string): string {
@@ -1264,6 +1266,12 @@ export class CallSyncService {
 
     if (synced > 0 || relinked > 0) {
       SyncService.publish("system", "callsync_updated");
+      for (const leadId of touchedLeadIds) {
+        SyncService.publish("lead_updated", "call_synced", {
+          entityId: leadId,
+          data: { source: options.source },
+        });
+      }
     }
 
     this.reconcileAllPendingDispositions();
@@ -1336,6 +1344,11 @@ export class CallSyncService {
     }
 
     SyncService.publish("system", "callsync_updated");
+    if (callRow?.lead_id) {
+      SyncService.publish("lead_updated", "call_recording_attached", {
+        entityId: callRow.lead_id,
+      });
+    }
   }
 
   static upsertMobileDeviceHeartbeat(userId: string, device: MobileDeviceHeartbeatInput) {
@@ -1350,8 +1363,9 @@ export class CallSyncService {
         battery_exempt, pending_calls_count, pending_recordings_count,
         last_sync_at, last_call_at, last_error,
         backfill_status, backfill_total, backfill_done, backfill_oldest_at, backfill_newest_at,
+        skipped_sim_count, last_skipped_account_id,
         updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(user_id, device_id) DO UPDATE SET
         device_model = COALESCE(excluded.device_model, mobile_sync_devices.device_model),
         android_version = COALESCE(excluded.android_version, mobile_sync_devices.android_version),
@@ -1371,6 +1385,8 @@ export class CallSyncService {
         backfill_done = CASE WHEN excluded.backfill_done > 0 THEN excluded.backfill_done ELSE mobile_sync_devices.backfill_done END,
         backfill_oldest_at = COALESCE(excluded.backfill_oldest_at, mobile_sync_devices.backfill_oldest_at),
         backfill_newest_at = COALESCE(excluded.backfill_newest_at, mobile_sync_devices.backfill_newest_at),
+        skipped_sim_count = excluded.skipped_sim_count,
+        last_skipped_account_id = COALESCE(excluded.last_skipped_account_id, mobile_sync_devices.last_skipped_account_id),
         updated_at = CURRENT_TIMESTAMP`
     ).run(
       userId,
@@ -1393,7 +1409,9 @@ export class CallSyncService {
       Math.max(0, Number(device.backfill_total || 0)),
       Math.max(0, Number(device.backfill_done || 0)),
       device.backfill_oldest_at || null,
-      device.backfill_newest_at || null
+      device.backfill_newest_at || null,
+      Math.max(0, Number(device.skipped_sim_count || 0)),
+      device.last_skipped_account_id || null
     );
   }
 
@@ -1964,6 +1982,9 @@ export class CallSyncService {
         // non-blocking
       }
       SyncService.publish("system", "callsync_updated");
+      for (const leadId of relinkedLeadIds) {
+        SyncService.publish("lead_updated", "call_relinked", { entityId: leadId });
+      }
     }
     return relinked;
   }

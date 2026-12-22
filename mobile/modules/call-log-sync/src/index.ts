@@ -38,8 +38,12 @@ export interface NativeSyncHealth {
   pendingCallsCount: number;
   pendingRecordingsCount: number;
   lastSyncAtMs: number;
+  lastCallAtMs?: number;
   lastError: string;
   deviceId: string;
+  skippedSimCount?: number;
+  lastSkippedAccountId?: string;
+  lastSkippedAtMs?: number;
   backfillCompleted?: boolean;
   backfillStatus?: "idle" | "scanning" | "syncing" | "done" | "error";
   backfillTotal?: number;
@@ -80,6 +84,7 @@ export interface NativeSyncConfigInput {
   workSimIccId?: string;
   workSimAccountId?: string;
   workSimLabel?: string;
+  workSimRawLabel?: string;
   recordingEnabled?: boolean;
   callerIdOverlayEnabled?: boolean;
   enabled?: boolean;

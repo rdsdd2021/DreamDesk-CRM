@@ -15,6 +15,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -193,6 +194,8 @@ class CallSyncWorker(
         put("backfill_done", prefs.backfillDone)
         if (prefs.backfillOldestMs > 0L) put("backfill_oldest_at", toIsoUtc(prefs.backfillOldestMs))
         if (prefs.backfillNewestMs > 0L) put("backfill_newest_at", toIsoUtc(prefs.backfillNewestMs))
+        put("skipped_sim_count", prefs.skippedSimCount)
+        if (prefs.lastSkippedAccountId.isNotBlank()) put("last_skipped_account_id", prefs.lastSkippedAccountId)
       }
     }
 
@@ -270,7 +273,7 @@ class CallSyncWorker(
 
           while (c.moveToNext()) {
             // Strict on-device Dual-SIM filter: never read Personal SIM history
-            if (!SimMatcher.matchesWorkSim(appCtx, c, prefs)) continue
+            if (!SimMatcher.matchesWorkSim(appCtx, c, prefs, recordSkippedDiag = false)) continue
             val rawNum = if (numIdx >= 0) (c.getString(numIdx) ?: "").trim() else ""
             if (rawNum.isBlank()) continue
             val dateMs = if (dateIdx >= 0) c.getLong(dateIdx) else 0L
@@ -573,7 +576,8 @@ class CallSyncWorker(
       val now = System.currentTimeMillis()
       val storedCursor = store.getLastCallDateMs()
       val lookbackFloor = now - 24L * 3600L * 1000L
-      val sinceMs = if (storedCursor > lookbackFloor) storedCursor else lookbackFloor
+      val overlappedCursor = if (storedCursor > 10_000L) storedCursor - 10_000L else storedCursor
+      val sinceMs = if (overlappedCursor > lookbackFloor) overlappedCursor else lookbackFloor
 
       val cursor = appCtx.contentResolver.query(
         CallLog.Calls.CONTENT_URI,
@@ -709,11 +713,14 @@ class CallSyncWorker(
     }
 
     fun enqueueImmediate(context: Context, delaySeconds: Long = 0L, uniqueName: String = "dreamdesk_callsync_now") {
-      val req = OneTimeWorkRequestBuilder<CallSyncWorker>()
-        .setInitialDelay(delaySeconds.coerceAtLeast(0L), TimeUnit.SECONDS)
-        .build()
+      val builder = OneTimeWorkRequestBuilder<CallSyncWorker>()
+      if (delaySeconds > 0L) {
+        builder.setInitialDelay(delaySeconds, TimeUnit.SECONDS)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+      }
       WorkManager.getInstance(context.applicationContext)
-        .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, req)
+        .enqueueUniqueWork(uniqueName, ExistingWorkPolicy.REPLACE, builder.build())
     }
 
     fun schedulePeriodic(context: Context) {

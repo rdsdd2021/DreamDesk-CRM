@@ -109,6 +109,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
+import { isNativeApp } from "@/lib/nativeBridge";
 import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import {
   FlowDynamicInputs,
@@ -768,8 +769,8 @@ export function EnhancedLeadDrawer({
         fetchScoreBundle(leadId, controller.signal);
       }
 
-      // Throttled background CallSync (at most once per 45s instead of every swipe)
-      if (Date.now() - lastBackgroundCallSyncTs > 45_000) {
+      // Throttled background Linkmy CallSync (skip inside native app which uses inbuilt CallSync)
+      if (!isNativeApp() && Date.now() - lastBackgroundCallSyncTs > 45_000) {
         lastBackgroundCallSyncTs = Date.now();
         fetch("/api/callsync/sync", { method: "POST" })
           .then((r) => (r.ok ? r.json() : null))
@@ -881,6 +882,14 @@ export function EnhancedLeadDrawer({
       }
 
       leadDrawerCache.delete(targetLeadId);
+      if (
+        evt.type === "lead_updated" &&
+        (evt.action === "call_synced" ||
+          evt.action === "call_recording_attached" ||
+          evt.action === "call_relinked")
+      ) {
+        clearUnmatchedCallCache();
+      }
       realtimeRefreshAbortRef.current?.abort();
       const controller = new AbortController();
       realtimeRefreshAbortRef.current = controller;
@@ -915,6 +924,23 @@ export function EnhancedLeadDrawer({
     },
     { debounceMs: 200, enabled: isOpen && Boolean(lead) }
   );
+
+  // Refresh open lead drawer immediately when returning from a native Android phone call
+  useEffect(() => {
+    if (!isOpen || !lead?.id) return;
+    const targetLeadId = lead.id;
+    const onCallReturned = () => {
+      if (activeLeadIdRef.current !== targetLeadId) return;
+      leadDrawerCache.delete(targetLeadId);
+      clearUnmatchedCallCache();
+      void fetchActivities(targetLeadId);
+      void fetchRecentCalls(targetLeadId, undefined, true);
+      void fetchScoreBundle(targetLeadId);
+    };
+    window.addEventListener("dreamdesk:call-returned", onCallReturned);
+    return () => window.removeEventListener("dreamdesk:call-returned", onCallReturned);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, lead?.id]);
 
   // Campaign Attribution Handler
   const executeCampaignChange = async (targetVal: string | null) => {

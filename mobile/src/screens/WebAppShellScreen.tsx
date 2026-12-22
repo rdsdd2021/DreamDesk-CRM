@@ -72,7 +72,10 @@ interface NativeStatusPayload {
   pendingRecordingsCount: number;
   lastSyncAt: number;
   lastSyncAtMs: number;
+  lastCallAtMs: number;
   lastError: string;
+  skippedSimCount: number;
+  lastSkippedAccountId: string;
   serverUrl: string;
 }
 
@@ -114,7 +117,10 @@ function buildNativeStatusPayload(serverUrl: string): NativeStatusPayload {
     pendingRecordingsCount: pendingRecordings,
     lastSyncAt,
     lastSyncAtMs: lastSyncAt,
+    lastCallAtMs: health?.lastCallAtMs ?? 0,
     lastError: health?.lastError ?? "",
+    skippedSimCount: health?.skippedSimCount ?? 0,
+    lastSkippedAccountId: health?.lastSkippedAccountId ?? "",
     serverUrl,
   };
 }
@@ -526,38 +532,54 @@ export function WebAppShellScreen() {
           const dial = pendingDialRef.current;
           pendingDialRef.current = null;
           const elapsedSec = Math.max(1, Math.round((Date.now() - dial.startedAt) / 1000));
+          const initialLastCallMs = NativeCallSync.isAvailable()
+            ? NativeCallSync.checkPermissionsAndHealth()?.lastCallAtMs ?? 0
+            : 0;
 
-          // Wait ~1.2s for Android to commit the new CallLog entry before syncing
-          setTimeout(() => {
-            const latestCall: NativeLatestCall | null = NativeCallSync.isAvailable()
-              ? NativeCallSync.getLatestWorkSimCall(dial.startedAt - 5000)
-              : null;
+          const runPostDialSyncPass = (attemptMs: number, shouldStopIfFound: boolean) => {
+            setTimeout(() => {
+              const latestCall: NativeLatestCall | null = NativeCallSync.isAvailable()
+                ? NativeCallSync.getLatestWorkSimCall(dial.startedAt - 5000)
+                : null;
 
-            void NativeCallSync.syncNow().then(() => {
-              pushNativeStatusToWeb();
-            });
+              const emitReturned = () => {
+                if (!webViewRef.current) return;
+                const callDetail = JSON.stringify({
+                  latestCall,
+                  elapsedSec,
+                  dialUrl: dial.url,
+                  attemptMs,
+                });
+                webViewRef.current.injectJavaScript(`
+                  (function() {
+                    try {
+                      window.dispatchEvent(new CustomEvent("dreamdesk:call-returned", {
+                        detail: ${callDetail}
+                      }));
+                    } catch (e) {}
+                  })();
+                  true;
+                `);
+              };
 
-            if (webViewRef.current) {
-              const callDetail = JSON.stringify({
-                latestCall,
-                elapsedSec,
-                dialUrl: dial.url,
-              });
-              webViewRef.current.injectJavaScript(`
-                (function() {
-                  try {
-                    window.dispatchEvent(new CustomEvent("dreamdesk:call-returned", {
-                      detail: ${callDetail}
-                    }));
-                  } catch (e) {}
-                })();
-                true;
-              `);
-            }
+              if (NativeCallSync.isAvailable()) {
+                void NativeCallSync.syncNow().then((afterHealth) => {
+                  pushNativeStatusToWeb();
+                  const advanced = (afterHealth?.lastCallAtMs ?? 0) > initialLastCallMs;
+                  if (advanced || !shouldStopIfFound || latestCall) {
+                    emitReturned();
+                  }
+                });
+              } else {
+                emitReturned();
+              }
+            }, attemptMs);
+          };
 
-            // Second refresh after WorkManager finishes uploading
-            setTimeout(() => pushNativeStatusToWeb(), 1800);
-          }, 1200);
+          // Multi-step retry burst covers Android CallLog flush delay (0.5s - 4s)
+          runPostDialSyncPass(1000, false);
+          runPostDialSyncPass(3000, true);
+          runPostDialSyncPass(6500, true);
         } else if (isWebReadyRef.current) {
           pushNativeStatusToWeb();
           if (NativeCallSync.isAvailable()) {
@@ -629,9 +651,23 @@ export function WebAppShellScreen() {
               }
             }
 
-            if (!autoSetupPromptedRef.current && NativeCallSync.isAvailable()) {
+            if (NativeCallSync.isAvailable()) {
               const h = NativeCallSync.checkPermissionsAndHealth();
               if (
+                h &&
+                h.workSimSlot >= 0 &&
+                !h.enabled &&
+                h.hasCallLogPermission &&
+                h.hasPhoneStatePermission
+              ) {
+                NativeCallSync.configureSync({
+                  serverUrl: currentServerUrlRef.current,
+                  sessionCookie: rawCookie,
+                  enabled: true,
+                });
+                void NativeCallSync.syncNow().then(() => pushNativeStatusToWeb());
+              } else if (
+                !autoSetupPromptedRef.current &&
                 h &&
                 (!h.hasCallLogPermission || !h.hasPhoneStatePermission || h.workSimSlot < 0)
               ) {

@@ -53,6 +53,22 @@ class SyncPrefs(context: Context) {
     get() = prefs.getString("workSimLabel", "") ?: ""
     set(v) = prefs.edit().putString("workSimLabel", v).apply()
 
+  var workSimRawLabel: String
+    get() = prefs.getString("workSimRawLabel", "") ?: ""
+    set(v) = prefs.edit().putString("workSimRawLabel", v).apply()
+
+  var skippedSimCount: Int
+    get() = prefs.getInt("skippedSimCount", 0)
+    set(v) = prefs.edit().putInt("skippedSimCount", v).apply()
+
+  var lastSkippedAccountId: String
+    get() = prefs.getString("lastSkippedAccountId", "") ?: ""
+    set(v) = prefs.edit().putString("lastSkippedAccountId", v).apply()
+
+  var lastSkippedAtMs: Long
+    get() = prefs.getLong("lastSkippedAtMs", 0L)
+    set(v) = prefs.edit().putLong("lastSkippedAtMs", v).apply()
+
   var recordingTreeUri: String
     get() = prefs.getString("recordingTreeUri", "") ?: ""
     set(v) = prefs.edit().putString("recordingTreeUri", v).apply()

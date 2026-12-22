@@ -62,11 +62,12 @@ class PhoneStateReceiver : BroadcastReceiver() {
         if (prefs.enabled) {
           prefs.ringStartMs = 0L
           prefs.offhookMs = 0L
-          // Run direct in-process sync at 2.5s & 10s via ForegroundService (no WorkManager delay)
+          // Expedited immediate sync + delayed follow-ups so Android 14+ FGS limits never delay upload
+          CallSyncWorker.enqueueImmediate(context, 0L, "dreamdesk_callsync_now")
+          CallSyncWorker.enqueueImmediate(context, 3L, "dreamdesk_callsync_post_call")
+          CallSyncWorker.enqueueImmediate(context, 8L, "dreamdesk_callsync_recording_followup")
+          // Also nudge ForegroundService if allowed
           CallSyncForegroundService.triggerPostCallSync(context)
-          // Backup WorkManager trigger in case OEM stopped the service
-          CallSyncWorker.enqueueImmediate(context, 3L, "dreamdesk_callsync_now")
-          CallSyncWorker.enqueueImmediate(context, 10L, "dreamdesk_callsync_recording_followup")
         }
       }
     }
