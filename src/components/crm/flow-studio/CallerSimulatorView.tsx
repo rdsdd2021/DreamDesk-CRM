@@ -8,6 +8,7 @@ import {
   FlowOutcome,
   LeadTemperature,
   computeTemperature,
+  resolveEffectiveOutcomeAction,
 } from "@/types/flow";
 import {
   getFunnelColorClasses,
@@ -157,26 +158,47 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
   };
 
   const handleTapOutcome = (oc: FlowOutcome) => {
-    const nextScore = Math.max(0, Math.min(100, current.score + oc.score_delta));
-    const nextStageObj = oc.next_stage_id
-      ? flow.stages.find((s) => s.id === oc.next_stage_id)
+    const chosenSub = selectedSubChip[oc.id] || null;
+    const effective = resolveEffectiveOutcomeAction(oc, chosenSub);
+
+    const nextScore = Math.max(0, Math.min(100, current.score + effective.score_delta));
+    const nextStageObj = effective.next_stage_id
+      ? flow.stages.find((s) => s.id === effective.next_stage_id)
       : currentStage;
-    const followUp = getFollowUpText(oc.follow_up_preset);
+    const followUp = getFollowUpText(effective.follow_up_preset);
 
     const actions: string[] = [];
-    if (oc.require_note) actions.push("Prompt for note");
-    if (oc.suppress_acquisition) actions.push("Suppressed from queue");
-    if (oc.whatsapp_intent) actions.push("WhatsApp follow-up");
+    if (effective.hasOverrides && chosenSub) actions.push(`Sub override: ${chosenSub}`);
+    if (effective.require_note) actions.push("Prompt for note");
+    if (effective.suppress_acquisition) actions.push("Suppressed from queue");
+    if (effective.actions.change_campaign_id) {
+      actions.push("Move campaign");
+    }
+    if (effective.actions.assign_to_user_id) {
+      actions.push("Reassign owner");
+    }
+    if (effective.actions.whatsapp_template_name) {
+      actions.push(`WA template: ${effective.actions.whatsapp_template_name}`);
+    } else if (effective.whatsapp_intent) {
+      actions.push("WhatsApp follow-up");
+    }
+    if (effective.actions.add_tags && effective.actions.add_tags.length > 0) {
+      actions.push(`+Tag: ${effective.actions.add_tags.join(", ")}`);
+    }
+    for (const inp of effective.inputs) {
+      actions.push(
+        `${inp.type === "file" ? "Upload" : "Input"}: ${inp.label}${inp.required ? " *" : ""}`
+      );
+    }
 
     const snapshot: SimSnapshot = {
       stageId: nextStageObj?.id || currentStage?.id || null,
       score: nextScore,
       followUpLabel: followUp,
-      suppressed: current.suppressed || oc.suppress_acquisition,
+      suppressed: current.suppressed || effective.suppress_acquisition,
       lastActions: actions,
     };
 
-    const chosenSub = selectedSubChip[oc.id] || null;
     const logId = nextLogIdRef.current++;
     const entry: SimLogEntry = {
       id: logId,
@@ -189,7 +211,7 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
       subChip: chosenSub,
       fromStage: currentStage?.name || "—",
       toStage: nextStageObj?.name || currentStage?.name || "—",
-      scoreDelta: oc.score_delta,
+      scoreDelta: effective.score_delta,
       scoreAfter: nextScore,
       followUp,
       actions,

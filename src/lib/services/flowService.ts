@@ -6,12 +6,16 @@ import {
   DEFAULT_TEMPERATURE_THRESHOLDS,
   FlowBehaviorCategory,
   FlowBlueprint,
+  FlowInputRequirement,
+  FlowLinkedActions,
   FlowOutcome,
   FlowStage,
+  FlowSubDispositionConfig,
   FlowSummary,
   FlowTemperatureThresholds,
   FollowUpPreset,
   legacyBehaviorToFlow,
+  resolveEffectiveOutcomeAction,
 } from "@/types/flow";
 
 const VALID_BEHAVIORS: FlowBehaviorCategory[] = [
@@ -127,8 +131,41 @@ interface DbOutcomeRow {
   suppress_acquisition: number;
   whatsapp_intent: number;
   sub_dispositions_json: string | null;
+  inputs_json?: string | null;
+  sub_configs_json?: string | null;
+  actions_json?: string | null;
   display_order: number;
   legacy_disposition_id: string | null;
+}
+
+function parseActionsJson(raw?: string | null): FlowLinkedActions {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as FlowLinkedActions) : {};
+  } catch {
+    return {};
+  }
+}
+
+function parseInputsJson(raw?: string | null): FlowInputRequirement[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseSubConfigsJson(raw?: string | null): FlowSubDispositionConfig[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
 }
 
 interface LegacyCategoryRow {
@@ -185,6 +222,9 @@ function mapOutcomeRow(r: DbOutcomeRow): FlowOutcome {
     suppress_acquisition: Boolean(r.suppress_acquisition),
     whatsapp_intent: Boolean(r.whatsapp_intent),
     sub_dispositions: parseSubDispositions(r.sub_dispositions_json),
+    actions: parseActionsJson(r.actions_json),
+    inputs: parseInputsJson(r.inputs_json),
+    sub_disposition_configs: parseSubConfigsJson(r.sub_configs_json),
     display_order: Number(r.display_order || 0),
     legacy_disposition_id: r.legacy_disposition_id || null,
   };
@@ -469,8 +509,36 @@ export class FlowService {
         require_note: oc.require_note,
         suppress_acquisition: oc.suppress_acquisition,
         whatsapp_intent: oc.whatsapp_intent,
+        actions: oc.actions || {},
+        inputs: oc.inputs || [],
+        sub_disposition_configs: oc.sub_disposition_configs || [],
       };
     });
+  }
+
+  /**
+   * Resolves the effective merged outcome/sub-outcome action rules for backend execution.
+   */
+  static resolveActionForDispositionLog(
+    campaignId: string | null | undefined,
+    dispositionIdOrName: string | null | undefined,
+    subDispositionName?: string | null
+  ) {
+    const flow = this.getFlowForCampaign(campaignId);
+    if (!flow || !dispositionIdOrName) return null;
+    const outcome = flow.outcomes.find(
+      (o) =>
+        o.id === dispositionIdOrName ||
+        o.legacy_disposition_id === dispositionIdOrName ||
+        o.name.toLowerCase() === String(dispositionIdOrName).toLowerCase()
+    );
+    if (!outcome) return null;
+    const effective = resolveEffectiveOutcomeAction(outcome, subDispositionName);
+    return {
+      flow,
+      outcome,
+      effective,
+    };
   }
 
   static createFlow(input: {
@@ -753,8 +821,8 @@ export class FlowService {
             `INSERT INTO flow_outcomes
              (id, flow_id, stage_id, name, behavior, color, next_stage_id, score_delta,
               follow_up_preset, require_note, suppress_acquisition, whatsapp_intent,
-              sub_dispositions_json, display_order, legacy_disposition_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              sub_dispositions_json, actions_json, inputs_json, sub_configs_json, display_order, legacy_disposition_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           );
           payload.outcomes.forEach((oc, idx) => {
             const ocId = String(oc.id || genId("out")).trim();
@@ -766,11 +834,28 @@ export class FlowService {
               oc.next_stage_id && validStageIds.has(oc.next_stage_id)
                 ? oc.next_stage_id
                 : null;
+            const subConfigs = Array.isArray(oc.sub_disposition_configs)
+              ? oc.sub_disposition_configs
+                  .map((cfg) => ({
+                    ...cfg,
+                    id: cfg?.id || genId("sub"),
+                    name: String(cfg?.name || "").trim(),
+                    next_stage_id:
+                      cfg?.next_stage_id &&
+                      cfg.next_stage_id !== "__stay__" &&
+                      !validStageIds.has(cfg.next_stage_id)
+                        ? null
+                        : cfg?.next_stage_id ?? null,
+                  }))
+                  .filter((cfg) => Boolean(cfg.name))
+              : [];
             const subDisps = Array.isArray(oc.sub_dispositions)
               ? oc.sub_dispositions
                   .map((s) => String(s || "").trim())
                   .filter(Boolean)
-              : [];
+              : subConfigs.map((c) => c.name);
+            const actions = oc.actions && typeof oc.actions === "object" ? oc.actions : {};
+            const inputs = Array.isArray(oc.inputs) ? oc.inputs : [];
             const legacyDispId =
               oc.legacy_disposition_id !== undefined
                 ? oc.legacy_disposition_id
@@ -789,6 +874,9 @@ export class FlowService {
               oc.suppress_acquisition ? 1 : 0,
               oc.whatsapp_intent ? 1 : 0,
               JSON.stringify(subDisps),
+              JSON.stringify(actions),
+              JSON.stringify(inputs),
+              JSON.stringify(subConfigs),
               Number(oc.display_order ?? idx),
               legacyDispId || null
             );
@@ -891,10 +979,18 @@ export class FlowService {
           `INSERT INTO flow_outcomes
            (id, flow_id, stage_id, name, behavior, color, next_stage_id, score_delta,
             follow_up_preset, require_note, suppress_acquisition, whatsapp_intent,
-            sub_dispositions_json, display_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            sub_dispositions_json, actions_json, inputs_json, sub_configs_json, display_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         source.outcomes.forEach((oc, idx) => {
+          const remappedSubs = (oc.sub_disposition_configs || []).map((cfg) => ({
+            ...cfg,
+            id: genId("sub"),
+            next_stage_id:
+              cfg.next_stage_id && cfg.next_stage_id !== "__stay__"
+                ? stageMap.get(cfg.next_stage_id) || null
+                : cfg.next_stage_id ?? null,
+          }));
           insertOutcome.run(
             genId("out"),
             newFlowId,
@@ -909,6 +1005,9 @@ export class FlowService {
             oc.suppress_acquisition ? 1 : 0,
             oc.whatsapp_intent ? 1 : 0,
             JSON.stringify(oc.sub_dispositions),
+            JSON.stringify(oc.actions || {}),
+            JSON.stringify(oc.inputs || []),
+            JSON.stringify(remappedSubs),
             idx
           );
         });

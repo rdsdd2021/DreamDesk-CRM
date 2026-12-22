@@ -16,13 +16,25 @@ export function PwaInstaller() {
     const nativeDetected = isNativeApp();
     setIsNative(nativeDetected);
 
+    const isDevHost =
+      process.env.NODE_ENV !== "production" ||
+      window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1";
+
     if ("serviceWorker" in navigator) {
-      if (nativeDetected) {
-        // Never register SW inside native Android WebView (prevents stale HTML across server switches & Range/206 audio issues)
+      if (nativeDetected || isDevHost) {
+        // Never keep a Service Worker active inside native Android WebView or local dev
+        // (prevents stale Turbopack chunks like deleted module factories across rebuilds)
         navigator.serviceWorker
           .getRegistrations()
           .then((regs) => Promise.all(regs.map((r) => r.unregister())))
           .catch(() => {});
+        if ("caches" in window) {
+          caches
+            .keys()
+            .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+            .catch(() => {});
+        }
       } else {
         navigator.serviceWorker
           .register("/sw.js")

@@ -452,7 +452,35 @@ function initializeSchema(db: Database.Database) {
       PRIMARY KEY (flow_id, campaign_id)
     );
     CREATE INDEX IF NOT EXISTS idx_fcl_campaign ON flow_campaign_links(campaign_id);
+
+    CREATE TABLE IF NOT EXISTS lead_attachments (
+      id TEXT PRIMARY KEY,
+      lead_id INTEGER NOT NULL,
+      activity_id INTEGER,
+      field_key TEXT,
+      label TEXT,
+      original_name TEXT NOT NULL,
+      stored_name TEXT NOT NULL,
+      mime_type TEXT,
+      size_bytes INTEGER NOT NULL,
+      uploaded_by TEXT,
+      uploaded_by_name TEXT,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_attachments_lead ON lead_attachments(lead_id);
   `);
+
+  const foCols = db.prepare("PRAGMA table_info(flow_outcomes)").all() as { name: string }[];
+  const foColNames = new Set(foCols.map((c) => c.name));
+  if (!foColNames.has("inputs_json")) {
+    db.exec("ALTER TABLE flow_outcomes ADD COLUMN inputs_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!foColNames.has("sub_configs_json")) {
+    db.exec("ALTER TABLE flow_outcomes ADD COLUMN sub_configs_json TEXT NOT NULL DEFAULT '[]';");
+  }
+  if (!foColNames.has("actions_json")) {
+    db.exec("ALTER TABLE flow_outcomes ADD COLUMN actions_json TEXT NOT NULL DEFAULT '{}';");
+  }
 
   const abCols = db.prepare("PRAGMA table_info(assignment_batches)").all() as { name: string }[];
   const abColNames = new Set(abCols.map((c) => c.name));

@@ -4,6 +4,9 @@ import { AuthService } from "@/lib/services/authService";
 import { DispositionSopService } from "@/lib/services/dispositionSopService";
 import { CallSyncService } from "@/lib/services/callSyncService";
 import { WebhookService } from "@/lib/services/webhookService";
+import { FlowService } from "@/lib/services/flowService";
+import { SyncService } from "@/lib/services/syncService";
+import { WhatsappService } from "@/lib/services/whatsappService";
 import { getDatabase } from "@/lib/db/database";
 
 const ALLOWED_LINKABLE_ACTIVITY_TYPES = new Set(["call", "whatsapp", "communication", "voice_broadcast"]);
@@ -394,6 +397,99 @@ export async function POST(
       actor: session.user,
     });
 
+    // Execute Flow Studio linked actions (Campaign change, Assign user, Tags, WhatsApp)
+    const flowActionsExecuted: string[] = [];
+    let openWhatsapp = false;
+    let freshLeadAfterActions = updatedLead;
+    try {
+      const subName = typeof body?.sub_disposition_name === "string" ? body.sub_disposition_name : null;
+      const resolvedFlowAction = FlowService.resolveActionForDispositionLog(
+        lead.campaign_id,
+        disposition_id || null,
+        subName
+      );
+      if (resolvedFlowAction) {
+        const { actions, whatsapp_intent } = resolvedFlowAction.effective;
+
+        if (actions.change_campaign_id && actions.change_campaign_id !== lead.campaign_id) {
+          LeadsService.updateLeadField(leadId, "campaign_id", actions.change_campaign_id, {
+            currentUser: session.user,
+            overridePolicy: true,
+          });
+          flowActionsExecuted.push(`Campaign changed`);
+        }
+
+        if (actions.assign_to_user_id && actions.assign_to_user_id !== lead.assigned_to) {
+          LeadsService.updateLeadField(leadId, "assigned_to", actions.assign_to_user_id, {
+            currentUser: session.user,
+            overridePolicy: true,
+          });
+          flowActionsExecuted.push(`Lead reassigned`);
+          try {
+            SyncService.publish("notification", "LEAD_HANDOFF", {
+              entityId: leadId,
+              userId: actions.assign_to_user_id,
+              data: { leadId, from: session.user.name, reason: resolvedFlowAction.outcome.name },
+            });
+          } catch {}
+        }
+
+        if (
+          (actions.add_tags && actions.add_tags.length > 0) ||
+          (actions.remove_tags && actions.remove_tags.length > 0)
+        ) {
+          const currentTagsRow = db
+            .prepare("SELECT tags FROM leads WHERE id = ?")
+            .get(leadId) as { tags?: string | null } | undefined;
+          let tagList: string[] = [];
+          try {
+            const parsed = JSON.parse(currentTagsRow?.tags || "[]");
+            if (Array.isArray(parsed)) tagList = parsed.map((t) => String(t).trim()).filter(Boolean);
+          } catch {}
+          const removeSet = new Set((actions.remove_tags || []).map((t) => t.toLowerCase()));
+          tagList = tagList.filter((t) => !removeSet.has(t.toLowerCase()));
+          for (const t of actions.add_tags || []) {
+            if (t && !tagList.some((x) => x.toLowerCase() === t.toLowerCase())) {
+              tagList.push(t);
+            }
+          }
+          db.prepare("UPDATE leads SET tags = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(
+            JSON.stringify(tagList),
+            leadId
+          );
+          flowActionsExecuted.push("Tags updated");
+        }
+
+        if (actions.whatsapp_template_name) {
+          try {
+            await WhatsappService.sendMessage({
+              leadId,
+              messageType: "template",
+              templateName: actions.whatsapp_template_name,
+              user: session.user,
+            });
+            flowActionsExecuted.push(`WhatsApp sent (${actions.whatsapp_template_name})`);
+          } catch {
+            openWhatsapp = true;
+            flowActionsExecuted.push(`WhatsApp queued (${actions.whatsapp_template_name})`);
+          }
+        } else if (whatsapp_intent) {
+          openWhatsapp = true;
+        }
+
+        if (flowActionsExecuted.length > 0) {
+          freshLeadAfterActions = LeadsService.getLeadById(leadId) || updatedLead;
+          SyncService.publish("lead_updated", "FLOW_ACTIONS_EXECUTED", {
+            entityId: leadId,
+            userId: session.user.id,
+            data: { actions: flowActionsExecuted },
+          });
+        }
+      }
+    } catch (flowActionErr) {
+      console.warn("Flow linked action error (non-fatal):", flowActionErr);
+    }
+
     WebhookService.dispatch("disposition.logged", {
       lead_id: leadId,
       disposition_id: disposition_id || null,
@@ -426,11 +522,13 @@ export async function POST(
     }
 
     return NextResponse.json({
-      ...updatedLead,
+      ...freshLeadAfterActions,
       success: true,
-      lead: updatedLead,
+      lead: freshLeadAfterActions,
       sopTriggered,
       callVerified,
+      flowActionsExecuted,
+      open_whatsapp: openWhatsapp,
     });
   } catch (error: any) {
     console.error("Failed to update lead disposition:", error);

@@ -111,6 +111,21 @@ import {
 import { ApiClient } from "@/lib/api/apiClient";
 import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import {
+  FlowDynamicInputs,
+  validateFlowInputs,
+  uploadFlowAttachments,
+  formatFlowInputsSummary,
+  type FlowInputValues,
+  type FlowFileValues,
+} from "@/components/crm/lead-drawer/FlowDynamicInputs";
+import { LeadAttachmentsCard } from "@/components/crm/lead-drawer/LeadAttachmentsCard";
+import {
+  resolveEffectiveOutcomeAction,
+  type FlowInputRequirement,
+  type FlowSubDispositionConfig,
+  type FollowUpPreset,
+} from "@/types/flow";
+import {
   useCallOutcomeLogger,
   formatCallDuration,
   getCallDurationTier,
@@ -339,6 +354,8 @@ export function EnhancedLeadDrawer({
 
   // Dynamic Call Outcome & Gatekeeper Navigation Lock State
   const [callOutcomePending, setCallOutcomePending] = useState(false);
+  const [flowInputValues, setFlowInputValues] = useState<FlowInputValues>({});
+  const [flowFileValues, setFlowFileValues] = useState<FlowFileValues>({});
   const [slideDirection, setSlideDirection] = useState<"next" | "prev" | "none">("none");
   const [lastDispObj, setLastDispObj] = useState<Disposition | null>(null);
   const [autoAdvanceOnSave, setAutoAdvanceOnSave] = useState<boolean>(() => {
@@ -1399,6 +1416,46 @@ export function EnhancedLeadDrawer({
       return;
     }
 
+    const getEffectiveInputsForDisp = (d: Disposition, subId?: string): FlowInputRequirement[] => {
+      const dispAny = d as Disposition & {
+        inputs?: FlowInputRequirement[];
+        sub_disposition_configs?: FlowSubDispositionConfig[];
+        follow_up_preset?: FollowUpPreset;
+        require_note?: boolean;
+        suppress_acquisition?: boolean;
+        whatsapp_intent?: boolean;
+      };
+      const subName = subId
+        ? d.sub_dispositions?.find((s) => s.id === subId)?.name || null
+        : null;
+      return resolveEffectiveOutcomeAction(
+        {
+          next_stage_id: null,
+          score_delta: d.score ?? 0,
+          follow_up_preset: dispAny.follow_up_preset || (d.requires_callback ? "ask_caller" : "none"),
+          require_note: Boolean(dispAny.require_note),
+          suppress_acquisition: Boolean(dispAny.suppress_acquisition),
+          whatsapp_intent: Boolean(dispAny.whatsapp_intent),
+          inputs: Array.isArray(dispAny.inputs) ? dispAny.inputs : [],
+          sub_disposition_configs: Array.isArray(dispAny.sub_disposition_configs)
+            ? dispAny.sub_disposition_configs
+            : [],
+        },
+        subName
+      ).inputs;
+    };
+
+    const effectiveInputs = getEffectiveInputsForDisp(targetDisp, selectedSubDispId);
+    const inputValidationError = validateFlowInputs(
+      effectiveInputs,
+      flowInputValues,
+      flowFileValues
+    );
+    if (inputValidationError) {
+      appToast.error(inputValidationError);
+      return;
+    }
+
     if (targetDisp.requires_callback && !callbackDate) {
       appToast.error("Please specify a callback date and time for follow-up.");
       return;
@@ -1418,6 +1475,10 @@ export function EnhancedLeadDrawer({
         notesToSave = notesToSave ? `[${sub.name}] ${notesToSave}` : `Reason: ${sub.name}`;
       }
     }
+    const structuredSummary = formatFlowInputsSummary(effectiveInputs, flowInputValues);
+    if (structuredSummary) {
+      notesToSave = notesToSave ? `${notesToSave}\n${structuredSummary}` : structuredSummary;
+    }
 
     setSavingDisp(true);
     try {
@@ -1434,12 +1495,17 @@ export function EnhancedLeadDrawer({
         throw new Error("Select an unlinked phone number from your last 24h CallSync log.");
       }
 
+      const selectedSubName = selectedSubDispId
+        ? targetDisp.sub_dispositions?.find((s) => s.id === selectedSubDispId)?.name || undefined
+        : undefined;
+
       const res = await fetch(`/api/leads/${lead.id}/disposition`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           disposition_id: targetDisp.id,
           sub_disposition_id: selectedSubDispId || undefined,
+          sub_disposition_name: selectedSubName,
           call_outcome: isUnreach ? "unreachable" : "connected",
           notes: notesToSave || undefined,
           status: targetStatus,
@@ -1460,10 +1526,42 @@ export function EnhancedLeadDrawer({
       const data = await res.json();
       const updatedLead = data?.lead || data;
 
+      // Upload any attached documents for this outcome/sub-disposition
+      if (effectiveInputs.some((i) => i.type === "file" && flowFileValues[i.id])) {
+        try {
+          await uploadFlowAttachments(lead.id, effectiveInputs, flowFileValues);
+        } catch (uploadErr: unknown) {
+          appToast.error(
+            uploadErr instanceof Error ? uploadErr.message : "File upload failed"
+          );
+        }
+      }
+
+      if (Array.isArray(data?.flowActionsExecuted) && data.flowActionsExecuted.length > 0) {
+        appToast.success(`Actions applied: ${data.flowActionsExecuted.join(" · ")}`);
+      }
+      if (updatedLead?.campaign_id !== lead.campaign_id) {
+        dispositionsCache.clear();
+        const nextUrl = updatedLead?.campaign_id
+          ? `/api/dispositions?campaign_id=${encodeURIComponent(updatedLead.campaign_id)}`
+          : "/api/dispositions";
+        fetch(nextUrl, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((list) => {
+            if (Array.isArray(list)) setCampaignDispositions(list);
+          })
+          .catch(() => {});
+      }
+      if (data?.open_whatsapp && !autoAdvanceOnSave) {
+        setActiveTab("whatsapp");
+      }
+
       setSelectedDispId("");
       setSelectedSubDispId("");
       setCallbackDate("");
       setCallNotes("");
+      setFlowInputValues({});
+      setFlowFileValues({});
       setCallOutcomePending(false);
       setCallSource("callsync");
       setIsMobileOutcomeOpen(false);
@@ -2420,6 +2518,7 @@ export function EnhancedLeadDrawer({
             {/* TAB 2A: UNIFIED TIMELINE / SYSTEM */}
             {activeTab === "timeline" && (timelineFilter === "all" || timelineFilter === "system") && (
             <div key="timeline-activity" role="tabpanel" className="m-0 focus-visible:outline-none animate-tab-in">
+                <LeadAttachmentsCard leadId={lead.id} canDelete={isExemptRole} />
                 <LeadTimeline
                   lead={lead}
                   activities={activities}
@@ -3209,6 +3308,43 @@ export function EnhancedLeadDrawer({
                     className="text-xs min-h-[76px] bg-background border-border rounded-xl resize-none"
                   />
                 </div>
+                {(() => {
+                  const dAny = selectedDispObj as Disposition & {
+                    inputs?: FlowInputRequirement[];
+                    sub_disposition_configs?: FlowSubDispositionConfig[];
+                  };
+                  const subName = selectedSubDispId
+                    ? selectedDispObj.sub_dispositions?.find((s) => s.id === selectedSubDispId)?.name || null
+                    : null;
+                  const mergedInputs = resolveEffectiveOutcomeAction(
+                    {
+                      next_stage_id: null,
+                      score_delta: selectedDispObj.score ?? 0,
+                      follow_up_preset: "none",
+                      require_note: false,
+                      suppress_acquisition: false,
+                      whatsapp_intent: false,
+                      inputs: Array.isArray(dAny.inputs) ? dAny.inputs : [],
+                      sub_disposition_configs: Array.isArray(dAny.sub_disposition_configs)
+                        ? dAny.sub_disposition_configs
+                        : [],
+                    },
+                    subName
+                  ).inputs;
+                  return (
+                    <FlowDynamicInputs
+                      inputs={mergedInputs}
+                      values={flowInputValues}
+                      files={flowFileValues}
+                      onChangeValue={(id, val) =>
+                        setFlowInputValues((prev) => ({ ...prev, [id]: val }))
+                      }
+                      onChangeFile={(id, file) =>
+                        setFlowFileValues((prev) => ({ ...prev, [id]: file }))
+                      }
+                    />
+                  );
+                })()}
               </div>
 
               <div className="px-4 py-3 border-t border-border bg-muted/20 flex items-center gap-2 shrink-0">
@@ -3533,6 +3669,43 @@ export function EnhancedLeadDrawer({
                 className="text-xs min-h-[68px] bg-background border-border rounded-md resize-none focus-visible:ring-1 focus-visible:ring-foreground/30"
               />
             </div>
+            {selectedDispObj && (() => {
+              const dAny = selectedDispObj as Disposition & {
+                inputs?: FlowInputRequirement[];
+                sub_disposition_configs?: FlowSubDispositionConfig[];
+              };
+              const subName = selectedSubDispId
+                ? selectedDispObj.sub_dispositions?.find((s) => s.id === selectedSubDispId)?.name || null
+                : null;
+              const mergedInputs = resolveEffectiveOutcomeAction(
+                {
+                  next_stage_id: null,
+                  score_delta: selectedDispObj.score ?? 0,
+                  follow_up_preset: "none",
+                  require_note: false,
+                  suppress_acquisition: false,
+                  whatsapp_intent: false,
+                  inputs: Array.isArray(dAny.inputs) ? dAny.inputs : [],
+                  sub_disposition_configs: Array.isArray(dAny.sub_disposition_configs)
+                    ? dAny.sub_disposition_configs
+                    : [],
+                },
+                subName
+              ).inputs;
+              return (
+                <FlowDynamicInputs
+                  inputs={mergedInputs}
+                  values={flowInputValues}
+                  files={flowFileValues}
+                  onChangeValue={(id, val) =>
+                    setFlowInputValues((prev) => ({ ...prev, [id]: val }))
+                  }
+                  onChangeFile={(id, file) =>
+                    setFlowFileValues((prev) => ({ ...prev, [id]: file }))
+                  }
+                />
+              );
+            })()}
           </div>
 
           <div className="px-4 py-3 border-t border-border bg-muted/20 flex items-center gap-2 shrink-0">

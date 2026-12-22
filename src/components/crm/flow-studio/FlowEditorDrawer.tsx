@@ -7,8 +7,16 @@ import {
   FlowBehaviorCategory,
   FlowOutcome,
   FlowStage,
+  FlowSubDispositionConfig,
   FollowUpPreset,
 } from "@/types/flow";
+import { InputsBuilderList } from "./InputsBuilderList";
+import {
+  LinkedActionsFields,
+  type SimpleCampaignOpt,
+  type SimpleTemplateOpt,
+  type SimpleUserOpt,
+} from "./LinkedActionsFields";
 import {
   FUNNEL_COLOR_OPTIONS,
   FUNNEL_ICON_OPTIONS,
@@ -32,6 +40,10 @@ import {
   Globe2,
   Zap,
   Layers,
+  Paperclip,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +56,9 @@ interface FlowEditorDrawerProps {
   selection: EditorSelection;
   stages: FlowStage[];
   outcomes: FlowOutcome[];
+  campaigns?: SimpleCampaignOpt[];
+  users?: SimpleUserOpt[];
+  templates?: SimpleTemplateOpt[];
   onClose: () => void;
   onUpdateStage: (stageId: string, patch: Partial<FlowStage>) => void;
   onDeleteStage: (stageId: string) => void;
@@ -53,10 +68,17 @@ interface FlowEditorDrawerProps {
 
 const SCORE_PRESETS = [75, 50, 25, 10, 0, -15, -25, -50];
 
+function genSubId(): string {
+  return `sub_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+}
+
 export function FlowEditorDrawer({
   selection,
   stages,
   outcomes,
+  campaigns = [],
+  users = [],
+  templates = [],
   onClose,
   onUpdateStage,
   onDeleteStage,
@@ -71,6 +93,8 @@ export function FlowEditorDrawer({
   const chipDraft = chipState.key === selectionKey ? chipState.text : "";
   const setChipDraft = (text: string) =>
     setChipState({ key: selectionKey, text });
+  const [outcomeTab, setOutcomeTab] = useState<"behavior" | "subs" | "inputs">("behavior");
+  const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!selection) return;
@@ -94,6 +118,20 @@ export function FlowEditorDrawer({
 
   if (!selectedStage && !selectedOutcome) return null;
 
+  const getSubConfigs = (oc: FlowOutcome): FlowSubDispositionConfig[] => {
+    const existing = oc.sub_disposition_configs || [];
+    const byName = new Map(existing.map((c) => [c.name.toLowerCase(), c]));
+    return oc.sub_dispositions.map((name, idx) => {
+      const found = byName.get(name.toLowerCase());
+      return (
+        found || {
+          id: `sub_${oc.id}_${idx}`,
+          name,
+        }
+      );
+    });
+  };
+
   const handleAddSubChip = () => {
     if (!selectedOutcome) return;
     const trimmed = chipDraft.trim();
@@ -106,18 +144,51 @@ export function FlowEditorDrawer({
       setChipDraft("");
       return;
     }
+    const nextSubs = [...selectedOutcome.sub_dispositions, trimmed];
+    const nextId = genSubId();
+    const nextConfigs = [
+      ...getSubConfigs(selectedOutcome),
+      { id: nextId, name: trimmed },
+    ];
     onUpdateOutcome(selectedOutcome.id, {
-      sub_dispositions: [...selectedOutcome.sub_dispositions, trimmed],
+      sub_dispositions: nextSubs,
+      sub_disposition_configs: nextConfigs,
     });
     setChipDraft("");
   };
 
   const handleRemoveSubChip = (chip: string) => {
     if (!selectedOutcome) return;
+    const nextSubs = selectedOutcome.sub_dispositions.filter((c) => c !== chip);
+    const nextConfigs = getSubConfigs(selectedOutcome).filter(
+      (c) => c.name !== chip
+    );
     onUpdateOutcome(selectedOutcome.id, {
-      sub_dispositions: selectedOutcome.sub_dispositions.filter(
-        (c) => c !== chip
-      ),
+      sub_dispositions: nextSubs,
+      sub_disposition_configs: nextConfigs,
+    });
+  };
+
+  const handleUpdateSubConfig = (
+    subName: string,
+    patch: Partial<FlowSubDispositionConfig>
+  ) => {
+    if (!selectedOutcome) return;
+    const nextConfigs = getSubConfigs(selectedOutcome).map((c) =>
+      c.name === subName ? { ...c, ...patch } : c
+    );
+    onUpdateOutcome(selectedOutcome.id, {
+      sub_disposition_configs: nextConfigs,
+    });
+  };
+
+  const handleResetSubConfig = (subName: string) => {
+    if (!selectedOutcome) return;
+    const nextConfigs = getSubConfigs(selectedOutcome).map((c) =>
+      c.name === subName ? { id: c.id, name: c.name } : c
+    );
+    onUpdateOutcome(selectedOutcome.id, {
+      sub_disposition_configs: nextConfigs,
     });
   };
 
@@ -393,6 +464,39 @@ export function FlowEditorDrawer({
                 />
               </div>
 
+              {/* Clean 3-Tab Switcher */}
+              <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-muted/60 border border-border/60">
+                {(
+                  [
+                    { id: "behavior", label: "Behavior" },
+                    {
+                      id: "subs",
+                      label: `Sub-Outcomes${selectedOutcome.sub_dispositions.length > 0 ? ` (${selectedOutcome.sub_dispositions.length})` : ""}`,
+                    },
+                    {
+                      id: "inputs",
+                      label: `Inputs${(selectedOutcome.inputs?.length || 0) > 0 ? ` (${selectedOutcome.inputs?.length})` : ""}`,
+                    },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setOutcomeTab(t.id)}
+                    className={cn(
+                      "py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition-all cursor-pointer truncate",
+                      outcomeTab === t.id
+                        ? "bg-card text-foreground shadow-xs border border-border/60"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {outcomeTab === "behavior" && (
+              <>
               {/* Behavior Category */}
               <div className="space-y-2">
                 <label className="text-xs font-semibold text-foreground">
@@ -661,59 +765,289 @@ export function FlowEditorDrawer({
                 })}
               </div>
 
-              {/* Sub-dispositions chips */}
-              <div className="space-y-2 pt-2 border-t border-border/60">
-                <label className="text-xs font-semibold text-foreground">
-                  Sub-dispositions (Quick Chips)
-                </label>
-                <div className="flex gap-2">
-                  <Input
-                    value={chipDraft}
-                    onChange={(e) => setChipDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        handleAddSubChip();
-                      }
-                    }}
-                    placeholder="Add reason chip & press Enter"
-                    className="rounded-xl h-8 text-xs"
-                  />
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={handleAddSubChip}
-                    className="rounded-xl h-8 px-3 shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </Button>
+              {/* Linked Actions (Campaign, Assign User, WhatsApp, Tags) */}
+              <div className="pt-3 border-t border-border/70 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <Zap className="w-3 h-3 text-primary" />
+                  <span>Linked Actions</span>
                 </div>
-                {selectedOutcome.sub_dispositions.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {selectedOutcome.sub_dispositions.map((chip) => (
-                      <span
-                        key={chip}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-muted text-foreground text-[11px] font-medium border border-border/70"
-                      >
-                        {chip}
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveSubChip(chip)}
-                          className="text-muted-foreground hover:text-rose-500 cursor-pointer"
-                          aria-label={`Remove ${chip}`}
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-muted-foreground">
-                    Optional chips callers can pick for granular reporting.
-                  </p>
-                )}
+                <div className="rounded-xl border border-border/80 bg-muted/15 p-3">
+                  <LinkedActionsFields
+                    actions={selectedOutcome.actions || {}}
+                    onChange={(nextActions) =>
+                      onUpdateOutcome(selectedOutcome.id, { actions: nextActions })
+                    }
+                    campaigns={campaigns}
+                    users={users}
+                    templates={templates}
+                  />
+                </div>
               </div>
+              </>
+              )}
+
+              {/* TAB 2: Sub-Outcomes with Action Overrides */}
+              {outcomeTab === "subs" && (
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <Input
+                      value={chipDraft}
+                      onChange={(e) => setChipDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleAddSubChip();
+                        }
+                      }}
+                      placeholder="Add sub-outcome & press Enter"
+                      className="rounded-xl h-8 text-xs"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleAddSubChip}
+                      className="rounded-xl h-8 px-3 shrink-0"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+
+                  {selectedOutcome.sub_dispositions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground text-center py-6 rounded-xl border border-dashed border-border bg-muted/20">
+                      Add sub-outcomes (e.g. <em>Fee Issue</em>, <em>Needs Parent Approval</em>) to track reasons and trigger custom actions.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {getSubConfigs(selectedOutcome).map((sub) => {
+                        const isExpanded = expandedSubId === sub.id;
+                        const subInputs = sub.inputs || [];
+                        const overrideTags: string[] = [];
+                        if (sub.next_stage_id !== undefined && sub.next_stage_id !== null) {
+                          const st = stages.find((s) => s.id === sub.next_stage_id);
+                          overrideTags.push(sub.next_stage_id === "__stay__" ? "Stay" : `→ ${st?.name || "Stage"}`);
+                        }
+                        if (sub.score_delta !== undefined && sub.score_delta !== null) {
+                          overrideTags.push(sub.score_delta > 0 ? `+${sub.score_delta}` : String(sub.score_delta));
+                        }
+                        if (sub.follow_up_preset !== undefined && sub.follow_up_preset !== null) {
+                          const opt = FOLLOW_UP_PRESET_OPTIONS.find((f) => f.value === sub.follow_up_preset);
+                          overrideTags.push(opt?.shortLabel || sub.follow_up_preset);
+                        }
+                        if (sub.require_note) overrideTags.push("Note");
+                        if (sub.whatsapp_intent) overrideTags.push("WA");
+                        if (sub.suppress_acquisition) overrideTags.push("Suppress");
+                        if (subInputs.length > 0) overrideTags.push(`${subInputs.length} input${subInputs.length > 1 ? "s" : ""}`);
+
+                        return (
+                          <div
+                            key={sub.id}
+                            className="rounded-xl border border-border bg-background overflow-hidden"
+                          >
+                            <div
+                              onClick={() => setExpandedSubId(isExpanded ? null : sub.id)}
+                              className="px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-muted/40 transition-colors"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-xs font-semibold text-foreground truncate">
+                                  {sub.name}
+                                </div>
+                                <div className="text-[10px] text-muted-foreground truncate mt-0.5">
+                                  {overrideTags.length > 0 ? (
+                                    <span className="text-primary font-medium">
+                                      Overrides: {overrideTags.join(" · ")}
+                                    </span>
+                                  ) : (
+                                    "Inherits parent rules"
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {overrideTags.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleResetSubConfig(sub.name);
+                                    }}
+                                    className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                                    title="Reset to inherit parent"
+                                  >
+                                    <RotateCcw className="w-3 h-3" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleRemoveSubChip(sub.name);
+                                  }}
+                                  className="p-1 rounded hover:bg-rose-500/10 text-muted-foreground hover:text-rose-600 cursor-pointer"
+                                  title={`Remove ${sub.name}`}
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />
+                                )}
+                              </div>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="p-3 pt-2.5 border-t border-border/70 bg-muted/20 space-y-2.5">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div className="space-y-1">
+                                    <label className="text-[10px] font-semibold text-muted-foreground">
+                                      Stage Move
+                                    </label>
+                                    <select
+                                      value={sub.next_stage_id ?? ""}
+                                      onChange={(e) =>
+                                        handleUpdateSubConfig(sub.name, {
+                                          next_stage_id: e.target.value || null,
+                                        })
+                                      }
+                                      className="w-full h-7 rounded-md border border-border bg-card px-1.5 text-[11px]"
+                                    >
+                                      <option value="">Inherit parent</option>
+                                      <option value="__stay__">Stay in current stage</option>
+                                      {stages.map((st) => (
+                                        <option key={st.id} value={st.id}>
+                                          → {st.name}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+
+                                  <div className="space-y-1">
+                                    <label className="text-[10px] font-semibold text-muted-foreground">
+                                      Score Delta
+                                    </label>
+                                    <Input
+                                      type="number"
+                                      value={sub.score_delta ?? ""}
+                                      placeholder={`Inherit (${selectedOutcome.score_delta})`}
+                                      onChange={(e) =>
+                                        handleUpdateSubConfig(sub.name, {
+                                          score_delta:
+                                            e.target.value === ""
+                                              ? null
+                                              : Number(e.target.value),
+                                        })
+                                      }
+                                      className="h-7 text-[11px] font-mono bg-card"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="text-[10px] font-semibold text-muted-foreground">
+                                    Follow-up Timer
+                                  </label>
+                                  <select
+                                    value={sub.follow_up_preset ?? ""}
+                                    onChange={(e) =>
+                                      handleUpdateSubConfig(sub.name, {
+                                        follow_up_preset:
+                                          e.target.value === ""
+                                            ? null
+                                            : (e.target.value as FollowUpPreset),
+                                      })
+                                    }
+                                    className="w-full h-7 rounded-md border border-border bg-card px-2 text-[11px]"
+                                  >
+                                    <option value="">Inherit parent</option>
+                                    {FOLLOW_UP_PRESET_OPTIONS.map((f) => (
+                                      <option key={f.value} value={f.value}>
+                                        {f.label}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(
+                                    [
+                                      { key: "require_note", label: "Require Note" },
+                                      { key: "whatsapp_intent", label: "WhatsApp" },
+                                      { key: "suppress_acquisition", label: "Suppress Queue" },
+                                    ] as const
+                                  ).map((flag) => {
+                                    const active = Boolean(sub[flag.key]);
+                                    return (
+                                      <button
+                                        key={flag.key}
+                                        type="button"
+                                        onClick={() =>
+                                          handleUpdateSubConfig(sub.name, {
+                                            [flag.key]: active ? null : true,
+                                          })
+                                        }
+                                        className={cn(
+                                          "px-2 py-1 rounded-md text-[10px] font-semibold border cursor-pointer transition-colors",
+                                          active
+                                            ? "bg-primary text-primary-foreground border-primary"
+                                            : "bg-card text-muted-foreground border-border"
+                                        )}
+                                      >
+                                        {flag.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+
+                                <div className="pt-2 border-t border-border/60 space-y-1.5">
+                                  <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    <Zap className="w-3 h-3 text-primary" />
+                                    <span>Linked Actions for {sub.name}</span>
+                                  </div>
+                                  <LinkedActionsFields
+                                    isSubOverride
+                                    parentActions={selectedOutcome.actions}
+                                    actions={sub.actions || {}}
+                                    onChange={(nextActions) =>
+                                      handleUpdateSubConfig(sub.name, { actions: nextActions })
+                                    }
+                                    campaigns={campaigns}
+                                    users={users}
+                                    templates={templates}
+                                  />
+                                </div>
+
+                                <div className="pt-2 border-t border-border/60 space-y-1.5">
+                                  <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                    <Paperclip className="w-3 h-3" />
+                                    <span>Extra Files &amp; Fields for {sub.name}</span>
+                                  </div>
+                                  <InputsBuilderList
+                                    compact
+                                    inputs={subInputs}
+                                    onChange={(nextInputs) =>
+                                      handleUpdateSubConfig(sub.name, { inputs: nextInputs })
+                                    }
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB 3: Inputs & File Uploads */}
+              {outcomeTab === "inputs" && (
+                <InputsBuilderList
+                  inputs={selectedOutcome.inputs || []}
+                  onChange={(nextInputs) =>
+                    onUpdateOutcome(selectedOutcome.id, { inputs: nextInputs })
+                  }
+                />
+              )}
             </>
           )}
         </div>

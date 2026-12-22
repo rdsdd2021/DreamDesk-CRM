@@ -67,6 +67,8 @@ export function FlowStudioWorkspace(props: FlowStudioWorkspaceProps) {
   const [flows, setFlows] = useState<FlowSummary[]>([]);
   const [activeFlow, setActiveFlow] = useState<FlowBlueprint | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
+  const [users, setUsers] = useState<Array<{ id: string; name: string; role?: string }>>([]);
+  const [waTemplates, setWaTemplates] = useState<Array<{ name: string; label?: string }>>([]);
   const [legacyDispositions, setLegacyDispositions] = useState<Disposition[]>(
     []
   );
@@ -253,7 +255,8 @@ export function FlowStudioWorkspace(props: FlowStudioWorkspaceProps) {
           }
         );
         if (!res.ok) {
-          throw new Error("Save failed");
+          const errBody = await res.json().catch(() => ({}));
+          throw new Error(errBody?.error || `Save failed (HTTP ${res.status})`);
         }
         const saved = (await res.json()) as FlowBlueprint;
         // Only overwrite legacy ids if user hasn't made newer local edits
@@ -281,13 +284,59 @@ export function FlowStudioWorkspace(props: FlowStudioWorkspaceProps) {
       } catch (err) {
         console.error("Auto-save failed:", err);
         setSaveStatus("error");
+        appToast.error(
+          err instanceof Error ? err.message : "Failed to save Flow changes"
+        );
       }
     },
     [emitLocal]
   );
 
+  // Load users & WhatsApp templates for Linked Actions selectors
+  useEffect(() => {
+    let active = true;
+    fetch("/api/users", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data)) return;
+        setUsers(
+          data
+            .filter((u: { status?: string }) => !u.status || u.status === "active")
+            .map((u: { id: string; name: string; role?: string }) => ({
+              id: u.id,
+              name: u.name,
+              role: u.role,
+            }))
+        );
+      })
+      .catch(() => {});
+    fetch("/api/whatsapp/templates", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active) return;
+        const list = Array.isArray(data?.templates)
+          ? data.templates
+          : Array.isArray(data)
+          ? data
+          : [];
+        setWaTemplates(
+          list
+            .filter((t: { name?: string }) => Boolean(t?.name))
+            .map((t: { name: string; display_name?: string }) => ({
+              name: t.name,
+              label: t.display_name || t.name,
+            }))
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const scheduleSave = useCallback(
     (nextFlow: FlowBlueprint) => {
+      latestFlowRef.current = nextFlow;
       setActiveFlow(nextFlow);
       setSaveStatus("saving");
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
@@ -296,7 +345,7 @@ export function FlowStudioWorkspace(props: FlowStudioWorkspaceProps) {
         if (latestFlowRef.current) {
           persistFlow(latestFlowRef.current);
         }
-      }, 650);
+      }, 450);
     },
     [persistFlow]
   );
@@ -575,18 +624,19 @@ export function FlowStudioWorkspace(props: FlowStudioWorkspaceProps) {
     setSelection({ type: "outcome", id: nextOutcome.id });
   };
 
-  const handleUpdateOutcome = (
-    outcomeId: string,
-    patch: Partial<FlowOutcome>
-  ) => {
-    if (!activeFlow) return;
-    scheduleSave({
-      ...activeFlow,
-      outcomes: activeFlow.outcomes.map((o) =>
-        o.id === outcomeId ? { ...o, ...patch } : o
-      ),
-    });
-  };
+  const handleUpdateOutcome = useCallback(
+    (outcomeId: string, patch: Partial<FlowOutcome>) => {
+      const current = latestFlowRef.current;
+      if (!current) return;
+      scheduleSave({
+        ...current,
+        outcomes: current.outcomes.map((o) =>
+          o.id === outcomeId ? { ...o, ...patch } : o
+        ),
+      });
+    },
+    [scheduleSave]
+  );
 
   const handleDeleteOutcome = (outcomeId: string) => {
     if (!activeFlow) return;
@@ -975,6 +1025,9 @@ export function FlowStudioWorkspace(props: FlowStudioWorkspaceProps) {
         selection={selection}
         stages={activeFlow.stages}
         outcomes={activeFlow.outcomes}
+        campaigns={campaigns.map((c) => ({ id: c.id, name: c.name }))}
+        users={users}
+        templates={waTemplates}
         onClose={() => setSelection(null)}
         onUpdateStage={handleUpdateStage}
         onDeleteStage={handleDeleteStage}

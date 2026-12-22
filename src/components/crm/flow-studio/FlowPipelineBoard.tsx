@@ -21,7 +21,11 @@ import {
   Clock,
   MessageSquare,
   FileText,
+  Paperclip,
   ShieldBan,
+  Megaphone,
+  UserCheck,
+  Tag,
   Trophy,
   CircleSlash,
   Globe2,
@@ -209,6 +213,32 @@ export function FlowPipelineBoard({
                   </span>
                 )}
 
+                {/* Linked Action micro-badges */}
+                {oc.actions?.change_campaign_id && (
+                  <span
+                    title="Moves lead to another campaign"
+                    className="p-0.5 rounded bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
+                  >
+                    <Megaphone className="w-2.5 h-2.5" />
+                  </span>
+                )}
+                {oc.actions?.assign_to_user_id && (
+                  <span
+                    title="Reassigns lead owner"
+                    className="p-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                  >
+                    <UserCheck className="w-2.5 h-2.5" />
+                  </span>
+                )}
+                {(oc.actions?.add_tags?.length || 0) > 0 && (
+                  <span
+                    title={`Auto-tags: ${oc.actions?.add_tags?.join(", ")}`}
+                    className="p-0.5 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                  >
+                    <Tag className="w-2.5 h-2.5" />
+                  </span>
+                )}
+
                 {/* Action icons */}
                 {oc.require_note && (
                   <span
@@ -234,6 +264,36 @@ export function FlowPipelineBoard({
                     <MessageSquare className="w-2.5 h-2.5" />
                   </span>
                 )}
+                {(() => {
+                  const allInputs = [
+                    ...(oc.inputs || []),
+                    ...((oc.sub_disposition_configs || []).flatMap((c) => c.inputs || [])),
+                  ];
+                  const fileCount = allInputs.filter((i) => i.type === "file").length;
+                  const fieldCount = allInputs.filter((i) => i.type !== "file").length;
+                  return (
+                    <>
+                      {fileCount > 0 && (
+                        <span
+                          title={`${fileCount} file upload${fileCount > 1 ? "s" : ""} configured`}
+                          className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 text-[9px] font-semibold"
+                        >
+                          <Paperclip className="w-2.5 h-2.5" />
+                          {fileCount}
+                        </span>
+                      )}
+                      {fieldCount > 0 && (
+                        <span
+                          title={`${fieldCount} structured field${fieldCount > 1 ? "s" : ""} configured`}
+                          className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-violet-500/10 text-violet-700 dark:text-violet-300 text-[9px] font-semibold"
+                        >
+                          <FileText className="w-2.5 h-2.5" />
+                          {fieldCount}
+                        </span>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {oc.sub_dispositions.length > 0 && (
