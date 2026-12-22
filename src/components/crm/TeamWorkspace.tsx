@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { User } from "@/types/crm";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import { CallSyncPanel } from "@/components/crm/CallSyncPanel";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -112,6 +113,17 @@ export function TeamWorkspace({
   const [viewMode, setViewMode] = useState<"table" | "cards">("table");
   const [mobileDevices, setMobileDevices] = useState<any[]>([]);
 
+  const fetchDevices = useCallback(async () => {
+    try {
+      const res = await fetch("/api/callsync/devices", { cache: "no-store" });
+      if (!res.ok) return;
+      const d = await res.json();
+      if (Array.isArray(d?.devices)) setMobileDevices(d.devices);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     let active = true;
     fetch("/api/callsync/devices", { cache: "no-store" })
@@ -125,6 +137,14 @@ export function TeamWorkspace({
       active = false;
     };
   }, [activeTab]);
+
+  useRealtimeEvent(
+    ["user_updated"],
+    () => {
+      fetchDevices();
+    },
+    { debounceMs: 250 }
+  );
 
   const deviceByUserId = useMemo(() => {
     const map = new Map<string, any>();

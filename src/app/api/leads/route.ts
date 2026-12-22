@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 import { FilterParams } from "@/types/crm";
 
 export async function GET(request: NextRequest) {
@@ -207,6 +208,13 @@ export async function POST(request: NextRequest) {
       },
       session.user
     );
+
+    try {
+      SyncService.publish("lead_updated", "created", {
+        entityId: lead?.id,
+        userId: session.user.id,
+      });
+    } catch {}
 
     return NextResponse.json({ success: true, lead }, { status: 201 });
   } catch (err: any) {

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDatabase } from "@/lib/db/database";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 import { DispositionCategory, DispositionCategoryBehavior } from "@/types/crm";
 
 export const dynamic = "force-dynamic";
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -100,6 +101,14 @@ export async function POST(request: NextRequest) {
       .prepare("SELECT * FROM disposition_categories WHERE id = ?")
       .get(id) as DispositionCategory;
 
+    try {
+      SyncService.publish("disposition_updated", "category_created", {
+        entityId: created.id,
+        userId: session.user.id,
+        data: { label: created.label },
+      });
+    } catch {}
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("Failed to create disposition category:", error);
@@ -111,7 +120,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -131,6 +140,12 @@ export async function PATCH(request: NextRequest) {
         });
       });
       tx(body.order);
+      try {
+        SyncService.publish("disposition_updated", "categories_reordered", {
+          userId: session.user.id,
+          data: { order: body.order },
+        });
+      } catch {}
       return NextResponse.json({ success: true });
     }
 
@@ -182,6 +197,14 @@ export async function PATCH(request: NextRequest) {
       .prepare("SELECT * FROM disposition_categories WHERE id = ?")
       .get(id) as DispositionCategory;
 
+    try {
+      SyncService.publish("disposition_updated", "category_updated", {
+        entityId: updated.id,
+        userId: session.user.id,
+        data: { label: updated.label },
+      });
+    } catch {}
+
     return NextResponse.json(updated);
   } catch (error: any) {
     console.error("Failed to update disposition category:", error);
@@ -193,7 +216,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -226,6 +249,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     db.prepare("DELETE FROM disposition_categories WHERE id = ?").run(id);
+    try {
+      SyncService.publish("disposition_updated", "category_deleted", {
+        entityId: id,
+        userId: session.user.id,
+        data: { reassignTo },
+      });
+    } catch {}
     return NextResponse.json({ success: true });
   } catch (error: any) {
     console.error("Failed to delete disposition category:", error);

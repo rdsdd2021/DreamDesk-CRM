@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function GET(request: NextRequest) {
   const { errorResponse } = AuthService.requireAuth(request);
@@ -17,7 +18,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageSchema");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -41,6 +42,14 @@ export async function POST(request: NextRequest) {
       icon: body.icon,
     });
 
+    try {
+      SyncService.publish("schema_updated", "created", {
+        entityId: created.key_name,
+        userId: session.user.id,
+        data: { display_label: created.display_label },
+      });
+    } catch {}
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("Failed to create schema field:", error);
@@ -52,7 +61,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageSchema");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -62,6 +71,12 @@ export async function PATCH(request: NextRequest) {
 
     if (Array.isArray(order)) {
       LeadsService.reorderSchemaMeta(order);
+      try {
+        SyncService.publish("schema_updated", "reordered", {
+          userId: session.user.id,
+          data: { order },
+        });
+      } catch {}
       return NextResponse.json({ success: true, message: "Reordered schema fields" });
     }
 
@@ -70,6 +85,13 @@ export async function PATCH(request: NextRequest) {
     }
 
     LeadsService.updateSchemaMeta(key_name, updates);
+    try {
+      SyncService.publish("schema_updated", "updated", {
+        entityId: key_name,
+        userId: session.user.id,
+        data: updates,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: `Updated header ${key_name}` });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Failed to update schema" }, { status: 500 });
@@ -77,7 +99,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageSchema");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageSchema");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -91,6 +113,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     const result = LeadsService.deleteSchemaMeta(key, purge);
+    try {
+      SyncService.publish("schema_updated", "deleted", {
+        entityId: key,
+        userId: session.user.id,
+        data: { purge, affectedLeads: result.affectedLeads },
+      });
+    } catch {}
     return NextResponse.json({
       success: true,
       message: `Deleted dynamic field "${key}"`,

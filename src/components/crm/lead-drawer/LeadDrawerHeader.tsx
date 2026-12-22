@@ -171,13 +171,15 @@ export function LeadPropertiesSection({
     "No phone";
 
   // Build ordered, compact lead detail entries from schemaMeta + raw_attributes
+  // Exclude system-computed "score" since it is already displayed in the top header meter.
   const leadDetailEntries = useMemo(() => {
     const attrs = lead.raw_attributes || {};
-    const seen = new Set<string>();
+    const seen = new Set<string>(["score"]);
     const items: Array<{ key: string; label: string; value: string; editable: boolean }> = [];
 
     for (const meta of schemaMeta) {
       if (meta.is_visible === 0) continue;
+      if (meta.key_name.toLowerCase() === "score") continue;
       const raw = attrs[meta.key_name];
       if (raw === undefined || raw === null || String(raw).trim() === "") continue;
       seen.add(meta.key_name);
@@ -190,7 +192,7 @@ export function LeadPropertiesSection({
     }
 
     for (const [k, raw] of Object.entries(attrs)) {
-      if (seen.has(k) || k.startsWith("_")) continue;
+      if (seen.has(k) || k.startsWith("_") || k.toLowerCase() === "score") continue;
       if (raw === undefined || raw === null || String(raw).trim() === "") continue;
       const meta = schemaMeta.find((m) => m.key_name === k);
       items.push({

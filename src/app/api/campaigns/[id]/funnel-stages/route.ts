@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 import { getDatabase, withDbRetry } from "@/lib/db/database";
 
 export const dynamic = "force-dynamic";
@@ -86,6 +87,14 @@ export async function PUT(
       });
       tx();
     });
+
+    try {
+      SyncService.publish("campaign_updated", "funnel_stages_updated", {
+        entityId: id,
+        userId: session.user.id,
+        data: { stage_ids: cleanedStageIds },
+      });
+    } catch {}
 
     return NextResponse.json({
       success: true,

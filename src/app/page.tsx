@@ -41,6 +41,8 @@ import { TasksWorkspace } from "@/components/crm/TasksWorkspace";
 import { TeamWorkspace } from "@/components/crm/TeamWorkspace";
 import { AssignmentReportsWorkspace } from "@/components/crm/AssignmentReportsWorkspace";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
+import { RealtimeStatusPill } from "@/components/providers/RealtimeProvider";
 import {
   formatNativeSyncSubtitle,
   getNativePendingCount,
@@ -893,7 +895,7 @@ export default function CRMPage() {
   // Targeted metadata refresh helpers
   const refreshUsers = useCallback(async () => {
     try {
-      const res = await fetch("/api/users");
+      const res = await fetch("/api/users", { cache: "no-store" });
       const data = await res.json();
       if (Array.isArray(data)) setUsers(data);
     } catch (err) {
@@ -903,7 +905,7 @@ export default function CRMPage() {
 
   const refreshCampaigns = useCallback(async () => {
     try {
-      const res = await fetch("/api/campaigns");
+      const res = await fetch("/api/campaigns", { cache: "no-store" });
       const data = await res.json();
       if (Array.isArray(data)) setCampaigns(data);
     } catch (err) {
@@ -913,13 +915,67 @@ export default function CRMPage() {
 
   const refreshSchema = useCallback(async () => {
     try {
-      const res = await fetch("/api/schema");
+      const res = await fetch("/api/schema", { cache: "no-store" });
       const data = await res.json();
       if (Array.isArray(data)) setSchemaMeta(data);
     } catch (err) {
       console.error("Failed to refresh schema:", err);
     }
   }, []);
+
+  const refreshDispositionsAndStages = async () => {
+    try {
+      const [dispRes, catsRes] = await Promise.all([
+        fetch("/api/dispositions", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/dispositions/categories", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ]);
+      if (Array.isArray(dispRes)) setDispositions(dispRes);
+      const cats: DispositionCategory[] = Array.isArray(catsRes)
+        ? catsRes
+        : Array.isArray(catsRes?.categories)
+          ? catsRes.categories
+          : [];
+      if (catsRes) {
+        setDispositionCategories(cats);
+        setStageOptions(
+          Array.from(
+            new Set(["New", ...cats.map((c) => (c.target_status || c.label || "").trim()).filter(Boolean)])
+          )
+        );
+      }
+    } catch (err) {
+      console.error("Failed to refresh dispositions and stages:", err);
+    }
+  };
+
+  const refreshScoringThreshold = async () => {
+    try {
+      const res = await fetch("/api/dispositions/scoring-config", { cache: "no-store" });
+      if (!res.ok) return;
+      const scoringRes = await res.json();
+      if (scoringRes?.config?.high_intent_threshold !== undefined) {
+        setHighIntentThreshold(Number(scoringRes.config.high_intent_threshold) || 70);
+      }
+    } catch (err) {
+      console.error("Failed to refresh scoring config:", err);
+    }
+  };
+
+  const refreshWorkspaceConfig = async () => {
+    try {
+      const res = await fetch("/api/workspace/config", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.config) {
+        setWorkspaceConfig(data.config);
+        if (data.config.workspace_name) setOrgName(data.config.workspace_name);
+      }
+    } catch (err) {
+      console.error("Failed to refresh workspace config:", err);
+    }
+  };
 
   // Load initial Schema, Users, Dispositions & Saved Views
   const loadMetaAndUsers = useCallback(async () => {
@@ -1140,20 +1196,89 @@ export default function CRMPage() {
 
   useRealtimeSync({
     onLeadChange: handleRealtimeLeadSync,
-    onWhatsAppChange: useCallback((evt: any) => {
-      window.dispatchEvent(new CustomEvent("dreamdesk-whatsapp-sync", { detail: evt }));
-    }, []),
-    onNotification: useCallback(() => {
-      window.dispatchEvent(new CustomEvent("dreamdesk-notification-sync"));
-    }, []),
-    onVoiceBroadcast: useCallback(() => {
-      window.dispatchEvent(new CustomEvent("dreamdesk-vb-sync"));
-    }, []),
     onTaskChange: useCallback(() => {
       if (currentView === "leads") fetchLeads(true);
     }, [currentView, fetchLeads]),
     enabled: true,
   });
+
+  useRealtimeEvent(
+    "campaign_updated",
+    () => {
+      void refreshCampaigns();
+    },
+    { debounceMs: 250, enabled: Boolean(currentUser) }
+  );
+
+  useRealtimeEvent(
+    "flow_updated",
+    () => {
+      void refreshDispositionsAndStages();
+      void refreshCampaigns();
+    },
+    { debounceMs: 250, enabled: Boolean(currentUser) }
+  );
+
+  useRealtimeEvent(
+    "disposition_updated",
+    () => {
+      void refreshDispositionsAndStages();
+      void refreshScoringThreshold();
+    },
+    { debounceMs: 250, enabled: Boolean(currentUser) }
+  );
+
+  useRealtimeEvent(
+    "schema_updated",
+    () => {
+      void refreshSchema();
+      if (currentView === "leads") {
+        void fetchLeads(true);
+      }
+    },
+    { debounceMs: 300, enabled: Boolean(currentUser) }
+  );
+
+  useRealtimeEvent(
+    "user_updated",
+    (evt) => {
+      void refreshUsers();
+      if (
+        currentUser?.id &&
+        evt.entityId !== undefined &&
+        String(evt.entityId) === String(currentUser.id) &&
+        ["force_logout", "deactivated", "deleted", "password_reset", "updated"].includes(evt.action)
+      ) {
+        void fetch("/api/auth/me", { cache: "no-store" })
+          .then(async (res) => {
+            if (res.status === 401) {
+              notifyNativeLogout();
+              router.replace(buildLoginRedirectUrl("deactivated"));
+              return;
+            }
+            if (!res.ok) return;
+            const data = await res.json();
+            if (!data?.authenticated || !data?.user) {
+              notifyNativeLogout();
+              router.replace(buildLoginRedirectUrl("deactivated"));
+              return;
+            }
+            setCurrentUser(data.user);
+            if (data.permissions) setPermissions(data.permissions);
+          })
+          .catch(() => {});
+      }
+    },
+    { debounceMs: 250, enabled: Boolean(currentUser) }
+  );
+
+  useRealtimeEvent(
+    "settings_updated",
+    () => {
+      void refreshWorkspaceConfig();
+    },
+    { debounceMs: 300, enabled: Boolean(currentUser) }
+  );
 
   // Handle Facet Toggle
   const handleFacetToggle = (key: string, value: string) => {
@@ -2143,8 +2268,9 @@ export default function CRMPage() {
             )}
           </div>
 
-          {/* Right Header Actions: AI Copilot + Status + Notification + Theme Mode */}
+          {/* Right Header Actions: Live Sync Pill + AI Copilot + Status + Notification + Theme Mode */}
           <div className="flex items-center gap-2 shrink-0">
+            <RealtimeStatusPill />
 
             {/* AI Copilot Trigger */}
             {currentUser && (

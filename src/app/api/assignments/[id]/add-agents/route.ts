@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 import { JobsService } from "@/lib/services/jobsService";
+import { SyncService } from "@/lib/services/syncService";
 import { getDatabase } from "@/lib/db/database";
 import { FilterParams } from "@/types/crm";
 
@@ -211,6 +212,16 @@ export async function POST(
       },
       session.user
     );
+
+    if (result.affectedCount > 0) {
+      try {
+        SyncService.publish("leads_bulk_updated", "batch_add_agents", {
+          entityId: id,
+          userId: session.user.id,
+          data: { affectedCount: result.affectedCount, mode },
+        });
+      } catch {}
+    }
 
     return NextResponse.json({
       success: true,

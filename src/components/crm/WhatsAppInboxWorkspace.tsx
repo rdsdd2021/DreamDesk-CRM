@@ -2,6 +2,7 @@
 
 import { appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useCallback, useEffect, useState } from "react";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import {
   AiSettings,
   User,
@@ -270,13 +271,8 @@ export function WhatsAppInboxWorkspace({
         loadConversations();
       }
     }, 20000);
-    const onWaSync = () => {
-      loadConversations();
-    };
-    window.addEventListener("dreamdesk-whatsapp-sync", onWaSync);
     return () => {
       clearInterval(timer);
-      window.removeEventListener("dreamdesk-whatsapp-sync", onWaSync);
     };
   }, [loadConversations]);
 
@@ -309,15 +305,32 @@ export function WhatsAppInboxWorkspace({
         loadThread(selectedConvId, true);
       }
     }, 20000);
-    const onWaSync = () => {
-      loadThread(selectedConvId, true);
-    };
-    window.addEventListener("dreamdesk-whatsapp-sync", onWaSync);
     return () => {
       clearInterval(threadTimer);
-      window.removeEventListener("dreamdesk-whatsapp-sync", onWaSync);
     };
   }, [selectedConvId, loadThread]);
+
+  useRealtimeEvent(
+    "whatsapp_updated",
+    (evt) => {
+      loadConversations();
+      if (selectedConvId && (!evt.entityId || Number(evt.entityId) === selectedConvId)) {
+        loadThread(selectedConvId, true);
+      }
+    },
+    { debounceMs: 150 }
+  );
+
+  useRealtimeEvent(
+    "lead_updated",
+    () => {
+      loadConversations();
+      if (selectedConvId) {
+        loadThread(selectedConvId, true);
+      }
+    },
+    { debounceMs: 400 }
+  );
 
   const handleSyncHistory = async () => {
     setSyncingHistory(true);

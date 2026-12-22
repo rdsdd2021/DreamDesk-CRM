@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function POST(request: NextRequest) {
   const { session, errorResponse } = AuthService.requireAuth(request);
@@ -22,6 +23,13 @@ export async function POST(request: NextRequest) {
     const count = Math.min(100000, Math.max(10, body.count || 2500));
 
     const generated = LeadsService.generateSampleLeads(count);
+
+    try {
+      SyncService.publish("leads_bulk_updated", "generated", {
+        userId: session.user.id,
+        data: { count: generated },
+      });
+    } catch {}
 
     return NextResponse.json({
       success: true,

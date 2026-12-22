@@ -1,0 +1,753 @@
+"use client";
+
+import React, { useState, useEffect } from "react";
+import {
+  BEHAVIOR_META,
+  FOLLOW_UP_PRESET_OPTIONS,
+  FlowBehaviorCategory,
+  FlowOutcome,
+  FlowStage,
+  FollowUpPreset,
+} from "@/types/flow";
+import {
+  FUNNEL_COLOR_OPTIONS,
+  FUNNEL_ICON_OPTIONS,
+  getFunnelColorClasses,
+  getFunnelIcon,
+} from "@/lib/utils/funnelTheme";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  X,
+  Trash2,
+  Plus,
+  ArrowRight,
+  Clock,
+  MessageSquare,
+  FileText,
+  ShieldBan,
+  Trophy,
+  CircleSlash,
+  Globe2,
+  Zap,
+  Layers,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+export type EditorSelection =
+  | { type: "stage"; id: string }
+  | { type: "outcome"; id: string }
+  | null;
+
+interface FlowEditorDrawerProps {
+  selection: EditorSelection;
+  stages: FlowStage[];
+  outcomes: FlowOutcome[];
+  onClose: () => void;
+  onUpdateStage: (stageId: string, patch: Partial<FlowStage>) => void;
+  onDeleteStage: (stageId: string) => void;
+  onUpdateOutcome: (outcomeId: string, patch: Partial<FlowOutcome>) => void;
+  onDeleteOutcome: (outcomeId: string) => void;
+}
+
+const SCORE_PRESETS = [75, 50, 25, 10, 0, -15, -25, -50];
+
+export function FlowEditorDrawer({
+  selection,
+  stages,
+  outcomes,
+  onClose,
+  onUpdateStage,
+  onDeleteStage,
+  onUpdateOutcome,
+  onDeleteOutcome,
+}: FlowEditorDrawerProps) {
+  const selectionKey = selection ? `${selection.type}:${selection.id}` : "";
+  const [chipState, setChipState] = useState<{ key: string; text: string }>({
+    key: "",
+    text: "",
+  });
+  const chipDraft = chipState.key === selectionKey ? chipState.text : "";
+  const setChipDraft = (text: string) =>
+    setChipState({ key: selectionKey, text });
+
+  useEffect(() => {
+    if (!selection) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selection, onClose]);
+
+  if (!selection) return null;
+
+  const selectedStage =
+    selection.type === "stage"
+      ? stages.find((s) => s.id === selection.id) || null
+      : null;
+  const selectedOutcome =
+    selection.type === "outcome"
+      ? outcomes.find((o) => o.id === selection.id) || null
+      : null;
+
+  if (!selectedStage && !selectedOutcome) return null;
+
+  const handleAddSubChip = () => {
+    if (!selectedOutcome) return;
+    const trimmed = chipDraft.trim();
+    if (!trimmed) return;
+    if (
+      selectedOutcome.sub_dispositions.some(
+        (c) => c.toLowerCase() === trimmed.toLowerCase()
+      )
+    ) {
+      setChipDraft("");
+      return;
+    }
+    onUpdateOutcome(selectedOutcome.id, {
+      sub_dispositions: [...selectedOutcome.sub_dispositions, trimmed],
+    });
+    setChipDraft("");
+  };
+
+  const handleRemoveSubChip = (chip: string) => {
+    if (!selectedOutcome) return;
+    onUpdateOutcome(selectedOutcome.id, {
+      sub_dispositions: selectedOutcome.sub_dispositions.filter(
+        (c) => c !== chip
+      ),
+    });
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      {/* Semi-transparent click-away backdrop */}
+      <div
+        className="absolute inset-0 bg-black/25 backdrop-blur-[1px] transition-opacity"
+        onClick={onClose}
+      />
+
+      {/* Floating slide-over panel (never shrinks/reflows board) */}
+      <aside
+        className="relative z-10 w-full max-w-md h-full bg-card border-l border-border shadow-2xl flex flex-col animate-in slide-in-from-right-4 duration-200"
+        role="dialog"
+        aria-label={selectedStage ? "Edit Stage" : "Edit Call Outcome"}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-border/80 flex items-center justify-between gap-3 bg-muted/20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={cn(
+                "w-8 h-8 rounded-xl flex items-center justify-center shrink-0",
+                selectedStage
+                  ? getFunnelColorClasses(selectedStage.color).iconBg
+                  : BEHAVIOR_META[selectedOutcome!.behavior].bgClass
+              )}
+            >
+              {selectedStage ? (
+                <Layers className="w-4 h-4" />
+              ) : (
+                <Zap
+                  className={cn(
+                    "w-4 h-4",
+                    BEHAVIOR_META[selectedOutcome!.behavior].textClass
+                  )}
+                />
+              )}
+            </span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                {selectedStage ? "Stage Editor" : "1-Tap Outcome Automation"}
+              </div>
+              <div className="text-sm font-bold text-foreground truncate">
+                {selectedStage ? selectedStage.name : selectedOutcome!.name}
+              </div>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={onClose}
+            className="h-8 w-8 rounded-lg shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </Button>
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {selectedStage && (
+            <>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">
+                  Stage Name
+                </label>
+                <Input
+                  value={selectedStage.name}
+                  onChange={(e) =>
+                    onUpdateStage(selectedStage.id, { name: e.target.value })
+                  }
+                  placeholder="e.g. Qualified"
+                  className="rounded-xl"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">
+                  Subtitle / Goal
+                </label>
+                <Input
+                  value={selectedStage.subtitle}
+                  onChange={(e) =>
+                    onUpdateStage(selectedStage.id, {
+                      subtitle: e.target.value,
+                    })
+                  }
+                  placeholder="What happens at this stage?"
+                  className="rounded-xl"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground">
+                  Color Accent
+                </label>
+                <div className="grid grid-cols-4 gap-2">
+                  {FUNNEL_COLOR_OPTIONS.map((opt) => {
+                    const active = selectedStage.color === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStage(selectedStage.id, { color: opt.id })
+                        }
+                        className={cn(
+                          "flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs font-medium cursor-pointer transition-all",
+                          active
+                            ? "border-foreground bg-muted/60 shadow-xs"
+                            : "border-border hover:bg-muted/30"
+                        )}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full shrink-0"
+                          style={{ backgroundColor: opt.hex }}
+                        />
+                        <span className="truncate">{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground">
+                  Stage Icon
+                </label>
+                <div className="grid grid-cols-5 gap-2">
+                  {FUNNEL_ICON_OPTIONS.map((opt) => {
+                    const Icon = getFunnelIcon(opt.id);
+                    const active = selectedStage.icon === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateStage(selectedStage.id, { icon: opt.id })
+                        }
+                        title={opt.label}
+                        className={cn(
+                          "flex items-center justify-center h-10 rounded-xl border cursor-pointer transition-all",
+                          active
+                            ? "border-[var(--brand-orange)] bg-[var(--brand-orange-soft)] text-[var(--brand-orange)]"
+                            : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                        )}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2.5 pt-2 border-t border-border/60">
+                <label className="text-xs font-semibold text-foreground">
+                  Stage Status Flags
+                </label>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateStage(selectedStage.id, {
+                      is_won: !selectedStage.is_won,
+                      is_terminal: !selectedStage.is_won
+                        ? true
+                        : selectedStage.is_terminal,
+                    })
+                  }
+                  className={cn(
+                    "w-full flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer transition-all",
+                    selectedStage.is_won
+                      ? "border-emerald-500/40 bg-emerald-500/10"
+                      : "border-border hover:bg-muted/30"
+                  )}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Trophy
+                      className={cn(
+                        "w-4 h-4",
+                        selectedStage.is_won
+                          ? "text-emerald-600"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                    <span>
+                      <span className="block text-xs font-semibold text-foreground">
+                        Won Stage
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Counts leads here as converted wins
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "w-9 h-5 rounded-full p-0.5 transition-colors flex items-center",
+                      selectedStage.is_won
+                        ? "bg-emerald-500 justify-end"
+                        : "bg-muted justify-start"
+                    )}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateStage(selectedStage.id, {
+                      is_terminal: !selectedStage.is_terminal,
+                      is_won: selectedStage.is_terminal
+                        ? false
+                        : selectedStage.is_won,
+                    })
+                  }
+                  className={cn(
+                    "w-full flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer transition-all",
+                    selectedStage.is_terminal
+                      ? "border-rose-500/40 bg-rose-500/10"
+                      : "border-border hover:bg-muted/30"
+                  )}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <CircleSlash
+                      className={cn(
+                        "w-4 h-4",
+                        selectedStage.is_terminal
+                          ? "text-rose-600"
+                          : "text-muted-foreground"
+                      )}
+                    />
+                    <span>
+                      <span className="block text-xs font-semibold text-foreground">
+                        Terminal / Closed Stage
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        Marks the end of the calling journey
+                      </span>
+                    </span>
+                  </span>
+                  <span
+                    className={cn(
+                      "w-9 h-5 rounded-full p-0.5 transition-colors flex items-center",
+                      selectedStage.is_terminal
+                        ? "bg-rose-500 justify-end"
+                        : "bg-muted justify-start"
+                    )}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
+              </div>
+            </>
+          )}
+
+          {selectedOutcome && (
+            <>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">
+                  Outcome Label
+                </label>
+                <Input
+                  value={selectedOutcome.name}
+                  onChange={(e) =>
+                    onUpdateOutcome(selectedOutcome.id, {
+                      name: e.target.value,
+                    })
+                  }
+                  placeholder="e.g. Demo Booked"
+                  className="rounded-xl"
+                />
+              </div>
+
+              {/* Behavior Category */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground">
+                  Behavior Category
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(Object.keys(BEHAVIOR_META) as FlowBehaviorCategory[]).map(
+                    (beh) => {
+                      const meta = BEHAVIOR_META[beh];
+                      const active = selectedOutcome.behavior === beh;
+                      return (
+                        <button
+                          key={beh}
+                          type="button"
+                          onClick={() =>
+                            onUpdateOutcome(selectedOutcome.id, {
+                              behavior: beh,
+                              color: meta.color,
+                            })
+                          }
+                          className={cn(
+                            "flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-all",
+                            active
+                              ? cn(meta.bgClass, meta.textClass, meta.borderClass, "ring-1 ring-current/20")
+                              : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/30"
+                          )}
+                        >
+                          <span
+                            className={cn("w-2 h-2 rounded-full", meta.dotClass)}
+                          />
+                          <span className="truncate">{meta.label}</span>
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              {/* Placement: Stage vs Global */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Globe2 className="w-3.5 h-3.5 text-muted-foreground" />
+                  Shown In Stage
+                </label>
+                <select
+                  value={selectedOutcome.stage_id || "__global__"}
+                  onChange={(e) =>
+                    onUpdateOutcome(selectedOutcome.id, {
+                      stage_id:
+                        e.target.value === "__global__" ? null : e.target.value,
+                    })
+                  }
+                  className="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="__global__">
+                    Global Outcomes (All Stages)
+                  </option>
+                  {stages.map((st, idx) => (
+                    <option key={st.id} value={st.id}>
+                      S{idx} — {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Auto-Advance Stage Transition */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" />
+                  Auto-Advance Transition
+                </label>
+                <select
+                  value={selectedOutcome.next_stage_id || "__stay__"}
+                  onChange={(e) =>
+                    onUpdateOutcome(selectedOutcome.id, {
+                      next_stage_id:
+                        e.target.value === "__stay__" ? null : e.target.value,
+                    })
+                  }
+                  className="w-full h-9 rounded-xl border border-input bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="__stay__">Stay in current stage</option>
+                  {stages.map((st, idx) => (
+                    <option key={st.id} value={st.id}>
+                      Move to S{idx} — {st.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Score Delta */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-foreground">
+                    Lead Score Impact
+                  </label>
+                  <Badge
+                    variant="outline"
+                    className={cn(
+                      "font-mono text-xs",
+                      selectedOutcome.score_delta > 0
+                        ? "text-emerald-600 border-emerald-500/30 bg-emerald-500/5"
+                        : selectedOutcome.score_delta < 0
+                          ? "text-rose-600 border-rose-500/30 bg-rose-500/5"
+                          : "text-muted-foreground"
+                    )}
+                  >
+                    {selectedOutcome.score_delta > 0 ? "+" : ""}
+                    {selectedOutcome.score_delta} pts
+                  </Badge>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="range"
+                    min={-100}
+                    max={100}
+                    step={5}
+                    value={Math.max(-100, Math.min(100, selectedOutcome.score_delta))}
+                    onChange={(e) =>
+                      onUpdateOutcome(selectedOutcome.id, {
+                        score_delta: Number(e.target.value),
+                      })
+                    }
+                    className="flex-1 accent-[var(--brand-orange)]"
+                  />
+                  <Input
+                    type="number"
+                    value={selectedOutcome.score_delta}
+                    onChange={(e) =>
+                      onUpdateOutcome(selectedOutcome.id, {
+                        score_delta: Number(e.target.value || 0),
+                      })
+                    }
+                    className="w-20 h-8 rounded-lg font-mono text-xs text-center"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {SCORE_PRESETS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() =>
+                        onUpdateOutcome(selectedOutcome.id, { score_delta: p })
+                      }
+                      className={cn(
+                        "px-2 py-0.5 rounded-lg text-[11px] font-mono border cursor-pointer transition-colors",
+                        selectedOutcome.score_delta === p
+                          ? "bg-foreground text-background border-foreground"
+                          : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                      )}
+                    >
+                      {p > 0 ? `+${p}` : p}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Auto Follow-up Timer */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                  Auto Follow-up Timer
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                  {FOLLOW_UP_PRESET_OPTIONS.map((opt) => {
+                    const active =
+                      selectedOutcome.follow_up_preset === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() =>
+                          onUpdateOutcome(selectedOutcome.id, {
+                            follow_up_preset: opt.value as FollowUpPreset,
+                          })
+                        }
+                        className={cn(
+                          "px-2.5 py-2 rounded-xl border text-[11px] font-semibold cursor-pointer transition-all",
+                          active
+                            ? "bg-[var(--brand-orange-soft)] border-[var(--brand-orange)] text-[var(--brand-orange)]"
+                            : "border-border text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Optional Actions */}
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <label className="text-xs font-semibold text-foreground">
+                  Optional 1-Tap Actions
+                </label>
+                {[
+                  {
+                    key: "require_note" as const,
+                    label: "Require caller note",
+                    desc: "Prompt for context before completing call",
+                    icon: FileText,
+                    active: selectedOutcome.require_note,
+                  },
+                  {
+                    key: "suppress_acquisition" as const,
+                    label: "Suppress from acquisition queue",
+                    desc: "Remove lead from active dialing rotation",
+                    icon: ShieldBan,
+                    active: selectedOutcome.suppress_acquisition,
+                  },
+                  {
+                    key: "whatsapp_intent" as const,
+                    label: "WhatsApp / follow-up task intent",
+                    desc: "Suggest immediate WhatsApp follow-up action",
+                    icon: MessageSquare,
+                    active: selectedOutcome.whatsapp_intent,
+                  },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() =>
+                        onUpdateOutcome(selectedOutcome.id, {
+                          [item.key]: !item.active,
+                        })
+                      }
+                      className={cn(
+                        "w-full flex items-center justify-between p-3 rounded-xl border text-left cursor-pointer transition-all",
+                        item.active
+                          ? "border-[var(--brand-orange)]/40 bg-[var(--brand-orange-soft)]/40"
+                          : "border-border hover:bg-muted/30"
+                      )}
+                    >
+                      <span className="flex items-center gap-2.5">
+                        <Icon
+                          className={cn(
+                            "w-4 h-4",
+                            item.active
+                              ? "text-[var(--brand-orange)]"
+                              : "text-muted-foreground"
+                          )}
+                        />
+                        <span>
+                          <span className="block text-xs font-semibold text-foreground">
+                            {item.label}
+                          </span>
+                          <span className="block text-[11px] text-muted-foreground">
+                            {item.desc}
+                          </span>
+                        </span>
+                      </span>
+                      <span
+                        className={cn(
+                          "w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0",
+                          item.active
+                            ? "bg-[var(--brand-orange)] justify-end"
+                            : "bg-muted justify-start"
+                        )}
+                      >
+                        <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sub-dispositions chips */}
+              <div className="space-y-2 pt-2 border-t border-border/60">
+                <label className="text-xs font-semibold text-foreground">
+                  Sub-dispositions (Quick Chips)
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    value={chipDraft}
+                    onChange={(e) => setChipDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleAddSubChip();
+                      }
+                    }}
+                    placeholder="Add reason chip & press Enter"
+                    className="rounded-xl h-8 text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleAddSubChip}
+                    className="rounded-xl h-8 px-3 shrink-0"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+                {selectedOutcome.sub_dispositions.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedOutcome.sub_dispositions.map((chip) => (
+                      <span
+                        key={chip}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-muted text-foreground text-[11px] font-medium border border-border/70"
+                      >
+                        {chip}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveSubChip(chip)}
+                          className="text-muted-foreground hover:text-rose-500 cursor-pointer"
+                          aria-label={`Remove ${chip}`}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Optional chips callers can pick for granular reporting.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-5 py-3.5 border-t border-border/80 bg-muted/20 flex items-center justify-between gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="rounded-xl text-rose-600 hover:text-rose-700 hover:bg-rose-500/10 gap-1.5 text-xs"
+            onClick={() => {
+              if (selectedStage) {
+                onDeleteStage(selectedStage.id);
+              } else if (selectedOutcome) {
+                onDeleteOutcome(selectedOutcome.id);
+              }
+              onClose();
+            }}
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete {selectedStage ? "Stage" : "Outcome"}</span>
+          </Button>
+          <Button
+            type="button"
+            variant="brand"
+            size="sm"
+            className="rounded-xl text-xs"
+            onClick={onClose}
+          >
+            Done
+          </Button>
+        </div>
+      </aside>
+    </div>
+  );
+}

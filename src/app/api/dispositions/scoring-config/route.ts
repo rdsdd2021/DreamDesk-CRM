@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ScoringService } from "@/lib/services/scoringService";
 import { AuthService } from "@/lib/services/authService";
 import { JobsService } from "@/lib/services/jobsService";
+import { SyncService } from "@/lib/services/syncService";
 import { getDatabase } from "@/lib/db/database";
 
 export async function GET(request: NextRequest) {
@@ -169,6 +170,20 @@ export async function PATCH(request: NextRequest) {
       updatedConfig = ScoringService.getScoringConfig(campaignId);
     } else if (updates && typeof updates === "object") {
       updatedConfig = ScoringService.updateScoringConfig(updates, actor, campaignId);
+    }
+
+    if ((resetToGlobal && campaignId) || (updates && typeof updates === "object")) {
+      try {
+        SyncService.publish("disposition_updated", "scoring_config_updated", {
+          entityId: campaignId || "global",
+          userId: session.user.id,
+          data: { campaign_id: campaignId, resetToGlobal: Boolean(resetToGlobal) },
+        });
+        SyncService.publish("settings_updated", "scoring_config_updated", {
+          entityId: campaignId || "global",
+          userId: session.user.id,
+        });
+      } catch {}
     }
 
     let job = null;

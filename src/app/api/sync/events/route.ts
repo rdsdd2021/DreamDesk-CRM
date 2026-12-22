@@ -1,9 +1,26 @@
 // DreamDesk CRM - Real-time Sync & Server-Sent Events (SSE) Endpoint
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
-import { SyncService, SyncEvent } from "@/lib/services/syncService";
+import { SyncService, SyncEvent, SyncEventType } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
+
+const VALID_SYNC_EVENT_TYPES = new Set<SyncEventType>([
+  "lead_updated",
+  "leads_bulk_updated",
+  "task_updated",
+  "whatsapp_updated",
+  "notification",
+  "campaign",
+  "campaign_updated",
+  "flow_updated",
+  "disposition_updated",
+  "schema_updated",
+  "user_updated",
+  "settings_updated",
+  "voice_broadcast",
+  "system",
+]);
 
 export async function GET(request: NextRequest) {
   const { errorResponse } = AuthService.requireAuth(request);
@@ -30,7 +47,24 @@ export async function GET(request: NextRequest) {
   // 2. Server-Sent Events (SSE) Streaming Mode
   const encoder = new TextEncoder();
   let cleanupSubscriber: (() => void) | null = null;
-  let heartbeatTimer: any = null;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let cleanedUp = false;
+
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (cleanupSubscriber) {
+      cleanupSubscriber();
+      cleanupSubscriber = null;
+    }
+    if (heartbeatTimer) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    request.signal?.removeEventListener("abort", cleanup);
+  };
+
+  request.signal?.addEventListener("abort", cleanup, { once: true });
 
   const stream = new ReadableStream({
     start(controller) {
@@ -44,26 +78,27 @@ export async function GET(request: NextRequest) {
 
       // Subscribe to real-time events published by backend services
       cleanupSubscriber = SyncService.subscribe((event: SyncEvent) => {
+        if (cleanedUp) return;
         try {
           const message = `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
           controller.enqueue(encoder.encode(message));
-        } catch (err) {
-          console.warn("SSE stream push error:", err);
+        } catch {
+          cleanup();
         }
       });
 
       // 25-second keepalive ping to prevent mobile cellular timeout
       heartbeatTimer = setInterval(() => {
+        if (cleanedUp) return;
         try {
           controller.enqueue(encoder.encode(`event: ping\ndata: {"time":${Date.now()}}\n\n`));
         } catch {
-          if (heartbeatTimer) clearInterval(heartbeatTimer);
+          cleanup();
         }
       }, 25000);
     },
     cancel() {
-      if (cleanupSubscriber) cleanupSubscriber();
-      if (heartbeatTimer) clearInterval(heartbeatTimer);
+      cleanup();
     },
   });
 
@@ -85,7 +120,12 @@ export async function POST(request: NextRequest) {
   }
   try {
     const body = await request.json().catch(() => ({}));
-    const { type = "system", action = "MANUAL_SYNC", details = {} } = body;
+    const rawType = typeof body?.type === "string" ? body.type : "system";
+    const type: SyncEventType = VALID_SYNC_EVENT_TYPES.has(rawType as SyncEventType)
+      ? (rawType as SyncEventType)
+      : "system";
+    const action = typeof body?.action === "string" && body.action ? body.action : "MANUAL_SYNC";
+    const details = body?.details && typeof body.details === "object" ? body.details : {};
 
     const event = SyncService.publish(type, action, details);
     return NextResponse.json({ success: true, event });

@@ -3235,6 +3235,12 @@ export class LeadsService {
     });
 
     this.invalidateCache();
+    try {
+      SyncService.publish("lead_updated", "whatsapp_contact_updated", {
+        entityId: leadId,
+        userId: currentUser?.id,
+      });
+    } catch {}
     const userScope: UserScope | null = currentUser
       ? { userId: currentUser.id, role: currentUser.role, canViewAllLeads: currentUser.role === "admin" || currentUser.role === "team_lead", name: currentUser.name }
       : null;

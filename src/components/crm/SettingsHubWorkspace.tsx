@@ -4,7 +4,7 @@ import React, { useState, useEffect } from "react";
 import { APP_VERSION } from "@/lib/version";
 import { Campaign, SchemaMeta, User, WorkspaceConfig } from "@/types/crm";
 import { CampaignsWorkspace } from "@/components/crm/CampaignsWorkspace";
-import { PlaybookStudioWorkspace } from "@/components/crm/PlaybookStudioWorkspace";
+import { FlowStudioWorkspace } from "@/components/crm/flow-studio/FlowStudioWorkspace";
 import { SchemaStudioWorkspace } from "@/components/crm/SchemaStudioWorkspace";
 import { ImportWorkspace } from "@/components/crm/ImportWorkspace";
 import { WhatsAppInboxWorkspace } from "@/components/crm/WhatsAppInboxWorkspace";
@@ -105,8 +105,8 @@ export function SettingsHubWorkspace({
     {
       id: "outcomes",
       group: "crm",
-      label: "Funnel & Call Outcomes",
-      description: "Configure pipeline stages, call dispositions, scoring weights, and auto-RNR rules.",
+      label: "Flow Studio",
+      description: "Design calling flows, funnel stages, 1-tap outcomes, and test live with the caller simulator.",
       icon: Sparkles,
       visible: canAccessView("dispositions"),
     },
@@ -316,7 +316,7 @@ export function SettingsHubWorkspace({
         )}
 
         {activeTab === "outcomes" && canAccessView("dispositions") && (
-          <PlaybookStudioWorkspace onFilterByDisposition={onFilterByDisposition} />
+          <FlowStudioWorkspace onFilterByDisposition={onFilterByDisposition} />
         )}
 
         {activeTab === "fields" && canAccessView("fields") && (

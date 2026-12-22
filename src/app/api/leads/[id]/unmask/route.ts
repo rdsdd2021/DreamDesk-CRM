@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,13 @@ export async function POST(
       new_value: "Revealed on screen",
       performed_by_name: currentUser.name,
     });
+
+    try {
+      SyncService.publish("lead_updated", "phone_unmasked", {
+        entityId: leadId,
+        userId: currentUser.id,
+      });
+    } catch {}
 
     return NextResponse.json({
       success: true,

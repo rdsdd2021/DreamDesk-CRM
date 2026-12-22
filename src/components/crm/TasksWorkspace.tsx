@@ -1,8 +1,9 @@
 "use client";
 
 import { appToast } from "@/components/ui/FeedbackProvider";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { User, Lead, TaskPriority } from "@/types/crm";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
@@ -125,8 +126,13 @@ export function TasksWorkspace({
     }
   };
 
-  const loadTasks = async () => {
-    setLoading(true);
+  const searchRef = useRef(search);
+  useEffect(() => {
+    searchRef.current = search;
+  }, [search]);
+
+  const loadTasks = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       let url = "/api/tasks";
       const params = new URLSearchParams();
@@ -140,7 +146,7 @@ export function TasksWorkspace({
 
       if (targetCounselor) params.append("counselor_id", targetCounselor);
       if (selectedPriority !== "all") params.append("priority", selectedPriority);
-      if (search.trim()) params.append("search", search.trim());
+      if (searchRef.current.trim()) params.append("search", searchRef.current.trim());
 
       const qs = params.toString();
       if (qs) url += `?${qs}`;
@@ -160,13 +166,19 @@ export function TasksWorkspace({
     } catch (err) {
       console.error("Failed to load tasks:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [roleMode, activeCounselorId, selectedCounselorId, selectedPriority]);
 
   useEffect(() => {
     loadTasks();
-  }, [roleMode, activeCounselorId, selectedCounselorId, selectedPriority]);
+  }, [loadTasks]);
+
+  useRealtimeEvent(
+    ["task_updated", "lead_updated", "leads_bulk_updated"],
+    () => loadTasks(true),
+    { debounceMs: 300 }
+  );
 
   const handleCompleteTask = async (task: UnifiedTaskItem) => {
     setCompletingTaskId(task.id);
@@ -408,7 +420,7 @@ export function TasksWorkspace({
           <Button
             variant="outline"
             size="sm"
-            onClick={loadTasks}
+            onClick={() => loadTasks()}
             disabled={loading}
             className="h-7 rounded-md border-border text-xs gap-1.5 cursor-pointer"
           >

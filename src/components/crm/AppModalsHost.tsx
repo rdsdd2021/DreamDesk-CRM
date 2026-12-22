@@ -420,17 +420,29 @@ export function AppModalsHost({
         initialCategories={dispositionCategories}
         onUpdateLeadStatus={onUpdateLeadStatus}
         onAssignLead={onAssignSingleLead}
-        onLeadUpdated={(rawUpdatedLead, isAdvancing) => {
+        onLeadUpdated={(rawUpdatedLead, isAdvancing, options) => {
           if (!rawUpdatedLead) return;
-          lastLocalMutationRef.current = Date.now();
+          if (!options?.passiveSync) {
+            lastLocalMutationRef.current = Date.now();
+          }
           const updatedLead: Lead = (rawUpdatedLead as any).lead || rawUpdatedLead;
           if (!updatedLead || !updatedLead.id) return;
 
           if (!isAdvancing) {
-            setSelectedLeadForDetail(updatedLead);
+            setSelectedLeadForDetail((prev) =>
+              prev && String(prev.id) === String(updatedLead.id) ? updatedLead : prev
+            );
           }
 
-          if (activeQueue === "uncalled_today" || selectedFacets.calling_recency?.[0] === "uncalled_today") {
+          const isUncalledTodayQueue =
+            activeQueue === "uncalled_today" ||
+            selectedFacets.calling_recency?.[0] === "uncalled_today";
+          const shouldEvictFromUncalledToday =
+            isUncalledTodayQueue &&
+            !options?.passiveSync &&
+            (Number(updatedLead.attempt_count || 0) > 0 || Boolean(updatedLead.disposition_id));
+
+          if (shouldEvictFromUncalledToday) {
             setLeads((prev) => prev.filter((l) => String(l.id) !== String(updatedLead.id)));
             setTotalFilteredCount((prev) => Math.max(0, prev - 1));
           } else {

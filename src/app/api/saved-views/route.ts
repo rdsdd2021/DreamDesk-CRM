@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function GET(request: NextRequest) {
   const { errorResponse } = AuthService.requireAuth(request);
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request);
+  const { session, errorResponse } = AuthService.requireAuth(request);
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -39,6 +40,13 @@ export async function POST(request: NextRequest) {
       sort_order: body.sort_order,
     });
 
+    try {
+      SyncService.publish("settings_updated", "saved_view_created", {
+        entityId: created.id,
+        userId: session.user.id,
+      });
+    } catch {}
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("Failed to create saved view:", error);
@@ -50,7 +58,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request);
+  const { session, errorResponse } = AuthService.requireAuth(request);
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -61,6 +69,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     LeadsService.deleteSavedView(id);
+    try {
+      SyncService.publish("settings_updated", "saved_view_deleted", {
+        entityId: id,
+        userId: session.user.id,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: "Saved view deleted successfully" });
   } catch (error: any) {
     console.error("Failed to delete saved view:", error);

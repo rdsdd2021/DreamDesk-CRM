@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { FlowService } from "@/lib/services/flowService";
+import { SyncService } from "@/lib/services/syncService";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const { errorResponse } = AuthService.requireAuth(request);
@@ -13,8 +17,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(LeadsService.getDispositionUsage(usageId));
     }
     const campaignId = request.nextUrl.searchParams.get("campaign_id") || undefined;
+    if (campaignId) {
+      const flowDispositions = FlowService.getDispositionsForCampaign(campaignId);
+      if (flowDispositions && flowDispositions.length > 0) {
+        return NextResponse.json(flowDispositions, {
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+    }
     const dispositions = LeadsService.getDispositions(campaignId);
-    return NextResponse.json(dispositions);
+    return NextResponse.json(dispositions, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (error: any) {
     console.error("Failed to fetch dispositions:", error);
     return NextResponse.json(
@@ -25,7 +39,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -49,6 +63,14 @@ export async function POST(request: NextRequest) {
       linked_campaign_ids: body.linked_campaign_ids || [],
     });
 
+    try {
+      SyncService.publish("disposition_updated", "created", {
+        entityId: created.id,
+        userId: session.user.id,
+        data: { name: created.name, category: created.category },
+      });
+    } catch {}
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("Failed to create disposition:", error);
@@ -60,7 +82,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -73,6 +95,13 @@ export async function PATCH(request: NextRequest) {
     }
 
     LeadsService.updateDisposition(id, updates);
+    try {
+      SyncService.publish("disposition_updated", "updated", {
+        entityId: id,
+        userId: session.user.id,
+        data: updates,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: "Disposition updated successfully" });
   } catch (error: any) {
     console.error("Failed to update disposition:", error);
@@ -84,7 +113,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -95,6 +124,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     LeadsService.deleteDisposition(id);
+    try {
+      SyncService.publish("disposition_updated", "deleted", {
+        entityId: id,
+        userId: session.user.id,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: "Disposition deleted successfully" });
   } catch (error: any) {
     console.error("Failed to delete disposition:", error);

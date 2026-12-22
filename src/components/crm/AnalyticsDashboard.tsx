@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import {
   User,
   FacetGroup,
@@ -272,11 +273,7 @@ export function AnalyticsDashboard({
   const numbersAbortRef = useRef<AbortController | null>(null);
   const hasMountedNumbersRef = useRef<boolean>(false);
 
-  useEffect(() => {
-    if (initialCategories && initialCategories.length > 0) {
-      setCustomFunnelCategories(initialCategories);
-      return;
-    }
+  const refreshCategories = useCallback(() => {
     fetch("/api/dispositions/categories")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -289,7 +286,15 @@ export function AnalyticsDashboard({
         }
       })
       .catch(() => {});
-  }, [initialCategories]);
+  }, []);
+
+  useEffect(() => {
+    if (initialCategories && initialCategories.length > 0) {
+      setCustomFunnelCategories(initialCategories);
+      return;
+    }
+    refreshCategories();
+  }, [initialCategories, refreshCategories]);
 
   // Debounce numbers search
   useEffect(() => {
@@ -571,6 +576,25 @@ export function AnalyticsDashboard({
     }, 30000);
     return () => clearInterval(interval);
   }, [fetchReport]);
+
+  useRealtimeEvent(
+    [
+      "lead_updated",
+      "leads_bulk_updated",
+      "campaign_updated",
+      "flow_updated",
+      "disposition_updated",
+      "task_updated",
+    ],
+    () => fetchReport(true),
+    { debounceMs: 1500 }
+  );
+
+  useRealtimeEvent(
+    ["flow_updated", "disposition_updated"],
+    () => refreshCategories(),
+    { debounceMs: 400 }
+  );
 
   const [localFacets, setLocalFacets] = useState<FacetGroup[]>(facets);
   useEffect(() => {

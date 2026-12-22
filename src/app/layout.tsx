@@ -3,6 +3,7 @@ import { Geist, Geist_Mono, Lexend, Source_Sans_3, Plus_Jakarta_Sans, Inter, Jet
 import "./globals.css";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { FeedbackProvider } from "@/components/ui/FeedbackProvider";
+import { RealtimeProvider } from "@/components/providers/RealtimeProvider";
 import { PwaInstaller } from "@/components/pwa/PwaInstaller";
 
 const geistSans = Geist({
@@ -83,7 +84,9 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <TooltipProvider>
-          <FeedbackProvider>{children}</FeedbackProvider>
+          <FeedbackProvider>
+            <RealtimeProvider>{children}</RealtimeProvider>
+          </FeedbackProvider>
         </TooltipProvider>
         <PwaInstaller />
       </body>

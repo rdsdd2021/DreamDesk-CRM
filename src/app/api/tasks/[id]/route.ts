@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { TasksService } from "@/lib/services/tasksService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 import { getDatabase } from "@/lib/db/database";
 
 export const dynamic = "force-dynamic";
@@ -54,6 +55,17 @@ export async function PATCH(
         VALUES (?, 'call', 'Scheduled Callback Completed', 'Counselor attended to scheduled callback follow-up', 'Completed', ?, ?)
       `).run(leadId, session.user.id, performedByName);
 
+      try {
+        SyncService.publish("task_updated", "callback_completed", {
+          entityId: taskIdNum,
+          userId: session.user.id,
+        });
+        SyncService.publish("lead_updated", "callback_completed", {
+          entityId: leadId,
+          userId: session.user.id,
+        });
+      } catch {}
+
       return NextResponse.json({
         success: true,
         message: "Callback marked as completed",
@@ -83,6 +95,14 @@ export async function PATCH(
         SET status = ?, updated_at = CURRENT_TIMESTAMP
         WHERE id = ?
       `).run(status, taskIdNum);
+
+      try {
+        SyncService.publish("task_updated", "task_status_updated", {
+          entityId: taskIdNum,
+          userId: session.user.id,
+          data: { status },
+        });
+      } catch {}
 
       return NextResponse.json({
         success: true,

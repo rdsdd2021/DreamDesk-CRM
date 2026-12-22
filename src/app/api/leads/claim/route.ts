@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
 import { WebhookService } from "@/lib/services/webhookService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function POST(request: NextRequest) {
   try {
@@ -24,6 +25,12 @@ export async function POST(request: NextRequest) {
     const count = Math.min(25, Math.max(1, Number(body.count) || 25));
     const result = LeadsService.claimUnassignedLeads(targetUserId, count, session.user);
     if (result.claimedCount > 0) {
+      try {
+        SyncService.publish("leads_bulk_updated", "claimed", {
+          userId: targetUserId,
+          data: { claimedCount: result.claimedCount, leadIds: result.leadIds },
+        });
+      } catch {}
       WebhookService.dispatch("lead.assigned", {
         mode: "claim",
         assigned_to: targetUserId,

@@ -1,29 +1,22 @@
 // DreamDesk CRM - Lightweight Real-time Sync Service
 import { getDatabase } from "@/lib/db/database";
+import type { SyncEvent, SyncEventType } from "@/types/sync";
 
-export interface SyncEvent {
-  id: string;
-  type: "lead_updated" | "leads_bulk_updated" | "task_updated" | "whatsapp_updated" | "notification" | "campaign" | "voice_broadcast" | "system";
-  action: string;
-  entityId?: string | number;
-  userId?: string;
-  timestamp: number;
-  data?: any;
-}
+export type { SyncEvent, SyncEventType } from "@/types/sync";
 
 class SyncEventBus {
   private listeners: Set<(event: SyncEvent) => void> = new Set();
   private eventHistory: SyncEvent[] = [];
-  private readonly maxHistory = 100;
+  private readonly maxHistory = 500;
   private currentVersion: number = Date.now();
 
   /**
    * Broadcast an event to all connected clients (SSE) and record in ring buffer.
    */
   publish(
-    type: SyncEvent["type"],
+    type: SyncEventType,
     action: string,
-    details?: { entityId?: string | number; userId?: string; data?: any }
+    details?: { entityId?: string | number; userId?: string; data?: Record<string, unknown> | unknown }
   ): SyncEvent {
     const event: SyncEvent = {
       id: `${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -68,13 +61,14 @@ class SyncEventBus {
    * Gets events that occurred after a given timestamp.
    */
   getEventsSince(sinceTimestamp: number): SyncEvent[] {
-    const recent = this.eventHistory.filter((e) => e.timestamp > sinceTimestamp);
-    if (recent.length > 0) return recent;
+    const since = Number.isFinite(sinceTimestamp) && sinceTimestamp > 0 ? sinceTimestamp : 0;
+    const recent = this.eventHistory.filter((e) => e.timestamp > since);
+    if (this.eventHistory.length > 0) return recent;
 
-    // If memory buffer didn't have events or was empty, check SQLite activity_logs
+    // Cold-start fallback: only query SQLite activity_logs when in-memory buffer is empty
     try {
       const db = getDatabase();
-      const sinceIso = new Date(sinceTimestamp).toISOString().replace("T", " ").slice(0, 19);
+      const sinceIso = new Date(since).toISOString().replace("T", " ").slice(0, 19);
       const rows = db
         .prepare(
           `SELECT id, action_type, description, affected_count, created_at, performed_by
@@ -82,16 +76,31 @@ class SyncEventBus {
            WHERE created_at > ?
            ORDER BY created_at ASC LIMIT 50`
         )
-        .all(sinceIso) as any[];
+        .all(sinceIso) as Array<{
+          id: string | number;
+          action_type: string;
+          description: string;
+          affected_count: number;
+          created_at: string;
+          performed_by: string;
+        }>;
 
-      return rows.map((r) => ({
-        id: `db-${r.id}`,
-        type: "lead_updated",
-        action: r.action_type,
-        userId: r.performed_by,
-        timestamp: new Date(r.created_at).getTime(),
-        data: { description: r.description, count: r.affected_count },
-      }));
+      return rows.map((r) => {
+        const rawTs = String(r.created_at || "").trim();
+        const utcIso =
+          rawTs.includes("T") || rawTs.endsWith("Z") || /[+-]\d{2}:?\d{2}$/.test(rawTs)
+            ? rawTs
+            : `${rawTs.replace(" ", "T")}Z`;
+        const parsedTs = new Date(utcIso).getTime();
+        return {
+          id: `db-${r.id}`,
+          type: "lead_updated" as const,
+          action: r.action_type,
+          userId: r.performed_by,
+          timestamp: Number.isFinite(parsedTs) ? parsedTs : Date.now(),
+          data: { description: r.description, count: r.affected_count },
+        };
+      });
     } catch {
       return [];
     }
@@ -112,9 +121,7 @@ class SyncEventBus {
   }
 }
 
-// Global singleton instance
+// Global singleton instance (unconditional so all route bundles share one bus)
 const globalForSync = globalThis as unknown as { syncService?: SyncEventBus };
 export const SyncService = globalForSync.syncService ?? new SyncEventBus();
-if (process.env.NODE_ENV !== "production") {
-  globalForSync.syncService = SyncService;
-}
+globalForSync.syncService = SyncService;

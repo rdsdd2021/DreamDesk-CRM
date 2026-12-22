@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,13 @@ export async function DELETE(
     if (!deleted) {
       return NextResponse.json({ error: "Lead not found" }, { status: 404 });
     }
+
+    try {
+      SyncService.publish("lead_updated", "deleted", {
+        entityId: leadId,
+        userId: session.user.id,
+      });
+    } catch {}
 
     return NextResponse.json({ success: true, deleted_id: leadId });
   } catch (err: any) {

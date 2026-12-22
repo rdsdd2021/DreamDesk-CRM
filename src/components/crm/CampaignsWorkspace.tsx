@@ -3,6 +3,7 @@
 import { appToast, appConfirm } from "@/components/ui/FeedbackProvider";
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Campaign, Disposition } from "@/types/crm";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
@@ -57,9 +58,9 @@ export function CampaignsWorkspace({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedCampaignForEdit, setSelectedCampaignForEdit] = useState<Campaign | null>(null);
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const [campRes, dispRes] = await Promise.all([
         fetch("/api/campaigns").then((r) => r.json()),
         fetch("/api/dispositions").then((r) => r.json()),
@@ -70,13 +71,19 @@ export function CampaignsWorkspace({
     } catch (err) {
       console.error("Failed to load campaigns:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useRealtimeEvent(
+    ["campaign_updated", "flow_updated", "lead_updated", "leads_bulk_updated"],
+    () => loadData(true),
+    { debounceMs: 400 }
+  );
 
   // Derived metrics
   const totalAttributedLeads = useMemo(
@@ -199,7 +206,7 @@ export function CampaignsWorkspace({
           <Button
             variant="outline"
             size="sm"
-            onClick={loadData}
+            onClick={() => loadData()}
             disabled={loading}
             className="h-8 rounded-md border-border text-xs gap-1.5"
             title="Refresh campaign stats"

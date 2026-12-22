@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { PolicyService } from "@/lib/services/policyService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +58,14 @@ export async function PATCH(req: NextRequest) {
     );
 
     const stats = PolicyService.getPolicyStats();
+
+    try {
+      SyncService.publish("settings_updated", "policy_updated", {
+        entityId: id,
+        userId: session.user.id,
+        data: { is_enabled: updated.is_enabled },
+      });
+    } catch {}
 
     return NextResponse.json({
       success: true,

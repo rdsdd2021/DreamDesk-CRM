@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
 import { ScoringService } from "@/lib/services/scoringService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function POST(
   request: NextRequest,
@@ -50,6 +51,13 @@ export async function POST(
     } catch {
       // non-blocking
     }
+
+    try {
+      SyncService.publish("lead_updated", "note_added", {
+        entityId: leadId,
+        userId: session.user.id,
+      });
+    } catch {}
 
     return NextResponse.json({ success: true, lead_id: leadId });
   } catch (err: any) {

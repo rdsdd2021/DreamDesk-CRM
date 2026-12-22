@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { CrmPolicy } from "@/types/crm";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
@@ -59,6 +60,17 @@ export function PoliciesWorkspace() {
   // Counselor Lock Policy Form State
   const [lockDays, setLockDays] = useState<number>(7);
   const [isCounselorLockEnabled, setIsCounselorLockEnabled] = useState<boolean>(true);
+  const [serverPolicy, setServerPolicy] = useState<{ lockDays: number; isEnabled: boolean }>({
+    lockDays: 7,
+    isEnabled: true,
+  });
+  const isDirty =
+    lockDays !== serverPolicy.lockDays ||
+    isCounselorLockEnabled !== serverPolicy.isEnabled;
+  const isDirtyRef = useRef(isDirty);
+  useEffect(() => {
+    isDirtyRef.current = isDirty;
+  }, [isDirty]);
 
   // Policy Sandbox / Inspector State
   const [inspectorLeadId, setInspectorLeadId] = useState("");
@@ -66,9 +78,9 @@ export function PoliciesWorkspace() {
   const [inspectionResult, setInspectionResult] = useState<LeadCheckResult | null>(null);
   const [inspectionError, setInspectionError] = useState<string | null>(null);
 
-  const loadPolicies = useCallback(async () => {
+  const loadPolicies = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await fetch("/api/policies");
       if (!res.ok) throw new Error("Failed to load policy configurations");
       const data = await res.json();
@@ -77,9 +89,12 @@ export function PoliciesWorkspace() {
         setPolicies(data.policies);
         const lockPolicy = data.policies.find((p: CrmPolicy) => p.id === "counselor_lock");
         if (lockPolicy) {
-          setIsCounselorLockEnabled(lockPolicy.is_enabled);
-          if (lockPolicy.config?.lock_days) {
-            setLockDays(lockPolicy.config.lock_days);
+          const nextEnabled = Boolean(lockPolicy.is_enabled);
+          const nextLockDays = Number(lockPolicy.config?.lock_days ?? 7);
+          setServerPolicy({ lockDays: nextLockDays, isEnabled: nextEnabled });
+          if (!silent || !isDirtyRef.current) {
+            setIsCounselorLockEnabled(nextEnabled);
+            setLockDays(nextLockDays);
           }
         }
       }
@@ -89,15 +104,27 @@ export function PoliciesWorkspace() {
       }
     } catch (err: any) {
       console.error("Error loading policies:", err);
-      setNotification({ type: "error", message: err.message || "Could not load policies" });
+      if (!silent) {
+        setNotification({ type: "error", message: err.message || "Could not load policies" });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadPolicies();
   }, [loadPolicies]);
+
+  useRealtimeEvent(
+    ["settings_updated"],
+    (evt) => {
+      if (evt.entityId === "counselor_lock" || evt.action === "policy_updated") {
+        loadPolicies(true);
+      }
+    },
+    { debounceMs: 300 }
+  );
 
   // Handle Save Counselor Lock Policy
   const handleSavePolicy = async () => {
@@ -124,6 +151,10 @@ export function PoliciesWorkspace() {
       }
 
       if (data.stats) setStats(data.stats);
+      setServerPolicy({
+        lockDays,
+        isEnabled: isCounselorLockEnabled,
+      });
       setNotification({
         type: "success",
         message: `Counselor Ownership Lock updated: ${isCounselorLockEnabled ? "Enabled" : "Disabled"}, ${lockDays}-day protection active.`,
@@ -181,7 +212,7 @@ export function PoliciesWorkspace() {
         <Button
           variant="outline"
           size="sm"
-          onClick={loadPolicies}
+          onClick={() => loadPolicies()}
           disabled={loading}
           className="h-7 text-xs rounded-md border-border px-2.5"
         >

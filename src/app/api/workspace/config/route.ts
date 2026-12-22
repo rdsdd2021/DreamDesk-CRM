@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { INDUSTRY_TEMPLATES, WorkspaceConfigService } from "@/lib/services/workspaceConfigService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -34,10 +35,30 @@ export async function PATCH(request: NextRequest) {
         String(body.applyTemplateId),
         session.user.name || "Admin"
       );
+      try {
+        SyncService.publish("settings_updated", "workspace_template_applied", {
+          entityId: "workspace_settings",
+          userId: session.user.id,
+          data: { domain_preset: config.domain_preset, workspace_name: config.workspace_name },
+        });
+        SyncService.publish("disposition_updated", "workspace_template_applied", {
+          userId: session.user.id,
+        });
+        SyncService.publish("schema_updated", "workspace_template_applied", {
+          userId: session.user.id,
+        });
+      } catch {}
       return NextResponse.json({ success: true, config });
     }
 
     const config = WorkspaceConfigService.updateConfig(body || {}, session.user.name || "Admin");
+    try {
+      SyncService.publish("settings_updated", "workspace_config_updated", {
+        entityId: "workspace_settings",
+        userId: session.user.id,
+        data: { domain_preset: config.domain_preset, workspace_name: config.workspace_name },
+      });
+    } catch {}
     return NextResponse.json({ success: true, config });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Failed to update workspace settings" }, { status: 400 });

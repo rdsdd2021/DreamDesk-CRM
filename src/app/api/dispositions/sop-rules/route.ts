@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { DispositionSopService } from "@/lib/services/dispositionSopService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,13 @@ export async function POST(request: NextRequest) {
       created_by: session.user.id,
     });
 
+    try {
+      SyncService.publish("disposition_updated", "sop_rule_created", {
+        entityId: rule.id,
+        userId: session.user.id,
+      });
+    } catch {}
+
     return NextResponse.json({ success: true, rule }, { status: 201 });
   } catch (err: any) {
     return NextResponse.json(
@@ -85,6 +93,12 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "Invalid rule ID" }, { status: 400 });
     }
     DispositionSopService.deleteRule(id);
+    try {
+      SyncService.publish("disposition_updated", "sop_rule_deleted", {
+        entityId: id,
+        userId: session.user.id,
+      });
+    } catch {}
     return NextResponse.json({ success: true });
   } catch (err: any) {
     return NextResponse.json(

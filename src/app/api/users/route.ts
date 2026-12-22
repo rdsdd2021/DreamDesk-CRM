@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function GET(request: NextRequest) {
   try {
@@ -37,6 +38,13 @@ export async function POST(request: NextRequest) {
     }
 
     const newUser = LeadsService.createUser({ name, email, role, password, team_lead_id: team_lead_id || null });
+    try {
+      SyncService.publish("user_updated", "created", {
+        entityId: newUser.id,
+        userId: session.user.id,
+        data: { name: newUser.name, role: newUser.role },
+      });
+    } catch {}
     return NextResponse.json(newUser, { status: 201 });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message || "Failed to create counselor" }, { status: 500 });
@@ -71,6 +79,13 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "userId is required" }, { status: 400 });
       }
       LeadsService.updateUserTeamLead(userId, team_lead_id || null, session.user.name);
+      try {
+        SyncService.publish("user_updated", "team_lead_assigned", {
+          entityId: userId,
+          userId: session.user.id,
+          data: { team_lead_id: team_lead_id || null },
+        });
+      } catch {}
       return NextResponse.json({ success: true, message: "Team Lead assignment updated." });
     }
 
@@ -83,6 +98,12 @@ export async function PATCH(request: NextRequest) {
         { name, email, role, team_lead_id, max_leads_cap, permissions_override },
         session.user.name
       );
+      try {
+        SyncService.publish("user_updated", "updated", {
+          entityId: userId,
+          userId: session.user.id,
+        });
+      } catch {}
       return NextResponse.json({ success: true, message: "User details & permissions updated." });
     }
 
@@ -91,6 +112,12 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ error: "userId is required" }, { status: 400 });
       }
       const res = AuthService.forceLogoutUser(userId, session.user.name);
+      try {
+        SyncService.publish("user_updated", "force_logout", {
+          entityId: userId,
+          userId: session.user.id,
+        });
+      } catch {}
       return NextResponse.json({
         success: true,
         terminatedSessions: res.terminatedSessions,
@@ -114,6 +141,19 @@ export async function PATCH(request: NextRequest) {
         reassignToUserId || null,
         session.user.name
       );
+      try {
+        SyncService.publish("user_updated", "deleted", {
+          entityId: userId,
+          userId: session.user.id,
+          data: { movedLeads: res.movedLeads },
+        });
+        if (res.movedLeads > 0) {
+          SyncService.publish("leads_bulk_updated", "user_deleted_handoff", {
+            userId: session.user.id,
+            data: { affected: res.movedLeads },
+          });
+        }
+      } catch {}
       return NextResponse.json({
         success: true,
         movedLeads: res.movedLeads,
@@ -137,6 +177,12 @@ export async function PATCH(request: NextRequest) {
       }
 
       const result = AuthService.resetPassword(userId, newPassword.trim(), session.user.name);
+      try {
+        SyncService.publish("user_updated", "password_reset", {
+          entityId: userId,
+          userId: session.user.id,
+        });
+      } catch {}
       return NextResponse.json({
         success: true,
         message: `Password reset successfully. Terminated ${result.terminatedSessions} active session(s).`,
@@ -164,6 +210,19 @@ export async function PATCH(request: NextRequest) {
         leadAction || "leave",
         reassignToUserId || null
       );
+      try {
+        SyncService.publish("user_updated", "deactivated", {
+          entityId: userId,
+          userId: session.user.id,
+          data: { movedLeads: result.movedLeads },
+        });
+        if (result.movedLeads > 0) {
+          SyncService.publish("leads_bulk_updated", "user_deactivated_handoff", {
+            userId: session.user.id,
+            data: { affected: result.movedLeads },
+          });
+        }
+      } catch {}
       return NextResponse.json({
         success: true,
         status: "inactive",
@@ -175,6 +234,12 @@ export async function PATCH(request: NextRequest) {
       });
     } else {
       AuthService.reactivateUser(userId, session.user.name);
+      try {
+        SyncService.publish("user_updated", "reactivated", {
+          entityId: userId,
+          userId: session.user.id,
+        });
+      } catch {}
       return NextResponse.json({
         success: true,
         status: "active",

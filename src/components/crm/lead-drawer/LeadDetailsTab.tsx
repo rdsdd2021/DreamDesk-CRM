@@ -28,7 +28,9 @@ export function LeadDetailsTab({
   const [draftValue, setDraftValue] = useState("");
   const [savingKey, setSavingKey] = useState<string | null>(null);
 
-  const dynamicAttributes = Object.entries(rawAttributes || {});
+  const dynamicAttributes = Object.entries(rawAttributes || {}).filter(
+    ([k]) => k.toLowerCase() !== "score"
+  );
   const filteredDynamicAttributes = dynamicAttributes.filter(([k, v]) => {
     if (!fieldSearchQuery.trim()) return true;
     const q = fieldSearchQuery.toLowerCase();

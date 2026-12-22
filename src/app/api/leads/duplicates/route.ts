@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,13 @@ export async function POST(req: NextRequest) {
       );
     }
     const result = LeadsService.mergeLeads(Number(primary_lead_id), duplicate_lead_ids.map(Number));
+    try {
+      SyncService.publish("leads_bulk_updated", "merged", {
+        entityId: Number(primary_lead_id),
+        userId: session.user.id,
+        data: { duplicate_lead_ids },
+      });
+    } catch {}
     return NextResponse.json(result);
   } catch (error: any) {
     console.error("Failed to merge leads:", error);

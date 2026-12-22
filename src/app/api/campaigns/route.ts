@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function GET(request: NextRequest) {
   const { errorResponse } = AuthService.requireAuth(request);
@@ -20,7 +21,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -42,6 +43,14 @@ export async function POST(request: NextRequest) {
       linked_disposition_ids: body.linked_disposition_ids,
     });
 
+    try {
+      SyncService.publish("campaign_updated", "created", {
+        entityId: created.id,
+        userId: session.user.id,
+        data: { name: created.name, status: created.status },
+      });
+    } catch {}
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("Failed to create campaign:", error);
@@ -53,7 +62,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -66,6 +75,13 @@ export async function PATCH(request: NextRequest) {
     }
 
     LeadsService.updateCampaign(id, updates);
+    try {
+      SyncService.publish("campaign_updated", "updated", {
+        entityId: id,
+        userId: session.user.id,
+        data: updates,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: "Campaign updated successfully" });
   } catch (error: any) {
     console.error("Failed to update campaign:", error);
@@ -77,7 +93,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageCampaigns");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -88,6 +104,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     LeadsService.deleteCampaign(id);
+    try {
+      SyncService.publish("campaign_updated", "deleted", {
+        entityId: id,
+        userId: session.user.id,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: "Campaign deleted successfully" });
   } catch (error: any) {
     console.error("Failed to delete campaign:", error);

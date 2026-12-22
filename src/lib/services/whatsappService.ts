@@ -797,11 +797,12 @@ export class WhatsappService {
     const db = getDatabase();
     const msgRes = db.prepare(`DELETE FROM whatsapp_messages`).run();
     const convRes = db.prepare(`DELETE FROM whatsapp_conversations`).run();
-    SyncService.publish("system", "wa_purged");
-    return {
+    const res = {
       deletedConversations: Number(convRes.changes || 0),
       deletedMessages: Number(msgRes.changes || 0),
     };
+    SyncService.publish("whatsapp_updated", "conversations_purged", { data: res });
+    return res;
   }
 
   private static resolveTargetPhoneForLead(
@@ -1054,7 +1055,15 @@ export class WhatsappService {
        VALUES (?, 'created', 'Lead Created from WhatsApp Inquiry', ?, 'New', ?, ?)`
     ).run(leadId, `Saved inbound WhatsApp contact (${e164}) as CRM Lead.`, currentUser.id, currentUser.name);
 
-    SyncService.publish("system", `wa_conv:${convId}`);
+    SyncService.publish("whatsapp_updated", "lead_created_from_conv", {
+      entityId: convId,
+      userId: currentUser.id,
+      data: { leadId, leadCode },
+    });
+    SyncService.publish("lead_updated", "created_from_whatsapp", {
+      entityId: leadId,
+      userId: currentUser.id,
+    });
     return { leadId, leadCode };
   }
 
@@ -1082,6 +1091,10 @@ export class WhatsappService {
     params.push(new Date().toISOString());
     params.push(conversationId);
     db.prepare(`UPDATE whatsapp_conversations SET ${sets.join(", ")} WHERE id = ?`).run(...params);
+    SyncService.publish("whatsapp_updated", "conversation_updated", {
+      entityId: conversationId,
+      data: updates,
+    });
   }
 
   static async sendMessage(params: {
@@ -1387,7 +1400,11 @@ export class WhatsappService {
       .prepare(`SELECT * FROM whatsapp_messages WHERE id = ?`)
       .get(Number(msgRes.lastInsertRowid)) as any;
 
-    SyncService.publish("system", `wa_msg:${conv.id}`);
+    SyncService.publish("whatsapp_updated", "message_sent", {
+      entityId: conv.id,
+      userId: params.user.id,
+      data: { messageId: created.id, status },
+    });
 
     if (status === "failed") {
       throw new Error(errorMsg || "Failed to send WhatsApp message");
@@ -1524,7 +1541,15 @@ export class WhatsappService {
                 .prepare(`UPDATE whatsapp_messages SET status = ? WHERE kapso_message_id = ?`)
                 .run(mappedStatus, msgId);
               this.recordBroadcastReceipt(msgId, mappedStatus as any, st?.errors?.[0]?.message || null);
-              if (updated.changes > 0) SyncService.publish("system", `wa_status:${msgId}`);
+              if (updated.changes > 0) {
+                const msgRow = db
+                  .prepare(`SELECT conversation_id FROM whatsapp_messages WHERE kapso_message_id = ? LIMIT 1`)
+                  .get(msgId) as { conversation_id?: number } | undefined;
+                SyncService.publish("whatsapp_updated", "message_status_updated", {
+                  ...(msgRow?.conversation_id ? { entityId: msgRow.conversation_id } : {}),
+                  data: { msgId, mappedStatus },
+                });
+              }
               const targetDigits = normalizePhoneDigits(st?.recipient_id || "");
               if (targetDigits) {
                 if (mappedStatus === "delivered" || mappedStatus === "read") {
@@ -2268,7 +2293,18 @@ export class WhatsappService {
     }
 
     const updatedSession = db.prepare(`SELECT * FROM whatsapp_sessions WHERE id = ?`).get(session.id);
-    SyncService.publish("system", `wa_session:${session.id}`);
+    SyncService.publish("whatsapp_updated", "session_ended", {
+      entityId: session.conversation_id,
+      userId: user?.id,
+      data: { sessionId: session.id, leadId: session.lead_id },
+    });
+    if (session.lead_id && (appliedDispositionId || scoreDelta !== 0)) {
+      SyncService.publish("lead_updated", "whatsapp_session_ended", {
+        entityId: session.lead_id,
+        userId: user?.id,
+        data: { appliedDispositionId, scoreDelta },
+      });
+    }
 
     return {
       ok: true,

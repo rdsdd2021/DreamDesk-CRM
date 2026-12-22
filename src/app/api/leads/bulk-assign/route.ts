@@ -3,6 +3,7 @@ import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
 import { WebhookService } from "@/lib/services/webhookService";
 import { JobsService } from "@/lib/services/jobsService";
+import { SyncService } from "@/lib/services/syncService";
 import { logServerError } from "@/lib/db/database";
 import { BulkAssignRequest } from "@/types/crm";
 
@@ -92,6 +93,14 @@ export async function POST(request: NextRequest) {
     }
 
     const result = LeadsService.bulkAssign(body, currentUser);
+    if (result.affectedCount > 0) {
+      try {
+        SyncService.publish("leads_bulk_updated", "bulk_assign", {
+          userId: currentUser.id,
+          data: { affectedCount: result.affectedCount, mode: body.mode },
+        });
+      } catch {}
+    }
     WebhookService.dispatch("lead.assigned", {
       mode: body.mode,
       assigned_to: (body as any).target_user_id || null,

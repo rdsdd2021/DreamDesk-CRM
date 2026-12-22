@@ -1,8 +1,9 @@
 "use client";
 
 import { appToast } from "@/components/ui/FeedbackProvider";
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { SchemaMeta } from "@/types/crm";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import { Badge } from "@/components/ui/badge";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { Button } from "@/components/ui/button";
@@ -63,6 +64,22 @@ export function SchemaStudioWorkspace({
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [liveCounts, setLiveCounts] = useState<Record<string, number>>({});
 
+  const fetchLiveCounts = useCallback(async () => {
+    try {
+      const res = await fetch("/api/schema?include_counts=1");
+      if (!res.ok) return;
+      const rows: SchemaMeta[] = await res.json();
+      if (!Array.isArray(rows)) return;
+      const map: Record<string, number> = {};
+      for (const row of rows) {
+        map[row.key_name] = row.lead_count || 0;
+      }
+      setLiveCounts(map);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     fetch("/api/schema?include_counts=1")
@@ -80,6 +97,14 @@ export function SchemaStudioWorkspace({
       cancelled = true;
     };
   }, [schemaMeta]);
+
+  useRealtimeEvent(
+    ["lead_updated", "leads_bulk_updated"],
+    () => {
+      fetchLiveCounts();
+    },
+    { debounceMs: 1000 }
+  );
 
   // Add / Edit Modal State
   const [isAddFieldOpen, setIsAddFieldOpen] = useState(false);

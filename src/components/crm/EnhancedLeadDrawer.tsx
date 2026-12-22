@@ -109,6 +109,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { ApiClient } from "@/lib/api/apiClient";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 import {
   useCallOutcomeLogger,
   formatCallDuration,
@@ -127,7 +128,11 @@ interface EnhancedLeadDrawerProps {
   currentUser?: User | null;
   onUpdateLeadStatus: (leadId: number, status: string) => void;
   onAssignLead: (leadId: number, userId: string) => void;
-  onLeadUpdated?: (updatedLead: Lead, isAdvancing?: boolean) => void;
+  onLeadUpdated?: (
+    updatedLead: Lead,
+    isAdvancing?: boolean,
+    options?: { passiveSync?: boolean }
+  ) => void;
   onNextLead?: () => void;
   onPrevLead?: () => void;
   hasPrevLead?: boolean;
@@ -350,7 +355,13 @@ export function EnhancedLeadDrawer({
   const [scoreBreakdown, setScoreBreakdown] = useState<ScoreBreakdown | null>(null);
   const [scoringConfig, setScoringConfig] = useState<LeadScoringPolicyConfig | null>(null);
   const activeLeadIdRef = useRef<number | null>(lead?.id ?? null);
+  const leadAssignedToRef = useRef<string | null | undefined>(lead?.assigned_to);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const realtimeRefreshAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    leadAssignedToRef.current = lead?.assigned_to;
+  }, [lead?.assigned_to]);
 
   const fetchActivities = async (leadId: number, signal?: AbortSignal) => {
     setLoadingActivities(true);
@@ -462,12 +473,6 @@ export function EnhancedLeadDrawer({
   const [isAddContactOpen, setIsAddContactOpen] = useState(false);
   const [switchingContactId, setSwitchingContactId] = useState<string | null>(null);
 
-  useEffect(() => {
-    setIsAddContactOpen(false);
-    setWaOverridePhone(null);
-    setCallOutcomePending(false);
-  }, [lead?.id]);
-
   const handleStartCall = async (contactId?: string) => {
     if (!lead?.id) return;
     try {
@@ -514,7 +519,7 @@ export function EnhancedLeadDrawer({
         throw new Error(error?.message || "Failed to switch primary contact");
       }
       if (onLeadUpdated) {
-        onLeadUpdated(data.lead, false);
+        onLeadUpdated(data.lead, false, { passiveSync: true });
       }
       setUnmaskedPhone(null);
       setToastMessage("Switched Primary contact number.");
@@ -543,7 +548,7 @@ export function EnhancedLeadDrawer({
         throw new Error(error?.message || "Failed to set WhatsApp contact");
       }
       if (onLeadUpdated) {
-        onLeadUpdated(data.lead, false);
+        onLeadUpdated(data.lead, false, { passiveSync: true });
       }
       setToastMessage("Updated default WhatsApp contact number.");
       setSuccessToast(true);
@@ -628,7 +633,68 @@ export function EnhancedLeadDrawer({
     else setLeadTags([]);
   }, [lead?.id, lead?.tags]);
 
-  // Load allowed dispositions and race-safe audit activities / calls for this lead
+  // Effect 1: Reset per-lead drafts/UI strictly when switching leads ([lead?.id] ONLY)
+  useEffect(() => {
+    activeLeadIdRef.current = lead?.id ?? null;
+    realtimeRefreshAbortRef.current?.abort();
+    realtimeRefreshAbortRef.current = null;
+    setSelectedDispId("");
+    resetOutcomeForm();
+    setCallOutcomePending(false);
+    setUnmaskedPhone(null);
+    setOtherPhoneChannel("personal_sim");
+    setIsAddContactOpen(false);
+    setWaOverridePhone(null);
+    setNoteDraft("");
+    setCustomTagInput("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead?.id]);
+
+  // Effect 2: Load campaign dispositions & categories without touching draft state
+  useEffect(() => {
+    if (!lead) return;
+    const targetLeadId = lead.id;
+    const controller = new AbortController();
+
+    const dispKey = lead.campaign_id ? String(lead.campaign_id) : "__default__";
+    const url = lead.campaign_id
+      ? `/api/dispositions?campaign_id=${encodeURIComponent(lead.campaign_id)}`
+      : "/api/dispositions";
+    fetch(url, { signal: controller.signal, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (
+          Array.isArray(data) &&
+          !controller.signal.aborted &&
+          activeLeadIdRef.current === targetLeadId
+        ) {
+          dispositionsCache.set(dispKey, { data, ts: Date.now() });
+          setCampaignDispositions(data);
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/dispositions/categories", { signal: controller.signal, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (
+          Array.isArray(d?.categories) &&
+          !controller.signal.aborted &&
+          activeLeadIdRef.current === targetLeadId
+        ) {
+          categoriesCache = { data: d.categories, ts: Date.now() };
+          setCategories(d.categories);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead?.id, lead?.campaign_id]);
+
+  // Effect 3: Load activities, calls, lock status, and score bundle for active lead ([lead?.id])
   useEffect(() => {
     if (!lead) {
       activeLeadIdRef.current = null;
@@ -642,53 +708,6 @@ export function EnhancedLeadDrawer({
     const controller = new AbortController();
     fetchAbortRef.current = controller;
 
-    setSelectedDispId("");
-    resetOutcomeForm();
-    setCallOutcomePending(false);
-    setUnmaskedPhone(null);
-    setOtherPhoneChannel("personal_sim");
-
-    // 1. Dispositions & Categories (use initial props when provided & non-empty; otherwise 60s cache / fetch)
-    if (!lead.campaign_id && initialDispositions && initialDispositions.length > 0) {
-      setCampaignDispositions(initialDispositions);
-    } else {
-      const dispKey = lead.campaign_id ? String(lead.campaign_id) : "__default__";
-      const cachedDisp = dispositionsCache.get(dispKey);
-      if (cachedDisp && Date.now() - cachedDisp.ts < 60_000) {
-        setCampaignDispositions(cachedDisp.data);
-      } else {
-        const url = lead.campaign_id
-          ? `/api/dispositions?campaign_id=${encodeURIComponent(lead.campaign_id)}`
-          : "/api/dispositions";
-        fetch(url, { signal: controller.signal })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data) => {
-            if (Array.isArray(data) && !controller.signal.aborted) {
-              dispositionsCache.set(dispKey, { data, ts: Date.now() });
-              setCampaignDispositions(data);
-            }
-          })
-          .catch(() => {});
-      }
-    }
-
-    if (initialCategories && initialCategories.length > 0) {
-      setCategories(initialCategories);
-    } else if (categoriesCache && Date.now() - categoriesCache.ts < 60_000) {
-      setCategories(categoriesCache.data);
-    } else {
-      fetch("/api/dispositions/categories", { signal: controller.signal })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (Array.isArray(d?.categories) && !controller.signal.aborted) {
-            categoriesCache = { data: d.categories, ts: Date.now() };
-            setCategories(d.categories);
-          }
-        })
-        .catch(() => {});
-    }
-
-    // 2. Instant cache hit OR immediate clear + 75ms debounce to avoid fast-swipe request pileup
     const cached = leadDrawerCache.get(leadId);
     const isFresh = Boolean(cached && Date.now() - cached.ts < LEAD_DRAWER_CACHE_TTL_MS);
 
@@ -716,7 +735,15 @@ export function EnhancedLeadDrawer({
       if (!isFresh) {
         Promise.all([
           fetchActivities(leadId, controller.signal),
-          fetchRecentCalls(leadId, controller.signal),
+          fetchLeadCalls({
+            leadId,
+            assignedTo: leadAssignedToRef.current,
+            signal: controller.signal,
+            forceUnmatched: false,
+            useUnmatchedCache: true,
+            isActive: (targetId) => activeLeadIdRef.current === targetId,
+            onCallsLoaded: (targetId, calls) => setLeadCacheEntry(targetId, { calls }),
+          }),
           fetchLockStatus(leadId, controller.signal),
           fetchScoreBundle(leadId, controller.signal),
         ]);
@@ -733,7 +760,15 @@ export function EnhancedLeadDrawer({
             if (d?.synced > 0 && activeLeadIdRef.current === leadId && !controller.signal.aborted) {
               clearUnmatchedCallCache();
               fetchActivities(leadId, controller.signal);
-              fetchRecentCalls(leadId, controller.signal, true);
+              fetchLeadCalls({
+                leadId,
+                assignedTo: leadAssignedToRef.current,
+                signal: controller.signal,
+                forceUnmatched: true,
+                useUnmatchedCache: true,
+                isActive: (targetId) => activeLeadIdRef.current === targetId,
+                onCallsLoaded: (targetId, calls) => setLeadCacheEntry(targetId, { calls }),
+              });
               fetchScoreBundle(leadId, controller.signal);
             }
           })
@@ -741,9 +776,21 @@ export function EnhancedLeadDrawer({
       }
     }, isFresh ? 0 : 75);
 
-    // 3. Background prefetch adjacent leads (Next / Prev) once settled for instant 0ms swiping
+    return () => {
+      clearTimeout(fetchTimer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lead?.id]);
+
+  // Effect 4: Background prefetch adjacent leads (Next / Prev) for instant swiping
+  useEffect(() => {
+    if (!lead) return;
+    const leadId = lead.id;
+    let cancelled = false;
+
     const prefetchTimer = setTimeout(() => {
-      if (controller.signal.aborted || activeLeadIdRef.current !== leadId) return;
+      if (cancelled || activeLeadIdRef.current !== leadId) return;
       [nextLeadId, prevLeadId].forEach((adjId) => {
         if (!adjId) return;
         const adjCached = leadDrawerCache.get(adjId);
@@ -764,11 +811,93 @@ export function EnhancedLeadDrawer({
     }, 220);
 
     return () => {
-      clearTimeout(fetchTimer);
+      cancelled = true;
       clearTimeout(prefetchTimer);
-      controller.abort();
     };
-  }, [lead?.id, lead?.campaign_id, nextLeadId, prevLeadId]);
+  }, [lead?.id, nextLeadId, prevLeadId]);
+
+  // Live subscription: refresh dispositions, categories & score bundle when flows, campaigns or dispositions change
+  useRealtimeEvent(
+    ["flow_updated", "campaign_updated", "disposition_updated"],
+    () => {
+      dispositionsCache.clear();
+      categoriesCache = null;
+      if (!lead) return;
+      const targetLeadId = lead.id;
+      const dispUrl = lead.campaign_id
+        ? `/api/dispositions?campaign_id=${encodeURIComponent(lead.campaign_id)}`
+        : "/api/dispositions";
+      fetch(dispUrl, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (Array.isArray(data) && activeLeadIdRef.current === targetLeadId) {
+            setCampaignDispositions(data);
+          }
+        })
+        .catch(() => {});
+      fetch("/api/dispositions/categories", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (Array.isArray(d?.categories) && activeLeadIdRef.current === targetLeadId) {
+            setCategories(d.categories);
+          }
+        })
+        .catch(() => {});
+      void fetchScoreBundle(targetLeadId);
+    },
+    { debounceMs: 150, enabled: isOpen && Boolean(lead) }
+  );
+
+  // Live subscription: silently refresh lead details, activities, calls, lock & score while preserving all user drafts
+  useRealtimeEvent(
+    ["lead_updated", "leads_bulk_updated"],
+    (evt) => {
+      if (!lead) return;
+      const targetLeadId = lead.id;
+      if (activeLeadIdRef.current !== targetLeadId) return;
+      if (
+        evt.type === "lead_updated" &&
+        evt.entityId !== undefined &&
+        Number(evt.entityId) !== targetLeadId
+      ) {
+        return;
+      }
+
+      leadDrawerCache.delete(targetLeadId);
+      realtimeRefreshAbortRef.current?.abort();
+      const controller = new AbortController();
+      realtimeRefreshAbortRef.current = controller;
+
+      void (async () => {
+        try {
+          if (controller.signal.aborted || activeLeadIdRef.current !== targetLeadId) return;
+          const res = await fetch(`/api/leads/${targetLeadId}`, {
+            cache: "no-store",
+            signal: controller.signal,
+          });
+          if (controller.signal.aborted || activeLeadIdRef.current !== targetLeadId) return;
+          if (res.ok) {
+            const data = await res.json();
+            if (controller.signal.aborted || activeLeadIdRef.current !== targetLeadId) return;
+            const freshLead: Lead | undefined = data?.lead || data;
+            if (freshLead && freshLead.id) {
+              onLeadUpdated?.(freshLead, false, { passiveSync: true });
+            }
+          }
+        } catch (err: any) {
+          if (err?.name !== "AbortError") {
+            console.error("Failed to refresh lead on realtime update:", err);
+          }
+        }
+      })();
+
+      void fetchActivities(targetLeadId, controller.signal);
+      void fetchRecentCalls(targetLeadId, controller.signal);
+      void fetchLockStatus(targetLeadId, controller.signal);
+      void fetchScoreBundle(targetLeadId, controller.signal);
+    },
+    { debounceMs: 200, enabled: isOpen && Boolean(lead) }
+  );
 
   // Campaign Attribution Handler
   const executeCampaignChange = async (targetVal: string | null) => {
@@ -783,7 +912,18 @@ export function EnhancedLeadDrawer({
       if (!res.ok) throw new Error("Failed to update campaign");
       const data = await res.json();
       const actualLead = data?.lead || data;
-      if (onLeadUpdated && actualLead) onLeadUpdated(actualLead);
+      dispositionsCache.clear();
+      categoriesCache = null;
+      const dispUrl = targetVal
+        ? `/api/dispositions?campaign_id=${encodeURIComponent(targetVal)}`
+        : "/api/dispositions";
+      fetch(dispUrl, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((list) => {
+          if (Array.isArray(list)) setCampaignDispositions(list);
+        })
+        .catch(() => {});
+      if (onLeadUpdated && actualLead) onLeadUpdated(actualLead, false, { passiveSync: true });
       fetchActivities(lead.id);
       fetchScoreBundle(lead.id);
     } catch (err: any) {
@@ -844,7 +984,7 @@ export function EnhancedLeadDrawer({
       const data = await res.json();
       const actualLead = data?.lead || data;
       setLeadTags(actualLead.tags || nextTags);
-      if (onLeadUpdated && actualLead) onLeadUpdated(actualLead);
+      if (onLeadUpdated && actualLead) onLeadUpdated(actualLead, false, { passiveSync: true });
       fetchActivities(lead.id);
       fetchScoreBundle(lead.id);
     } catch (err: any) {
@@ -1514,7 +1654,7 @@ export function EnhancedLeadDrawer({
               },
               updated_at: new Date().toISOString(),
             };
-            onLeadUpdated?.(updatedLead, false);
+            onLeadUpdated?.(updatedLead, false, { passiveSync: true });
             fetchActivities(lead.id);
           }}
           users={users}
@@ -1703,7 +1843,7 @@ export function EnhancedLeadDrawer({
                       },
                       updated_at: new Date().toISOString(),
                     };
-                    onLeadUpdated?.(updatedLead, false);
+                    onLeadUpdated?.(updatedLead, false, { passiveSync: true });
                     fetchActivities(lead.id);
                   }}
                   successToast={successToast}
@@ -2650,7 +2790,7 @@ export function EnhancedLeadDrawer({
                 onMessageSent={() => {
                   fetchActivities(lead.id);
                   if (onLeadUpdated && lead) {
-                    onLeadUpdated({ ...lead, updated_at: new Date().toISOString() });
+                    onLeadUpdated({ ...lead, updated_at: new Date().toISOString() }, false, { passiveSync: true });
                   }
                 }}
                 overridePhone={waOverridePhone || undefined}

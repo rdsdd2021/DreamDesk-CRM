@@ -1,16 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SyncEvent, SyncEventType } from "@/types/sync";
+import { useOptionalRealtimeContext } from "@/components/providers/RealtimeProvider";
 
-export interface SyncEventPayload {
-  id: string;
-  type: "lead_updated" | "leads_bulk_updated" | "task_updated" | "whatsapp_updated" | "notification" | "campaign" | "voice_broadcast" | "system";
-  action: string;
-  entityId?: string | number;
-  userId?: string;
-  timestamp: number;
-  data?: any;
-}
+export type SyncEventPayload = SyncEvent;
 
 interface UseRealtimeSyncOptions {
   onLeadChange?: (event: SyncEventPayload) => void;
@@ -22,25 +16,48 @@ interface UseRealtimeSyncOptions {
   enabled?: boolean;
 }
 
-export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
-  const { onLeadChange, onTaskChange, onWhatsAppChange, onNotification, onVoiceBroadcast, onSync, enabled = true } = options;
+const STANDALONE_EVENT_TYPES: readonly SyncEventType[] = [
+  "lead_updated",
+  "leads_bulk_updated",
+  "task_updated",
+  "whatsapp_updated",
+  "notification",
+  "campaign",
+  "campaign_updated",
+  "flow_updated",
+  "disposition_updated",
+  "schema_updated",
+  "user_updated",
+  "settings_updated",
+  "voice_broadcast",
+  "system",
+];
 
-  const [status, setStatus] = useState<"connected" | "connecting" | "offline">("connecting");
-  const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
-  const [eventCount, setEventCount] = useState<number>(0);
+const MAX_SEEN_EVENT_IDS = 500;
+
+export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
+  const { enabled = true } = options;
+  const realtimeCtx = useOptionalRealtimeContext();
+
+  const [standaloneStatus, setStandaloneStatus] = useState<
+    "connected" | "connecting" | "offline"
+  >("connecting");
+  const [standaloneLastSyncTime, setStandaloneLastSyncTime] = useState<number>(0);
+  const [standaloneEventCount, setStandaloneEventCount] = useState<number>(0);
 
   const eventSourceRef = useRef<EventSource | null>(null);
-  const lastTimestampRef = useRef<number>(Date.now());
-  const reconnectTimeoutRef = useRef<any>(null);
+  const lastTimestampRef = useRef<number>(0);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seenEventIdsRef = useRef<Set<string>>(new Set());
+  const attemptRef = useRef<number>(0);
+  const authHaltedRef = useRef<boolean>(false);
+
   const optionsRef = useRef(options);
-  optionsRef.current = options;
+  useEffect(() => {
+    optionsRef.current = options;
+  });
 
-  const handleIncomingEvent = useCallback((event: SyncEventPayload) => {
-    lastTimestampRef.current = Math.max(lastTimestampRef.current, event.timestamp);
-    setLastSyncTime(event.timestamp);
-    setEventCount((prev) => prev + 1);
-
-    // Call individual handlers
+  const dispatchToCallbacks = useCallback((event: SyncEventPayload) => {
     if (
       (event.type === "lead_updated" || event.type === "leads_bulk_updated") &&
       optionsRef.current.onLeadChange
@@ -69,28 +86,91 @@ export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
     }
   }, []);
 
-  // Poll fallback for missed events after reconnection or wake-up from background phone calls
-  const fetchMissedEvents = useCallback(async () => {
+  // Delegated subscription when mounted inside <RealtimeProvider>
+  useEffect(() => {
+    if (!enabled || !realtimeCtx) return;
+    return realtimeCtx.subscribe("*", dispatchToCallbacks);
+  }, [enabled, realtimeCtx, dispatchToCallbacks]);
+
+  const handleStandaloneIncomingEvent = useCallback(
+    (event: SyncEventPayload) => {
+      if (typeof event.id === "string" && event.id) {
+        const seen = seenEventIdsRef.current;
+        if (seen.has(event.id)) return;
+        seen.add(event.id);
+        if (seen.size > MAX_SEEN_EVENT_IDS) {
+          const oldest = seen.values().next().value;
+          if (oldest !== undefined) seen.delete(oldest);
+        }
+      }
+
+      if (typeof event.timestamp === "number" && Number.isFinite(event.timestamp)) {
+        lastTimestampRef.current = Math.max(
+          lastTimestampRef.current,
+          event.timestamp
+        );
+        setStandaloneLastSyncTime(event.timestamp);
+      }
+      setStandaloneEventCount((prev) => prev + 1);
+      dispatchToCallbacks(event);
+    },
+    [dispatchToCallbacks]
+  );
+
+  const fetchMissedStandalone = useCallback(async () => {
+    if (authHaltedRef.current) return;
     try {
-      const res = await fetch(`/api/sync/events?mode=poll&since=${lastTimestampRef.current}`);
+      const res = await fetch(
+        `/api/sync/events?mode=poll&since=${lastTimestampRef.current}`,
+        { cache: "no-store" }
+      );
+      if (res.status === 401) {
+        authHaltedRef.current = true;
+        if (reconnectTimeoutRef.current) {
+          clearTimeout(reconnectTimeoutRef.current);
+          reconnectTimeoutRef.current = null;
+        }
+        if (eventSourceRef.current) {
+          eventSourceRef.current.close();
+          eventSourceRef.current = null;
+        }
+        setStandaloneStatus("offline");
+        return;
+      }
       if (!res.ok) return;
       const data = await res.json();
-      if (Array.isArray(data.events) && data.events.length > 0) {
-        data.events.forEach((evt: SyncEventPayload) => {
-          handleIncomingEvent(evt);
-        });
+      const events: SyncEventPayload[] = Array.isArray(data?.events)
+        ? data.events
+        : [];
+      let maxEventTs = 0;
+      for (const evt of events) {
+        if (typeof evt?.timestamp === "number" && Number.isFinite(evt.timestamp)) {
+          maxEventTs = Math.max(maxEventTs, evt.timestamp);
+        }
+        handleStandaloneIncomingEvent(evt);
       }
-    } catch (e) {
+      const serverVersion = Number(data?.version || 0);
+      const serverTime = Number(data?.serverTime || 0);
+      lastTimestampRef.current = Math.max(
+        lastTimestampRef.current,
+        Number.isFinite(serverVersion) ? serverVersion : 0,
+        Number.isFinite(serverTime) ? serverTime : 0,
+        maxEventTs
+      );
+    } catch {
       // Ignore background fetch error
     }
-  }, [handleIncomingEvent]);
+  }, [handleStandaloneIncomingEvent]);
 
+  // Standalone SSE fallback only when rendered outside <RealtimeProvider>
   useEffect(() => {
-    if (!enabled || typeof window === "undefined") return;
+    if (realtimeCtx || !enabled || typeof window === "undefined") return;
 
     let isMounted = true;
 
     function connectSSE() {
+      if (!isMounted || authHaltedRef.current) return;
+
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
         reconnectTimeoutRef.current = null;
@@ -98,109 +178,124 @@ export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
 
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
+        eventSourceRef.current = null;
       }
 
       try {
-        setStatus("connecting");
+        setStandaloneStatus("connecting");
         const es = new EventSource("/api/sync/events");
         eventSourceRef.current = es;
 
         es.onopen = () => {
           if (!isMounted) return;
-          setStatus("connected");
-          fetchMissedEvents();
+          attemptRef.current = 0;
+          setStandaloneStatus("connected");
+          void fetchMissedStandalone();
         };
 
-        es.addEventListener("connected", () => {
+        es.addEventListener("connected", (e: MessageEvent) => {
           if (!isMounted) return;
-          setStatus("connected");
-        });
-
-        es.addEventListener("lead_updated", (e: MessageEvent) => {
+          attemptRef.current = 0;
+          setStandaloneStatus("connected");
           try {
-            const data: SyncEventPayload = JSON.parse(e.data);
-            handleIncomingEvent(data);
-          } catch {}
+            const payload = JSON.parse(e.data);
+            const serverTs = Number(payload?.version || payload?.timestamp || 0);
+            if (Number.isFinite(serverTs) && serverTs > 0) {
+              lastTimestampRef.current = Math.max(
+                lastTimestampRef.current,
+                serverTs
+              );
+              setStandaloneLastSyncTime(serverTs);
+            }
+          } catch {
+            // ignore
+          }
         });
 
-        es.addEventListener("leads_bulk_updated", (e: MessageEvent) => {
+        for (const eventType of STANDALONE_EVENT_TYPES) {
+          es.addEventListener(eventType, (e: MessageEvent) => {
+            try {
+              const data: SyncEventPayload = JSON.parse(e.data);
+              handleStandaloneIncomingEvent(data);
+            } catch {
+              // ignore
+            }
+          });
+        }
+
+        es.addEventListener("ping", (e: MessageEvent) => {
           try {
-            const data: SyncEventPayload = JSON.parse(e.data);
-            handleIncomingEvent(data);
-          } catch {}
-        });
-
-        es.addEventListener("task_updated", (e: MessageEvent) => {
-          try {
-            const data: SyncEventPayload = JSON.parse(e.data);
-            handleIncomingEvent(data);
-          } catch {}
-        });
-
-        es.addEventListener("whatsapp_updated", (e: MessageEvent) => {
-          try {
-            const data: SyncEventPayload = JSON.parse(e.data);
-            handleIncomingEvent(data);
-          } catch {}
-        });
-
-        es.addEventListener("notification", (e: MessageEvent) => {
-          try {
-            const data: SyncEventPayload = JSON.parse(e.data);
-            handleIncomingEvent(data);
-          } catch {}
-        });
-
-        es.addEventListener("voice_broadcast", (e: MessageEvent) => {
-          try {
-            const data: SyncEventPayload = JSON.parse(e.data);
-            handleIncomingEvent(data);
-          } catch {}
-        });
-
-        es.addEventListener("ping", () => {
-          setLastSyncTime(Date.now());
+            const payload = JSON.parse(e.data);
+            const pingTime = Number(payload?.time || 0);
+            if (Number.isFinite(pingTime) && pingTime > 0) {
+              setStandaloneLastSyncTime(pingTime);
+              return;
+            }
+          } catch {
+            // ignore
+          }
+          setStandaloneLastSyncTime(Date.now());
         });
 
         es.onerror = () => {
           if (!isMounted) return;
-          setStatus("offline");
           es.close();
-          eventSourceRef.current = null;
+          if (eventSourceRef.current === es) {
+            eventSourceRef.current = null;
+          }
 
-          // Exponential reconnect with jitter
-          reconnectTimeoutRef.current = setTimeout(() => {
-            if (isMounted) connectSSE();
-          }, 4000);
+          const currentAttempt = attemptRef.current;
+          attemptRef.current = currentAttempt + 1;
+          setStandaloneStatus(
+            typeof navigator !== "undefined" && !navigator.onLine ||
+              attemptRef.current >= 3
+              ? "offline"
+              : "connecting"
+          );
+
+          void fetchMissedStandalone().then(() => {
+            if (!isMounted || authHaltedRef.current) return;
+            const delay =
+              Math.min(30000, 1000 * Math.pow(2, currentAttempt)) +
+              Math.floor(Math.random() * 500);
+            reconnectTimeoutRef.current = setTimeout(() => {
+              if (isMounted && !authHaltedRef.current) connectSSE();
+            }, delay);
+          });
         };
       } catch {
-        setStatus("offline");
+        setStandaloneStatus("offline");
       }
     }
 
     connectSSE();
 
-    // Re-sync immediately when phone screen unlocks or user returns to tab after phone call
     function handleVisibilityChange() {
-      if (document.visibilityState === "visible") {
-        fetchMissedEvents();
-        if (!eventSourceRef.current || eventSourceRef.current.readyState === EventSource.CLOSED) {
+      if (document.visibilityState === "visible" && !authHaltedRef.current) {
+        void fetchMissedStandalone();
+        if (
+          !eventSourceRef.current ||
+          eventSourceRef.current.readyState === EventSource.CLOSED
+        ) {
+          attemptRef.current = 0;
           connectSSE();
         }
       }
     }
 
     function handleOnline() {
-      setStatus("connecting");
+      if (authHaltedRef.current) return;
+      setStandaloneStatus("connecting");
+      attemptRef.current = 0;
       connectSSE();
-      fetchMissedEvents();
+      void fetchMissedStandalone();
     }
 
     function handleOffline() {
-      setStatus("offline");
+      setStandaloneStatus("offline");
     }
 
-    window.addEventListener("visibilitychange", handleVisibilityChange);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", handleOnline);
     window.addEventListener("offline", handleOffline);
 
@@ -212,17 +307,27 @@ export function useRealtimeSync(options: UseRealtimeSyncOptions = {}) {
       }
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
+        reconnectTimeoutRef.current = null;
       }
-      window.removeEventListener("visibilitychange", handleVisibilityChange);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
     };
-  }, [enabled, fetchMissedEvents, handleIncomingEvent]);
+  }, [realtimeCtx, enabled, fetchMissedStandalone, handleStandaloneIncomingEvent]);
+
+  if (realtimeCtx) {
+    return {
+      status: realtimeCtx.status,
+      lastSyncTime: realtimeCtx.lastSyncTime,
+      eventCount: realtimeCtx.eventCount,
+      refetchMissed: realtimeCtx.refetchMissed,
+    };
+  }
 
   return {
-    status,
-    lastSyncTime,
-    eventCount,
-    refetchMissed: fetchMissedEvents,
+    status: standaloneStatus,
+    lastSyncTime: standaloneLastSyncTime,
+    eventCount: standaloneEventCount,
+    refetchMissed: fetchMissedStandalone,
   };
 }

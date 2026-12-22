@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { AuthService } from "@/lib/services/authService";
 import { LeadsService } from "@/lib/services/leadsService";
+import { SyncService } from "@/lib/services/syncService";
 
 export async function POST(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -23,6 +24,14 @@ export async function POST(request: NextRequest) {
       score: body.score !== undefined ? Number(body.score) : 0,
     });
 
+    try {
+      SyncService.publish("disposition_updated", "sub_created", {
+        entityId: created.id,
+        userId: session.user.id,
+        data: { disposition_id: created.disposition_id },
+      });
+    } catch {}
+
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
     console.error("Failed to create sub-disposition:", error);
@@ -34,7 +43,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const { errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
+  const { session, errorResponse } = AuthService.requireAuth(request, "canManageDispositions");
   if (errorResponse) {
     return NextResponse.json({ error: errorResponse.error }, { status: errorResponse.status });
   }
@@ -45,6 +54,12 @@ export async function DELETE(request: NextRequest) {
     }
 
     LeadsService.deleteSubDisposition(id);
+    try {
+      SyncService.publish("disposition_updated", "sub_deleted", {
+        entityId: id,
+        userId: session.user.id,
+      });
+    } catch {}
     return NextResponse.json({ success: true, message: "Sub-disposition deleted successfully" });
   } catch (error: any) {
     console.error("Failed to delete sub-disposition:", error);

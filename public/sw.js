@@ -1,5 +1,5 @@
-// DreamDesk CRM - Service Worker v1.0.0
-const CACHE_NAME = 'dreamdesk-crm-v1';
+// DreamDesk CRM - Service Worker v2.0.0
+const CACHE_NAME = 'dreamdesk-crm-v2';
 
 const STATIC_ASSETS = [
   '/',
@@ -40,6 +40,14 @@ self.addEventListener('fetch', (event) => {
 
   // Skip non-GET requests (e.g. POST, PATCH, DELETE must go straight to network)
   if (request.method !== 'GET') {
+    return;
+  }
+
+  // Skip caching Next.js dev chunks on localhost/LAN dev hosts so HMR & rebuilds are always fresh
+  if (
+    url.pathname.startsWith('/_next/static/') &&
+    (url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.port === '3000')
+  ) {
     return;
   }
 

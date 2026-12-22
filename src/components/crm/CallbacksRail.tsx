@@ -4,6 +4,7 @@ import React from "react";
 import { PhoneCall, Check, ExternalLink, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { UnifiedTaskItem } from "@/components/crm/TasksWorkspace";
+import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
 
 interface CallbacksRailProps {
   overdue: UnifiedTaskItem[];
@@ -12,6 +13,7 @@ interface CallbacksRailProps {
   onCallLead: (leadId: number, taskId: number) => void;
   onOpenLead: (leadId: number) => void;
   onCompleteTask: (taskId: number) => void;
+  onRefresh?: () => void;
   completingTaskId?: number | null;
   dialingTaskId?: number | null;
 }
@@ -36,9 +38,15 @@ export function CallbacksRail({
   onCallLead,
   onOpenLead,
   onCompleteTask,
+  onRefresh,
   completingTaskId,
   dialingTaskId,
 }: CallbacksRailProps) {
+  useRealtimeEvent(
+    ["task_updated", "lead_updated"],
+    () => onRefresh?.(),
+    { debounceMs: 300, enabled: Boolean(onRefresh) }
+  );
   const now = new Date();
   const monthLabel = now.toLocaleDateString(undefined, {
     month: "long",

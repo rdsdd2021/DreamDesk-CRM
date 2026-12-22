@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { LeadsService } from "@/lib/services/leadsService";
 import { AuthService } from "@/lib/services/authService";
+import { SyncService } from "@/lib/services/syncService";
 
 export const dynamic = "force-dynamic";
 
@@ -90,6 +91,13 @@ export async function POST(
     });
 
     const updatedActivities = LeadsService.getLeadActivities(leadId);
+    try {
+      SyncService.publish("lead_updated", "activity_logged", {
+        entityId: leadId,
+        userId: session.user.id,
+        data: { activity_type: activity_type || "note" },
+      });
+    } catch {}
     return NextResponse.json({
       success: true,
       message: "Lead activity logged successfully",

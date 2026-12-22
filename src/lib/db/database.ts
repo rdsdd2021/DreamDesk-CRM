@@ -397,6 +397,61 @@ function initializeSchema(db: Database.Database) {
       PRIMARY KEY (campaign_id, stage_id)
     );
     CREATE INDEX IF NOT EXISTS idx_cfs_campaign ON campaign_funnel_stages(campaign_id, display_order);
+
+    CREATE TABLE IF NOT EXISTS flows (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      template_id TEXT,
+      is_default INTEGER NOT NULL DEFAULT 0,
+      temperature_thresholds_json TEXT NOT NULL DEFAULT '{"hot":70,"warm":40,"cool":15}',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS flow_stages (
+      id TEXT PRIMARY KEY,
+      flow_id TEXT NOT NULL REFERENCES flows(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      subtitle TEXT NOT NULL DEFAULT '',
+      color TEXT NOT NULL DEFAULT 'blue',
+      icon TEXT NOT NULL DEFAULT 'sparkles',
+      is_won INTEGER NOT NULL DEFAULT 0,
+      is_terminal INTEGER NOT NULL DEFAULT 0,
+      display_order INTEGER NOT NULL DEFAULT 0,
+      legacy_category_id TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_flow_stages_flow ON flow_stages(flow_id, display_order);
+
+    CREATE TABLE IF NOT EXISTS flow_outcomes (
+      id TEXT PRIMARY KEY,
+      flow_id TEXT NOT NULL REFERENCES flows(id) ON DELETE CASCADE,
+      stage_id TEXT,
+      name TEXT NOT NULL,
+      behavior TEXT NOT NULL DEFAULT 'follow_up',
+      color TEXT NOT NULL DEFAULT '#3b82f6',
+      next_stage_id TEXT,
+      score_delta INTEGER NOT NULL DEFAULT 0,
+      follow_up_preset TEXT NOT NULL DEFAULT 'none',
+      require_note INTEGER NOT NULL DEFAULT 0,
+      suppress_acquisition INTEGER NOT NULL DEFAULT 0,
+      whatsapp_intent INTEGER NOT NULL DEFAULT 0,
+      sub_dispositions_json TEXT NOT NULL DEFAULT '[]',
+      display_order INTEGER NOT NULL DEFAULT 0,
+      legacy_disposition_id TEXT,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_flow_outcomes_flow ON flow_outcomes(flow_id, stage_id, display_order);
+
+    CREATE TABLE IF NOT EXISTS flow_campaign_links (
+      flow_id TEXT NOT NULL REFERENCES flows(id) ON DELETE CASCADE,
+      campaign_id TEXT NOT NULL,
+      PRIMARY KEY (flow_id, campaign_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fcl_campaign ON flow_campaign_links(campaign_id);
   `);
 
   const abCols = db.prepare("PRAGMA table_info(assignment_batches)").all() as { name: string }[];
