@@ -826,7 +826,7 @@ function initializeSchema(db: Database.Database) {
 
     CREATE TABLE IF NOT EXISTS callsync_settings (
       id INTEGER PRIMARY KEY CHECK (id = 1),
-      api_url TEXT NOT NULL DEFAULT 'https://linkmy.in/backend/company_report.php',
+      api_url TEXT NOT NULL DEFAULT '',
       company_key TEXT,
       is_enabled INTEGER NOT NULL DEFAULT 0,
       sync_interval_seconds INTEGER NOT NULL DEFAULT 30,
@@ -887,7 +887,7 @@ function initializeSchema(db: Database.Database) {
     ["attempts_after_missed", "INTEGER"],
     ["never_attended", "INTEGER DEFAULT 0"],
     ["callback_after_sec", "INTEGER"],
-    ["source", "TEXT NOT NULL DEFAULT 'linkmy'"],
+    ["source", "TEXT NOT NULL DEFAULT 'mobile_app'"],
     ["recording_status", "TEXT NOT NULL DEFAULT 'none'"],
     ["recording_storage", "TEXT NOT NULL DEFAULT 'remote'"],
     ["recording_gdrive_file_id", "TEXT"],

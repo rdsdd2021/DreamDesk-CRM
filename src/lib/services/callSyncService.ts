@@ -219,9 +219,9 @@ export class CallSyncService {
     const db = getDatabase();
     const row = db.prepare("SELECT * FROM callsync_settings WHERE id = 1").get() as any;
     return {
-      api_url: row?.api_url || "https://linkmy.in/backend/company_report.php",
-      company_key: row?.company_key || process.env.LINKMY_COMPANY_KEY || "",
-      is_enabled: Boolean(row?.is_enabled),
+      api_url: row?.api_url || "",
+      company_key: "",
+      is_enabled: false,
       sync_interval_seconds: Math.max(15, Number(row?.sync_interval_seconds || 30)),
       last_synced_at: row?.last_synced_at || null,
       last_sync_status: row?.last_sync_status || null,
@@ -268,7 +268,7 @@ export class CallSyncService {
          is_enabled = excluded.is_enabled,
          sync_interval_seconds = excluded.sync_interval_seconds,
          updated_at = CURRENT_TIMESTAMP`
-    ).run(apiUrl || "https://linkmy.in/backend/company_report.php", companyKey, isEnabled, intervalSec);
+    ).run("", "", 0, intervalSec);
 
     if (isEnabled) {
       this.ensureAutoSyncStarted();

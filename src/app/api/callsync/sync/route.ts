@@ -11,35 +11,17 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const body = await request.json().catch(() => ({}));
-    const cfg = CallSyncService.getRawSettings();
-    if (!cfg.company_key) {
-      // Inbuilt Mobile CallSync mode: reconcile pending dispositions & relink unmatched calls
-      CallSyncService.relinkUnmatchedCalls();
-      CallSyncService.reconcileAllPendingDispositions();
-      return NextResponse.json({
-        success: true,
-        mode: "inbuilt_mobile",
-        synced: 0,
-        matched: 0,
-        unmatched: 0,
-        reconciled: true,
-      });
-    }
-
-    const onlyUserId =
-      session.user.role === "telecaller"
-        ? session.user.id
-        : body?.onlyUserId
-        ? String(body.onlyUserId)
-        : undefined;
-
-    const result = await CallSyncService.syncNow({
-      from: body?.from ? String(body.from) : undefined,
-      to: body?.to ? String(body.to) : undefined,
-      onlyUserId,
+    // Built-in Android CallSync mode: reconcile pending dispositions & relink unmatched calls
+    CallSyncService.relinkUnmatchedCalls();
+    CallSyncService.reconcileAllPendingDispositions();
+    return NextResponse.json({
+      success: true,
+      mode: "inbuilt_mobile",
+      synced: 0,
+      matched: 0,
+      unmatched: 0,
+      reconciled: true,
     });
-    return NextResponse.json({ success: true, ...result });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "CallSync failed" }, { status: 400 });
   }

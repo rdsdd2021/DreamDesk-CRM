@@ -1057,11 +1057,11 @@ export class CallAnalyticsReportService {
           COUNT(*) AS totalCalls,
           SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
           SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
-          SUM(CASE WHEN dir = 'missed' THEN 1 ELSE 0 END) AS totalMissed,
+          SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS totalMissed,
           SUM(CASE WHEN dir = 'rejected' THEN 1 ELSE 0 END) AS totalRejected,
-          SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
-          SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
-          SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
+          SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
+          SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
+          SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
           SUM(CASE WHEN dir = 'outbound' AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS outboundConnected,
           SUM(CASE WHEN dir = 'outbound' AND duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS outboundShortDrop,
           SUM(CASE WHEN dir = 'outbound' AND duration_sec = 0 THEN 1 ELSE 0 END) AS outboundUnanswered,
@@ -1069,7 +1069,7 @@ export class CallAnalyticsReportService {
           SUM(CASE WHEN COALESCE(never_attended, 0) = 1 THEN 1 ELSE 0 END) AS neverAttendedCount,
           COUNT(DISTINCT phone_digits) AS totalUniqueCalls,
           COUNT(DISTINCT CASE WHEN dir = 'outbound' THEN phone_digits END) AS totalUniqueDialled,
-          COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS totalUniqueConnected,
+          COUNT(DISTINCT CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN phone_digits END) AS totalUniqueConnected,
           COUNT(DISTINCT CASE WHEN dir = 'outbound' AND lead_id IS NOT NULL THEN lead_id END) AS leadsDialled,
           COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS totalDurationSec,
           COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
@@ -1403,11 +1403,11 @@ export class CallAnalyticsReportService {
         SUM(CASE WHEN dir = 'outbound' THEN 1 ELSE 0 END) AS totalDialled,
         SUM(CASE WHEN dir = 'inbound' THEN 1 ELSE 0 END) AS totalInbound,
         SUM(CASE WHEN dir IN ('missed', 'rejected') THEN 1 ELSE 0 END) AS totalMissed,
-        SUM(CASE WHEN duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
-        SUM(CASE WHEN duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
-        SUM(CASE WHEN duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
+        SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN 1 ELSE 0 END) AS connectedCalls,
+        SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec BETWEEN 1 AND @short_max THEN 1 ELSE 0 END) AS shortDropCalls,
+        SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec = 0 THEN 1 ELSE 0 END) AS unansweredCalls,
         COUNT(DISTINCT phone_digits) AS uniqueNumbers,
-        COUNT(DISTINCT CASE WHEN duration_sec >= @min_sec THEN phone_digits END) AS uniqueConnected,
+        COUNT(DISTINCT CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN phone_digits END) AS uniqueConnected,
         COUNT(DISTINCT CASE WHEN dir = 'outbound' AND lead_id IS NOT NULL THEN lead_id END) AS leadsDialled,
         COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS totalDurationSec,
         COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS connectedDurationSec,
@@ -2017,6 +2017,11 @@ export class CallAnalyticsReportService {
     total: number;
     page: number;
     pageSize: number;
+    summary?: {
+      totalDurationSec: number;
+      matchedCount: number;
+      unmatchedCount: number;
+    };
     rows: any[];
   } {
     const db = getDatabase();
@@ -2092,6 +2097,8 @@ export class CallAnalyticsReportService {
 
     const callModes: Record<string, string> = {
       all_calls: "All Call Logs",
+      dialled_calls: "Dialled (Outbound) Calls",
+      duration_calls: `Talk Duration Calls (>= ${MIN_CONNECTED_SEC}s)`,
       connected_calls: `Connected Calls (>= ${MIN_CONNECTED_SEC}s)`,
       short_drop_calls: `Short Drop Calls (< ${MIN_CONNECTED_SEC}s)`,
       missed_inbound: "Missed & Rejected Calls",
@@ -2103,15 +2110,20 @@ export class CallAnalyticsReportService {
       const drillConds: string[] = [];
       const callParams: Record<string, any> = { ...csParams, limit: pageSize, offset };
 
-      if (drilldownType === "connected_calls") {
+      if (drilldownType === "dialled_calls") {
+        drillConds.push("fc.dir = 'outbound'");
+      } else if (drilldownType === "duration_calls" || drilldownType === "connected_calls") {
+        drillConds.push("fc.dir IN ('outbound', 'inbound')");
         drillConds.push("fc.duration_sec >= @min_sec");
       } else if (drilldownType === "short_drop_calls") {
+        drillConds.push("fc.dir IN ('outbound', 'inbound')");
         drillConds.push("fc.duration_sec BETWEEN 1 AND @short_max");
       } else if (drilldownType === "missed_inbound") {
         drillConds.push("fc.dir IN ('missed', 'rejected')");
       } else if (drilldownType === "unmatched_calls") {
         drillConds.push("fc.lead_id IS NULL");
       } else if (drilldownType === "log_without_disp") {
+        drillConds.push("fc.dir IN ('outbound', 'inbound')");
         drillConds.push("fc.duration_sec >= @min_sec");
         drillConds.push("fc.lead_id IS NOT NULL");
         drillConds.push(`NOT EXISTS (
@@ -2146,13 +2158,17 @@ export class CallAnalyticsReportService {
       const totalRow = db
         .prepare(`
           ${filteredCallsCte}
-          SELECT COUNT(*) AS cnt
+          SELECT
+            COUNT(*) AS cnt,
+            COALESCE(SUM(CASE WHEN fc.dir IN ('outbound', 'inbound') AND fc.duration_sec >= @min_sec THEN fc.duration_sec ELSE 0 END), 0) AS totalDurationSec,
+            SUM(CASE WHEN fc.lead_id IS NOT NULL THEN 1 ELSE 0 END) AS matchedCount,
+            SUM(CASE WHEN fc.lead_id IS NULL THEN 1 ELSE 0 END) AS unmatchedCount
           FROM filtered_calls fc
           LEFT JOIN leads l ON fc.lead_id = l.id
           LEFT JOIN users u ON fc.resolved_user_id = u.id
           ${drillWhere}
         `)
-        .get(callParams) as { cnt: number } | undefined;
+        .get(callParams) as { cnt: number; totalDurationSec: number; matchedCount: number; unmatchedCount: number } | undefined;
 
       const rawRows = db
         .prepare(`
@@ -2192,7 +2208,7 @@ export class CallAnalyticsReportService {
           LEFT JOIN leads l ON fc.lead_id = l.id
           LEFT JOIN users u ON fc.resolved_user_id = u.id
           ${drillWhere}
-          ORDER BY fc.call_timestamp DESC
+          ORDER BY ${drilldownType === "duration_calls" ? "fc.duration_sec DESC, fc.call_timestamp DESC" : "fc.call_timestamp DESC"}
           LIMIT @limit OFFSET @offset
         `)
         .all(callParams) as any[];
@@ -2203,7 +2219,83 @@ export class CallAnalyticsReportService {
         total: totalRow?.cnt || 0,
         page,
         pageSize,
+        summary: {
+          totalDurationSec: totalRow?.totalDurationSec || 0,
+          matchedCount: totalRow?.matchedCount || 0,
+          unmatchedCount: totalRow?.unmatchedCount || 0,
+        },
         rows: rawRows,
+      };
+    }
+
+    // Distinct unique phone number modes (exact parity with Unique Clients / Unique Conn.)
+    if (drilldownType === "unique_numbers" || drilldownType === "unique_connected") {
+      const uConds: string[] = [];
+      const uParams: Record<string, any> = { ...csParams, limit: pageSize, offset };
+      if (drilldownType === "unique_connected") {
+        uConds.push("fc.dir IN ('outbound', 'inbound')");
+        uConds.push("fc.duration_sec >= @min_sec");
+      }
+      if (extra.callerId && extra.callerId !== "all") {
+        if (extra.callerId === "__unmapped__") {
+          uConds.push("fc.resolved_user_id IS NULL");
+        } else {
+          uConds.push("fc.resolved_user_id = @extra_caller_id");
+          uParams.extra_caller_id = extra.callerId;
+        }
+      }
+      if (extra.search && extra.search.trim()) {
+        uParams.search_like = `%${extra.search.trim().toLowerCase()}%`;
+        uConds.push(`(LOWER(COALESCE(fc.contact_number, fc.phone_digits, '')) LIKE @search_like OR LOWER(COALESCE(l.name, '')) LIKE @search_like)`);
+      }
+      const uWhere = uConds.length > 0 ? `WHERE ${uConds.join(" AND ")}` : "";
+      const uTotal = db.prepare(`
+        ${filteredCallsCte}
+        SELECT
+          COUNT(DISTINCT fc.phone_digits) AS cnt,
+          COALESCE(SUM(CASE WHEN fc.dir IN ('outbound', 'inbound') AND fc.duration_sec >= @min_sec THEN fc.duration_sec ELSE 0 END), 0) AS totalDurationSec
+        FROM filtered_calls fc
+        LEFT JOIN leads l ON fc.lead_id = l.id
+        ${uWhere}
+      `).get(uParams) as { cnt: number; totalDurationSec: number } | undefined;
+
+      const uRows = db.prepare(`
+        ${filteredCallsCte}
+        SELECT
+          MIN(fc.id) AS id,
+          MAX(fc.call_timestamp) AS callTimestamp,
+          MAX(strftime('%Y-%m-%d %H:%M:%S', datetime(fc.call_timestamp, '+330 minutes'))) AS callTimeIst,
+          'outbound' AS dir,
+          COALESCE(MAX(fc.contact_number), fc.phone_digits, '—') AS contactNumber,
+          COALESCE(MAX(u.name), MAX(fc.caller_name), 'Unmapped') AS callerName,
+          COALESCE(SUM(CASE WHEN fc.dir IN ('outbound', 'inbound') AND fc.duration_sec >= @min_sec THEN fc.duration_sec ELSE 0 END), 0) AS durationSec,
+          0 AS ringSec,
+          MAX(fc.lead_id) AS leadId,
+          MAX(l.lead_code) AS leadCode,
+          MAX(l.name) AS leadName,
+          CASE WHEN MAX(fc.lead_id) IS NULL THEN 'unmatched' ELSE 'verified' END AS verificationStatus,
+          COUNT(*) AS attemptsCount
+        FROM filtered_calls fc
+        LEFT JOIN leads l ON fc.lead_id = l.id
+        LEFT JOIN users u ON fc.resolved_user_id = u.id
+        ${uWhere}
+        GROUP BY fc.phone_digits
+        ORDER BY durationSec DESC, attemptsCount DESC
+        LIMIT @limit OFFSET @offset
+      `).all(uParams) as any[];
+
+      return {
+        mode: "calls",
+        title: drilldownType === "unique_connected" ? "Unique Connected Numbers" : "Unique Client Numbers",
+        total: uTotal?.cnt || 0,
+        page,
+        pageSize,
+        summary: {
+          totalDurationSec: uTotal?.totalDurationSec || 0,
+          matchedCount: 0,
+          unmatchedCount: 0,
+        },
+        rows: uRows,
       };
     }
 
@@ -2213,6 +2305,7 @@ export class CallAnalyticsReportService {
       won_leads: "Won / Admitted Leads",
       unlogged_leads: "Unlogged Leads (No Disposition)",
       leads_dialled: "Dialled Leads",
+      verified_leads: "Verified Dispositions",
       disp_without_log: "Dispositions Without Verified Call Log",
       mismatch_dials: "Verification Mismatch Leads",
       disposition_dialled: "Leads by Disposition",
@@ -2323,6 +2416,20 @@ export class CallAnalyticsReportService {
             : "AND fc.resolved_user_id = @extra_caller_id"
           : "";
       leadConds.push(`EXISTS (SELECT 1 FROM filtered_calls fc WHERE fc.lead_id = leads.id AND fc.dir = 'outbound' ${callerSub})`);
+    } else if (drilldownType === "verified_leads") {
+      const callerSub =
+        extra.callerId && extra.callerId !== "all" && extra.callerId !== "__system__"
+          ? "AND la.performed_by_id = @extra_caller_id"
+          : "";
+      const actExtra = actFilterConds.length > 0 ? `AND ${actFilterConds.join(" AND ")}` : "";
+      leadConds.push(`EXISTS (
+        SELECT 1 FROM lead_activities la
+        WHERE la.lead_id = leads.id
+          AND la.activity_type IN ('disposition', 'call_attempt')
+          AND la.metadata LIKE '%"call_verified":true%'
+          ${actExtra}
+          ${callerSub}
+      )`);
     } else if (drilldownType === "disp_without_log") {
       const callerSub =
         extra.callerId && extra.callerId !== "all" && extra.callerId !== "__system__"
@@ -2409,9 +2516,10 @@ export class CallAnalyticsReportService {
           SELECT
             lead_id,
             COUNT(*) AS callsCount,
-            COALESCE(SUM(duration_sec), 0) AS totalDurationSec
+            COALESCE(SUM(CASE WHEN dir IN ('outbound', 'inbound') AND duration_sec >= @min_sec THEN duration_sec ELSE 0 END), 0) AS totalDurationSec
           FROM filtered_calls
           WHERE lead_id IS NOT NULL
+            ${extra.callerId && extra.callerId !== "all" ? (extra.callerId === "__unmapped__" ? "AND resolved_user_id IS NULL" : "AND resolved_user_id = @extra_caller_id") : ""}
           GROUP BY lead_id
         )
         SELECT

@@ -146,7 +146,7 @@ export const API_CATALOG: ApiEndpointSpec[] = [
     method: "POST",
     path: "/api/callsync/sync",
     title: "Reconcile / Sync CallSync",
-    description: "Reconcile pending dispositions & relink unmatched inbuilt mobile calls (or pull legacy Linkmy logs if configured).",
+    description: "Reconcile pending dispositions & relink unmatched inbuilt mobile calls.",
     defaultBody: JSON.stringify({ days: 1 }, null, 2),
   },
   {
@@ -163,7 +163,7 @@ export const API_CATALOG: ApiEndpointSpec[] = [
     method: "POST",
     path: "/api/callsync/callers",
     title: "Map Legacy CallSync Callers",
-    description: "Optional: map legacy Linkmy caller IDs to CRM staff users.",
+    description: "Map caller IDs to CRM staff users.",
   },
   {
     id: "callsync-unmatched",

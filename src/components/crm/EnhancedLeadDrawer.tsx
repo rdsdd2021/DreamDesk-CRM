@@ -785,30 +785,6 @@ export function EnhancedLeadDrawer({
       } else if (cached && cached.scoreBreakdown === undefined) {
         fetchScoreBundle(leadId, controller.signal);
       }
-
-      // Throttled background Linkmy CallSync (skip inside native app which uses inbuilt CallSync)
-      if (!isNativeApp() && Date.now() - lastBackgroundCallSyncTs > 45_000) {
-        lastBackgroundCallSyncTs = Date.now();
-        fetch("/api/callsync/sync", { method: "POST" })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d) => {
-            if (d?.synced > 0 && activeLeadIdRef.current === leadId && !controller.signal.aborted) {
-              clearUnmatchedCallCache();
-              fetchActivities(leadId, controller.signal);
-              fetchLeadCalls({
-                leadId,
-                assignedTo: leadAssignedToRef.current,
-                signal: controller.signal,
-                forceUnmatched: true,
-                useUnmatchedCache: true,
-                isActive: (targetId) => activeLeadIdRef.current === targetId,
-                onCallsLoaded: (targetId, calls) => setLeadCacheEntry(targetId, { calls }),
-              });
-              fetchScoreBundle(leadId, controller.signal);
-            }
-          })
-          .catch(() => {});
-      }
     }, isFresh ? 0 : 75);
 
     return () => {

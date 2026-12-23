@@ -257,7 +257,7 @@ export function CallingAuditTab({
 
               <button
                 type="button"
-                onClick={() => openDrilldown("all_calls", { title: "All Dialled Calls" })}
+                onClick={() => openDrilldown("dialled_calls", { title: "All Dialled Calls" })}
                 className="group px-3.5 py-2.5 rounded-lg border border-border bg-card hover:bg-muted/30 transition-all duration-150 active:scale-[0.99] text-left space-y-0.5 cursor-pointer"
               >
                 <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
@@ -560,7 +560,7 @@ export function CallingAuditTab({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      openDrilldown("all_calls", {
+                                      openDrilldown("dialled_calls", {
                                         callerId: c.counselor_id,
                                         title: `${c.name} — Dialled Calls`,
                                       })
@@ -592,7 +592,7 @@ export function CallingAuditTab({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      openDrilldown("all_calls", {
+                                      openDrilldown("unique_numbers", {
                                         callerId: c.counselor_id,
                                         title: `${c.name} — Unique Clients`,
                                       })
@@ -608,7 +608,7 @@ export function CallingAuditTab({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      openDrilldown("connected_calls", {
+                                      openDrilldown("unique_connected", {
                                         callerId: c.counselor_id,
                                         title: `${c.name} — Unique Connected (>=5s)`,
                                       })
@@ -624,9 +624,9 @@ export function CallingAuditTab({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      openDrilldown("duration_leads", {
+                                      openDrilldown("duration_calls", {
                                         callerId: c.counselor_id,
-                                        title: `${c.name} — Talk Duration Leads`,
+                                        title: `${c.name} — Talk Duration Calls`,
                                       })
                                     }
                                     className="hover:underline text-foreground cursor-pointer"
@@ -688,7 +688,7 @@ export function CallingAuditTab({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      openDrilldown("leads_dialled", {
+                                      openDrilldown("verified_leads", {
                                         callerId: c.counselor_id,
                                         title: `${c.name} — Verified Dispositions`,
                                       })
@@ -791,7 +791,7 @@ export function CallingAuditTab({
                           <td className="py-2 px-2 text-right font-mono tabular-nums text-blue-600 dark:text-blue-400">
                             <button
                               type="button"
-                              onClick={() => openDrilldown("all_calls", { title: "All Dialled Calls" })}
+                              onClick={() => openDrilldown("dialled_calls", { title: "All Dialled Calls" })}
                               className="hover:underline cursor-pointer"
                             >
                               {reportData.callSync.totalDialled.toLocaleString()}
@@ -813,7 +813,7 @@ export function CallingAuditTab({
                           <td className="py-2 px-2 text-right font-mono tabular-nums">
                             <button
                               type="button"
-                              onClick={() => openDrilldown("all_calls", { title: "All Unique Clients" })}
+                              onClick={() => openDrilldown("unique_numbers", { title: "All Unique Clients" })}
                               className="hover:underline cursor-pointer"
                             >
                               {reportData.callSync.totalUniqueCalls.toLocaleString()}
@@ -824,7 +824,7 @@ export function CallingAuditTab({
                           <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                             <button
                               type="button"
-                              onClick={() => openDrilldown("connected_calls", { title: "All Unique Connected (>=5s)" })}
+                              onClick={() => openDrilldown("unique_connected", { title: "All Unique Connected (>=5s)" })}
                               className="hover:underline cursor-pointer"
                             >
                               {reportData.callSync.totalUniqueConnected.toLocaleString()}
@@ -835,7 +835,7 @@ export function CallingAuditTab({
                           <td className="py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() => openDrilldown("duration_leads", { title: "All Leads by Talk Duration" })}
+                              onClick={() => openDrilldown("duration_calls", { title: "All Talk Duration Calls" })}
                               className="hover:underline cursor-pointer"
                             >
                               {formatDuration(reportData.callSync.totalDurationSec)}
@@ -879,7 +879,7 @@ export function CallingAuditTab({
                           <td className="py-2 px-2 text-right font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
                             <button
                               type="button"
-                              onClick={() => openDrilldown("leads_dialled", { title: "All Verified Dispositions" })}
+                              onClick={() => openDrilldown("verified_leads", { title: "All Verified Dispositions" })}
                               className="hover:underline cursor-pointer"
                             >
                               {reportData.callSync.verifiedDispositions.toLocaleString()}

@@ -15,16 +15,6 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const refresh = request.nextUrl.searchParams.get("refresh") === "1";
-    const settings = CallSyncService.getRawSettings();
-
-    if (settings.company_key && (refresh || settings.is_enabled)) {
-      const live = await CallSyncService.testAndListCallers();
-      if (live.ok && Array.isArray(live.callers) && live.callers.length > 0) {
-        return NextResponse.json({ callers: live.callers, source: "live" });
-      }
-    }
-
     const db = getDatabase();
     const mapped = db
       .prepare(
@@ -33,7 +23,7 @@ export async function GET(request: NextRequest) {
          ORDER BY caller_name ASC`
       )
       .all();
-    return NextResponse.json({ callers: mapped, source: "cache" });
+    return NextResponse.json({ callers: mapped, source: "local" });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Failed to load callers" }, { status: 400 });
   }

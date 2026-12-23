@@ -61,6 +61,11 @@ export interface AnalyticsDrilldownResponse {
   total: number;
   page: number;
   pageSize: number;
+  summary?: {
+    totalDurationSec: number;
+    matchedCount: number;
+    unmatchedCount: number;
+  };
   rows: (AnalyticsDrilldownLeadRow | AnalyticsDrilldownCallRow)[];
 }
 
@@ -407,6 +412,13 @@ export function AnalyticsDrilldownDrawer({
             {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-primary" />}
             <span>
               {total > 0 ? `Showing ${startItem}–${endItem} of ${total}` : "0 records"}
+              {data?.summary && (
+                <span className="ml-2 text-foreground font-mono font-medium">
+                  · Total: {formatDuration(data.summary.totalDurationSec)}
+                  {(data.summary.matchedCount > 0 || data.summary.unmatchedCount > 0) &&
+                    ` (${data.summary.matchedCount} matched, ${data.summary.unmatchedCount} unmatched)`}
+                </span>
+              )}
             </span>
           </div>
         </div>
