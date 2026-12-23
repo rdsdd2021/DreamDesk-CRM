@@ -12,6 +12,7 @@ import {
   PhoneIncoming,
   ShieldCheck,
   Signal,
+  Smartphone,
 } from "lucide-react-native";
 import { useTheme } from "../context/ThemeContext";
 
@@ -30,6 +31,8 @@ interface OnboardingGraphicProps {
   hostLabel?: string;
 }
 
+const WAVE_BARS = [10, 20, 14, 28, 18, 26, 13, 24, 16, 25, 11, 19, 14];
+
 export function OnboardingGraphic({
   step,
   completed = false,
@@ -40,6 +43,7 @@ export function OnboardingGraphic({
   const floatA = useRef(new Animated.Value(0)).current;
   const floatB = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(0)).current;
+  const checkPop = useRef(new Animated.Value(completed ? 1 : 0)).current;
 
   useEffect(() => {
     const loopA = Animated.loop(
@@ -78,13 +82,13 @@ export function OnboardingGraphic({
       Animated.sequence([
         Animated.timing(pulse, {
           toValue: 1,
-          duration: 1900,
+          duration: 2000,
           easing: Easing.out(Easing.ease),
           useNativeDriver: true,
         }),
         Animated.timing(pulse, {
           toValue: 0,
-          duration: 1900,
+          duration: 2000,
           easing: Easing.in(Easing.ease),
           useNativeDriver: true,
         }),
@@ -100,90 +104,153 @@ export function OnboardingGraphic({
     };
   }, [floatA, floatB, pulse]);
 
+  useEffect(() => {
+    Animated.spring(checkPop, {
+      toValue: completed ? 1 : 0,
+      friction: 6,
+      tension: 120,
+      useNativeDriver: true,
+    }).start();
+  }, [completed, checkPop]);
+
   const yA = floatA.interpolate({ inputRange: [0, 1], outputRange: [3, -5] });
   const yB = floatB.interpolate({ inputRange: [0, 1], outputRange: [-4, 4] });
-  const scalePulse = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.95, 1.07] });
+  const scalePulse = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.07] });
+  const popScale = checkPop.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] });
 
-  const accent = completed ? colors.success : colors.primary;
-  const accentSoft = completed ? colors.successMuted : colors.primaryMuted;
+  const accent = completed ? colors.success : colors.brand;
+  const accentSoft = completed ? colors.successMuted : colors.brandMuted;
+  const surfaceBg = isDark ? "#18181f" : colors.card;
+  const backSurfaceBg = isDark ? "#121217" : colors.cardMuted;
+
   const cardShadow = isDark
-    ? { shadowColor: "#000000", shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 8 }
-    : { shadowColor: "#0f172a", shadowOpacity: 0.08, shadowRadius: 18, shadowOffset: { width: 0, height: 8 }, elevation: 5 };
+    ? {
+        shadowColor: "#000000",
+        shadowOpacity: 0.55,
+        shadowRadius: 18,
+        shadowOffset: { width: 0, height: 10 },
+        elevation: 9,
+      }
+    : {
+        shadowColor: "#0f172a",
+        shadowOpacity: 0.08,
+        shadowRadius: 20,
+        shadowOffset: { width: 0, height: 10 },
+        elevation: 5,
+      };
 
   const displayHost = (hostLabel || "dreamdesk.assistt.in")
     .replace(/^https?:\/\//i, "")
     .replace(/\/.*$/, "");
 
+  const renderCheckPop = () => {
+    if (!completed) return null;
+    return (
+      <Animated.View
+        style={[
+          styles.checkPopBadge,
+          cardShadow,
+          {
+            backgroundColor: colors.success,
+            borderColor: surfaceBg,
+            opacity: checkPop,
+            transform: [{ scale: popScale }],
+          },
+        ]}
+      >
+        <Check size={14} color="#ffffff" strokeWidth={3} />
+      </Animated.View>
+    );
+  };
+
   return (
     <View style={styles.stage}>
-      {/* Soft radial glow & dashed editorial arcs (inspired by layered UI mockups) */}
+      {/* Soft radial glow & subtle dashed arcs */}
       <Animated.View
         style={[
           styles.glowRing,
           {
             backgroundColor: accentSoft,
-            borderColor: accent + "22",
+            borderColor: accent + "28",
             transform: [{ scale: scalePulse }],
           },
         ]}
       />
-      <Svg width={290} height={190} viewBox="0 0 290 190" style={styles.arcSvg}>
+      <Svg width={300} height={186} viewBox="0 0 300 186" style={styles.arcSvg}>
         <Path
-          d="M28 148 C 72 24, 218 24, 262 148"
+          d="M28 144 C 74 22, 226 22, 272 144"
           fill="none"
           stroke={colors.borderStrong}
           strokeWidth="1.2"
           strokeDasharray="5 6"
-          opacity={isDark ? 0.65 : 0.9}
+          opacity={isDark ? 0.5 : 0.85}
         />
         <Path
-          d="M66 168 C 110 88, 180 88, 224 168"
+          d="M68 164 C 114 86, 186 86, 232 164"
           fill="none"
-          stroke={accent + "44"}
+          stroke={accent + "48"}
           strokeWidth="1.2"
           strokeDasharray="4 6"
         />
-        <Circle cx="46" cy="58" r="3" fill={accent + "66"} />
-        <Circle cx="246" cy="64" r="3.5" fill={colors.success + "77"} />
-        <Circle cx="26" cy="128" r="2.5" fill={colors.warning + "77"} />
+        <Circle cx="44" cy="54" r="3.5" fill={accent + "88"} />
+        <Circle cx="256" cy="58" r="3.5" fill={colors.success + "88"} />
+        <Circle cx="26" cy="124" r="2.5" fill={colors.primary + "66"} />
       </Svg>
 
-      {/* Step 1: Permissions — Floating Shield Card + Satellite Permission Chips */}
+      {/* Step 1: Permissions — Shield Card + Satellite Chips */}
       {step === "permissions" && (
         <View style={styles.composition}>
           <Animated.View
             style={[
               styles.chipFloatLeft,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: colors.border, transform: [{ translateY: yB }] },
+              { backgroundColor: surfaceBg, borderColor: colors.border, transform: [{ translateY: yB }] },
             ]}
           >
             <View style={[styles.microIcon, { backgroundColor: colors.primaryMuted }]}>
-              <PhoneCall size={12} color={colors.primary} />
+              <PhoneCall size={11} color={colors.primary} />
             </View>
             <Text style={[styles.chipText, { color: colors.textPrimary }]}>Call Logs</Text>
           </Animated.View>
 
           <Animated.View
             style={[
+              styles.chipFloatTopRight,
+              cardShadow,
+              { backgroundColor: surfaceBg, borderColor: colors.border, transform: [{ translateY: yA }] },
+            ]}
+          >
+            <View style={[styles.microIcon, { backgroundColor: accentSoft }]}>
+              <Smartphone size={11} color={accent} />
+            </View>
+            <Text style={[styles.chipText, { color: colors.textPrimary }]}>SIM Info</Text>
+          </Animated.View>
+
+          <Animated.View
+            style={[
               styles.chipFloatRight,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: colors.border, transform: [{ translateY: yB }] },
+              { backgroundColor: surfaceBg, borderColor: colors.border, transform: [{ translateY: yB }] },
             ]}
           >
             <View style={[styles.microIcon, { backgroundColor: colors.warningMuted }]}>
-              <Bell size={12} color={colors.warning} />
+              <Bell size={11} color={colors.warning} />
             </View>
-            <Text style={[styles.chipText, { color: colors.textPrimary }]}>Live Alerts</Text>
+            <Text style={[styles.chipText, { color: colors.textPrimary }]}>Alerts</Text>
           </Animated.View>
 
           <Animated.View
             style={[
               styles.mainCard,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: accent + "55", transform: [{ translateY: yA }] },
+              {
+                backgroundColor: surfaceBg,
+                borderColor: completed ? colors.success + "66" : accent + "50",
+                transform: [{ translateY: yA }],
+              },
             ]}
           >
+            {renderCheckPop()}
             <View style={[styles.centerBadge, { backgroundColor: accentSoft }]}>
               <ShieldCheck size={28} color={accent} />
             </View>
@@ -191,13 +258,13 @@ export function OnboardingGraphic({
               {completed ? "Access Verified" : "Privacy Guard"}
             </Text>
             <Text style={[styles.mainCardSub, { color: colors.textMuted }]}>
-              On-device filtering enabled
+              {completed ? "Work calls ready to sync" : "On-device filtering enabled"}
             </Text>
             <View style={[styles.statusBarTrack, { backgroundColor: colors.cardMuted }]}>
               <View
                 style={[
                   styles.statusBarFill,
-                  { backgroundColor: accent, width: completed ? "100%" : "45%" },
+                  { backgroundColor: accent, width: completed ? "100%" : "42%" },
                 ]}
               />
             </View>
@@ -213,7 +280,7 @@ export function OnboardingGraphic({
               styles.simCardBack,
               cardShadow,
               {
-                backgroundColor: colors.cardMuted,
+                backgroundColor: backSurfaceBg,
                 borderColor: colors.border,
                 transform: [{ rotate: "-7deg" }, { translateY: yB }],
               },
@@ -223,7 +290,9 @@ export function OnboardingGraphic({
               <Text style={[styles.simLabel, { color: colors.textMuted }]}>SIM 2 · Personal</Text>
               <Lock size={12} color={colors.textMuted} />
             </View>
-            <View style={[styles.simChipBox, { borderColor: colors.borderStrong }]} />
+            <View style={[styles.simChipBox, { borderColor: colors.borderStrong }]}>
+              <View style={[styles.simChipLine, { backgroundColor: colors.borderStrong }]} />
+            </View>
             <Text style={[styles.simFoot, { color: colors.textMuted }]}>Excluded · Private</Text>
           </Animated.View>
 
@@ -232,51 +301,83 @@ export function OnboardingGraphic({
               styles.simCardFront,
               cardShadow,
               {
-                backgroundColor: colors.card,
+                backgroundColor: surfaceBg,
                 borderColor: accent,
                 transform: [{ rotate: "3deg" }, { translateY: yA }],
               },
             ]}
           >
+            {renderCheckPop()}
             <View style={styles.simTopRow}>
               <View style={[styles.livePill, { backgroundColor: accentSoft }]}>
                 <View style={[styles.liveDot, { backgroundColor: accent }]} />
-                <Text style={[styles.livePillText, { color: accent }]}>WORK SIM</Text>
+                <Text style={[styles.livePillText, { color: accent }]}>
+                  {completed ? "LIVE SYNC" : "WORK SIM"}
+                </Text>
               </View>
               <Signal size={14} color={accent} />
             </View>
-            <View style={[styles.simChipBox, { backgroundColor: accentSoft, borderColor: accent + "66" }]} />
-            <Text style={[styles.simFootStrong, { color: colors.textPrimary }]}>Synced to CRM</Text>
+            <View
+              style={[
+                styles.simChipBox,
+                { backgroundColor: accentSoft, borderColor: accent + "66" },
+              ]}
+            >
+              <View style={[styles.simChipLine, { backgroundColor: accent + "66" }]} />
+            </View>
+            <Text style={[styles.simFootStrong, { color: colors.textPrimary }]}>
+              {completed ? "Synced to DreamDesk" : "Tap to select slot"}
+            </Text>
           </Animated.View>
         </View>
       )}
 
-      {/* Step 3: Recording — Floating Waveform Card */}
+      {/* Step 3: Recording — Elevated Waveform Player Card */}
       {step === "recording" && (
         <View style={styles.composition}>
           <Animated.View
             style={[
               styles.audioMainCard,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: colors.border, transform: [{ translateY: yA }] },
+              {
+                backgroundColor: surfaceBg,
+                borderColor: completed ? colors.success + "66" : colors.border,
+                transform: [{ translateY: yA }],
+              },
             ]}
           >
+            {renderCheckPop()}
             <View style={styles.audioHead}>
-              <View style={[styles.microIconLg, { backgroundColor: isGoogleDialer ? colors.warningMuted : accentSoft }]}>
-                <Mic size={16} color={isGoogleDialer ? colors.warning : accent} />
+              <View
+                style={[
+                  styles.microIconLg,
+                  {
+                    backgroundColor:
+                      completed ? colors.successMuted : isGoogleDialer ? colors.warningMuted : accentSoft,
+                  },
+                ]}
+              >
+                <Mic
+                  size={17}
+                  color={completed ? colors.success : isGoogleDialer ? colors.warning : accent}
+                />
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.audioTitle, { color: colors.textPrimary }]} numberOfLines={1}>
                   call_2026_connected.m4a
                 </Text>
                 <Text style={[styles.audioSub, { color: colors.textMuted }]}>
-                  {isGoogleDialer ? "Custom folder / 3rd-party" : "Auto-matched after call"}
+                  {completed
+                    ? "Folder linked · auto-matching"
+                    : isGoogleDialer
+                    ? "Custom folder / 3rd-party recorder"
+                    : "Auto-matched after every call"}
                 </Text>
               </View>
             </View>
 
             <View style={styles.waveRow}>
-              {[12, 22, 16, 30, 20, 28, 14, 24, 18, 26, 12, 20, 15].map((h, i) => (
+              {WAVE_BARS.map((h, i) => (
                 <View
                   key={i}
                   style={{
@@ -291,22 +392,34 @@ export function OnboardingGraphic({
 
             <View style={styles.audioFoot}>
               <Text style={[styles.audioMeta, { color: colors.textMuted }]}>02:14</Text>
-              <View style={[styles.livePill, { backgroundColor: colors.successMuted }]}>
-                <Check size={10} color={colors.success} />
-                <Text style={[styles.livePillText, { color: colors.success }]}>CLOUD READY</Text>
+              <View
+                style={[
+                  styles.livePill,
+                  { backgroundColor: completed ? colors.successMuted : accentSoft },
+                ]}
+              >
+                <Check size={10} color={completed ? colors.success : accent} />
+                <Text
+                  style={[
+                    styles.livePillText,
+                    { color: completed ? colors.success : accent },
+                  ]}
+                >
+                  {completed ? "FOLDER LINKED" : "CLOUD READY"}
+                </Text>
               </View>
             </View>
           </Animated.View>
         </View>
       )}
 
-      {/* Step 4: Caller ID Overlay — Minimal Phone Outline + Pop-Out Truecaller Card */}
+      {/* Step 4: Caller ID Overlay — Minimal Phone + Pop-Out Lead Card */}
       {step === "overlay" && (
         <View style={styles.composition}>
           <View
             style={[
               styles.phoneOutline,
-              { backgroundColor: colors.cardMuted, borderColor: colors.borderStrong },
+              { backgroundColor: backSurfaceBg, borderColor: colors.borderStrong },
             ]}
           >
             <View style={[styles.phoneNotch, { backgroundColor: colors.borderStrong }]} />
@@ -319,19 +432,26 @@ export function OnboardingGraphic({
             style={[
               styles.callerPopupCard,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: accent, transform: [{ translateY: yA }] },
+              {
+                backgroundColor: surfaceBg,
+                borderColor: accent,
+                transform: [{ translateY: yA }],
+              },
             ]}
           >
+            {renderCheckPop()}
             <View style={styles.callerTop}>
               <View style={[styles.avatarCircle, { backgroundColor: accentSoft }]}>
                 <Text style={[styles.avatarText, { color: accent }]}>AS</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.callerName, { color: colors.textPrimary }]}>Aarav Sharma</Text>
-                <Text style={[styles.callerMeta, { color: colors.textMuted }]}>LD-1042 · B.Tech Lead</Text>
+                <Text style={[styles.callerMeta, { color: colors.textMuted }]}>
+                  LD-1042 · B.Tech Lead
+                </Text>
               </View>
-              <View style={[styles.livePill, { backgroundColor: colors.successMuted }]}>
-                <Text style={[styles.livePillText, { color: colors.success }]}>HOT</Text>
+              <View style={[styles.livePill, { backgroundColor: colors.brandMuted }]}>
+                <Text style={[styles.livePillText, { color: colors.brand }]}>HOT</Text>
               </View>
             </View>
             <View style={[styles.callerNoteStrip, { backgroundColor: colors.cardMuted }]}>
@@ -350,20 +470,33 @@ export function OnboardingGraphic({
             style={[
               styles.mainCard,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: completed ? colors.success + "66" : colors.border, transform: [{ translateY: yA }] },
+              {
+                backgroundColor: surfaceBg,
+                borderColor: completed ? colors.success + "66" : accent + "50",
+                transform: [{ translateY: yA }],
+              },
             ]}
           >
-            <View style={[styles.centerBadge, { backgroundColor: completed ? colors.successMuted : colors.warningMuted }]}>
-              <BatteryCharging size={28} color={completed ? colors.success : colors.warning} />
+            {renderCheckPop()}
+            <View style={[styles.centerBadge, { backgroundColor: accentSoft }]}>
+              <BatteryCharging size={28} color={accent} />
             </View>
             <Text style={[styles.mainCardTitle, { color: colors.textPrimary }]}>
               {completed ? "Unrestricted" : "Stay Awake"}
             </Text>
-            <View style={styles.batteryMetaRow}>
-              <View style={[styles.liveDot, { backgroundColor: completed ? colors.success : colors.warning }]} />
+            <View style={styles.metaRow}>
+              <View style={[styles.liveDot, { backgroundColor: accent }]} />
               <Text style={[styles.mainCardSub, { color: colors.textMuted }]}>
                 {completed ? "Sync & alerts active 24/7" : "Exempt from battery saver"}
               </Text>
+            </View>
+            <View style={[styles.statusBarTrack, { backgroundColor: colors.cardMuted }]}>
+              <View
+                style={[
+                  styles.statusBarFill,
+                  { backgroundColor: accent, width: completed ? "100%" : "64%" },
+                ]}
+              />
             </View>
           </Animated.View>
         </View>
@@ -376,19 +509,26 @@ export function OnboardingGraphic({
             style={[
               styles.serverBackCard,
               cardShadow,
-              { backgroundColor: colors.cardMuted, borderColor: colors.border, transform: [{ translateY: yB }] },
+              { backgroundColor: backSurfaceBg, borderColor: colors.border, transform: [{ translateY: yB }] },
             ]}
           >
-            <Text style={[styles.serverBackText, { color: colors.textMuted }]}>dreamdesk.assistt.in</Text>
+            <Text style={[styles.serverBackText, { color: colors.textMuted }]}>
+              dreamdesk.assistt.in
+            </Text>
           </Animated.View>
 
           <Animated.View
             style={[
               styles.serverFrontCard,
               cardShadow,
-              { backgroundColor: colors.card, borderColor: accent + "66", transform: [{ translateY: yA }] },
+              {
+                backgroundColor: surfaceBg,
+                borderColor: completed ? colors.success + "66" : accent + "66",
+                transform: [{ translateY: yA }],
+              },
             ]}
           >
+            {renderCheckPop()}
             <View style={[styles.microIconLg, { backgroundColor: accentSoft }]}>
               <Globe size={18} color={accent} />
             </View>
@@ -396,10 +536,15 @@ export function OnboardingGraphic({
               <Text style={[styles.audioTitle, { color: colors.textPrimary }]} numberOfLines={1}>
                 {displayHost}
               </Text>
-              <View style={styles.batteryMetaRow}>
-                <View style={[styles.liveDot, { backgroundColor: completed ? colors.success : accent }]} />
+              <View style={styles.metaRow}>
+                <View
+                  style={[
+                    styles.liveDot,
+                    { backgroundColor: completed ? colors.success : colors.brand },
+                  ]}
+                />
                 <Text style={[styles.audioSub, { color: colors.textMuted }]}>
-                  {completed ? "Background sync live" : "Ready to connect"}
+                  {completed ? "HTTPS · Background sync live" : "HTTPS · Ready to connect"}
                 </Text>
               </View>
             </View>
@@ -412,7 +557,7 @@ export function OnboardingGraphic({
 
 const styles = StyleSheet.create({
   stage: {
-    height: 196,
+    height: 186,
     width: "100%",
     alignItems: "center",
     justifyContent: "center",
@@ -420,9 +565,9 @@ const styles = StyleSheet.create({
   },
   glowRing: {
     position: "absolute",
-    width: 148,
-    height: 148,
-    borderRadius: 74,
+    width: 146,
+    height: 146,
+    borderRadius: 73,
     borderWidth: 1,
   },
   arcSvg: {
@@ -430,15 +575,27 @@ const styles = StyleSheet.create({
   },
   composition: {
     width: "100%",
-    maxWidth: 310,
-    height: 176,
+    maxWidth: 312,
+    height: 170,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
+  checkPopBadge: {
+    position: "absolute",
+    top: -10,
+    right: -10,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2.5,
+    alignItems: "center",
+    justifyContent: "center",
+    zIndex: 10,
+  },
   mainCard: {
-    width: 210,
-    borderRadius: 20,
+    width: 212,
+    borderRadius: 22,
     borderWidth: 1.5,
     paddingVertical: 16,
     paddingHorizontal: 16,
@@ -475,52 +632,65 @@ const styles = StyleSheet.create({
   },
   chipFloatLeft: {
     position: "absolute",
-    left: 2,
-    top: 20,
+    left: 0,
+    top: 22,
     zIndex: 4,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     borderRadius: 999,
     borderWidth: 1,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+  },
+  chipFloatTopRight: {
+    position: "absolute",
+    right: 6,
+    top: 10,
+    zIndex: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
   },
   chipFloatRight: {
     position: "absolute",
-    right: 2,
-    bottom: 22,
+    right: 0,
+    bottom: 20,
     zIndex: 4,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     borderRadius: 999,
     borderWidth: 1,
-    paddingVertical: 6,
-    paddingHorizontal: 10,
+    paddingVertical: 5,
+    paddingHorizontal: 9,
   },
   chipText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: "700",
   },
   microIcon: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
   microIconLg: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   simCardBack: {
     position: "absolute",
-    left: 44,
-    top: 28,
+    left: 42,
+    top: 26,
     width: 146,
     height: 112,
     borderRadius: 18,
@@ -530,13 +700,13 @@ const styles = StyleSheet.create({
   },
   simCardFront: {
     position: "absolute",
-    right: 40,
-    bottom: 20,
-    width: 162,
-    height: 120,
+    right: 38,
+    bottom: 18,
+    width: 168,
+    height: 122,
     borderRadius: 18,
     borderWidth: 1.8,
-    padding: 12,
+    padding: 13,
     justifyContent: "space-between",
     zIndex: 3,
   },
@@ -550,17 +720,24 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   simChipBox: {
-    width: 34,
+    width: 36,
     height: 24,
     borderRadius: 6,
     borderWidth: 1.2,
+    justifyContent: "center",
+    paddingHorizontal: 4,
+  },
+  simChipLine: {
+    height: 1.5,
+    width: "100%",
+    borderRadius: 1,
   },
   simFoot: {
     fontSize: 10.5,
     fontWeight: "600",
   },
   simFootStrong: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "800",
   },
   livePill: {
@@ -582,10 +759,10 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   audioMainCard: {
-    width: 268,
-    borderRadius: 20,
-    borderWidth: 1.2,
-    padding: 14,
+    width: 274,
+    borderRadius: 22,
+    borderWidth: 1.4,
+    padding: 15,
     gap: 12,
   },
   audioHead: {
@@ -605,7 +782,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    height: 36,
+    height: 34,
     paddingHorizontal: 4,
   },
   audioFoot: {
@@ -620,7 +797,7 @@ const styles = StyleSheet.create({
   },
   phoneOutline: {
     width: 112,
-    height: 158,
+    height: 154,
     borderRadius: 22,
     borderWidth: 2,
     alignItems: "center",
@@ -642,12 +819,12 @@ const styles = StyleSheet.create({
   },
   callerPopupCard: {
     position: "absolute",
-    width: 256,
+    width: 260,
     borderRadius: 18,
     borderWidth: 1.6,
     padding: 12,
     gap: 8,
-    top: 40,
+    top: 38,
     zIndex: 5,
   },
   callerTop: {
@@ -683,18 +860,19 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
   },
-  batteryMetaRow: {
+  metaRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+    marginTop: 1,
   },
   serverBackCard: {
     position: "absolute",
-    top: 32,
-    width: 210,
+    top: 28,
+    width: 214,
     borderRadius: 16,
     borderWidth: 1,
-    paddingVertical: 12,
+    paddingVertical: 11,
     paddingHorizontal: 14,
     alignItems: "center",
   },
@@ -703,10 +881,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   serverFrontCard: {
-    width: 256,
+    width: 264,
     borderRadius: 20,
     borderWidth: 1.6,
-    padding: 14,
+    padding: 15,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,

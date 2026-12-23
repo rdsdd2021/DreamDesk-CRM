@@ -19,6 +19,14 @@ export interface NativeSimInfo {
   number: string;
 }
 
+export interface NativeRecentAccount {
+  accountId: string;
+  component: string;
+  sampleNumber: string;
+  lastCallMs: number;
+  callCount: number;
+}
+
 export interface NativeSyncHealth {
   hasCallLogPermission: boolean;
   hasPhoneStatePermission: boolean;
@@ -92,7 +100,11 @@ export interface NativeSyncConfigInput {
 
 interface CallLogSyncNativeModule {
   getDeviceBrandInfo(): NativeDeviceBrandInfo;
-  getAvailableSims(): { sims: NativeSimInfo[]; recentAccountIds: string[] };
+  getAvailableSims(): {
+    sims: NativeSimInfo[];
+    recentAccountIds: string[];
+    recentAccounts?: NativeRecentAccount[];
+  };
   configureSync(config: NativeSyncConfigInput): NativeSyncHealth;
   clearAuthAndStop(): void;
   pickRecordingFolder(): Promise<{ uri: string; displayName: string } | null>;

@@ -132,7 +132,7 @@ export default function LoginPage() {
       }
 
       if (data.sessionId && data.user) {
-        syncAuthToNative(data.sessionId, data.user);
+        syncAuthToNative(data.sessionId, data.user, "login");
       }
 
       const params = new URLSearchParams(window.location.search);

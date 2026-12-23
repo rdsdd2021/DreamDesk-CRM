@@ -165,7 +165,7 @@ export default function CRMPage() {
       setCurrentUser(data.user);
       setPermissions(data.permissions);
       if (data.sessionId) {
-        syncAuthToNative(data.sessionId, data.user);
+        syncAuthToNative(data.sessionId, data.user, "session_check");
       }
       setNeedsMorningCheckin(!data.dailyOps?.checkin?.checked_in_at);
       setDailyTarget(data.dailyOps?.target || null);

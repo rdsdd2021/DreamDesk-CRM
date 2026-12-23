@@ -4,6 +4,7 @@ import {
   AppState,
   AppStateStatus,
   BackHandler,
+  Keyboard,
   Linking,
   Platform,
   StatusBar,
@@ -34,11 +35,12 @@ import {
   unregisterPushNotifications,
   syncLocalNotificationsFallback,
 } from "../services/notifications";
+import { getSetupState } from "../services/setupState";
 import type { RootStackParamList } from "../navigation/RootNavigator";
 
 export const SERVER_PRESETS = [
   { label: "Production", url: "https://dreamdesk.assistt.in" },
-  { label: "Tunnel (Dev)", url: "https://forbes-kissing-paying-performance.trycloudflare.com" },
+  { label: "Tunnel (Dev)", url: "https://anytime-eternal-suggested-premises.trycloudflare.com" },
 ] as const;
 
 interface WebViewHandle {
@@ -89,6 +91,7 @@ interface WebBridgeMessage {
   type?: string;
   sessionId?: string;
   sessionCookie?: string;
+  source?: "login" | "session_check";
   user?: Record<string, unknown>;
   theme?: string;
   outcome?: string;
@@ -219,6 +222,9 @@ export function WebAppShellScreen() {
   const handledNotifIdsRef = useRef<Set<string>>(new Set());
   const pushRegisteredCookieRef = useRef<string | null>(null);
   const autoSetupPromptedRef = useRef(false);
+  const launchedFromDeepLinkRef = useRef(false);
+  const setupCheckTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const androidKbHeightRef = useRef(0);
   const currentServerUrlRef = useRef<string>(DEFAULT_SERVER_URL);
 
   const insets = useSafeAreaInsets();
@@ -253,8 +259,57 @@ export function WebAppShellScreen() {
     webViewRef.current?.injectJavaScript(buildStatusInjectScript(status));
   }, []);
 
+  const clearSetupCheckTimer = useCallback(() => {
+    if (setupCheckTimerRef.current) {
+      clearTimeout(setupCheckTimerRef.current);
+      setupCheckTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearSetupCheckTimer();
+    };
+  }, [clearSetupCheckTimer]);
+
+  const emitKeyboardHeightToWeb = useCallback((height: number) => {
+    const safeHeight = Math.max(0, Math.round(height));
+    webViewRef.current?.injectJavaScript(`
+      (function() {
+        try {
+          window.dispatchEvent(new CustomEvent("dreamdesk:keyboard", {
+            detail: { height: ${safeHeight} }
+          }));
+        } catch (e) {}
+      })();
+      true;
+    `);
+  }, []);
+
+  // Android keyboard listener: dispatch height to WebView without double-padding SafeAreaView
+  useEffect(() => {
+    if (Platform.OS !== "android") return undefined;
+
+    const showSub = Keyboard.addListener("keyboardDidShow", (event) => {
+      const height = Math.max(0, Math.round(event.endCoordinates?.height ?? 0));
+      androidKbHeightRef.current = height;
+      emitKeyboardHeightToWeb(height);
+    });
+
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      androidKbHeightRef.current = 0;
+      emitKeyboardHeightToWeb(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [emitKeyboardHeightToWeb]);
+
   const navigateToDeepLink = useCallback(
     (link: DeepLinkPayload) => {
+      clearSetupCheckTimer();
       // Pop CallSyncSetup modal if user tapped a push notification while in settings
       if (navigation.canGoBack()) {
         navigation.popToTop();
@@ -282,7 +337,7 @@ export function WebAppShellScreen() {
         true;
       `);
     },
-    [navigation]
+    [clearSetupCheckTimer, navigation]
   );
 
   const handleNotificationResponse = useCallback(
@@ -378,6 +433,7 @@ export function WebAppShellScreen() {
       let startUri = resolvedUrl;
       const initialLeadId = parseDreamDeskLeadUrl(initialAppUrl);
       if (initialLeadId) {
+        launchedFromDeepLinkRef.current = true;
         startUri = buildDeepLinkUrl(resolvedUrl, { leadId: initialLeadId, view: "leads" });
       } else if (lastResponse) {
         const data = lastResponse.notification.request.content.data as
@@ -393,6 +449,7 @@ export function WebAppShellScreen() {
         } else {
           const coldLink = extractDeepLink(data);
           if (coldLink) {
+            launchedFromDeepLinkRef.current = true;
             handledNotifIdsRef.current.add(lastResponse.notification.request.identifier);
             startUri = buildDeepLinkUrl(resolvedUrl, coldLink);
           }
@@ -667,12 +724,49 @@ export function WebAppShellScreen() {
                 });
                 void NativeCallSync.syncNow().then(() => pushNativeStatusToWeb());
               } else if (
+                msg.source !== "login" &&
                 !autoSetupPromptedRef.current &&
-                h &&
-                (!h.hasCallLogPermission || !h.hasPhoneStatePermission || h.workSimSlot < 0)
+                !launchedFromDeepLinkRef.current &&
+                h
               ) {
-                autoSetupPromptedRef.current = true;
-                navigation.navigate("CallSyncSetup");
+                clearSetupCheckTimer();
+                setupCheckTimerRef.current = setTimeout(() => {
+                  setupCheckTimerRef.current = null;
+                  if (
+                    autoSetupPromptedRef.current ||
+                    launchedFromDeepLinkRef.current ||
+                    !NativeCallSync.isAvailable() ||
+                    !navigation.isFocused()
+                  ) {
+                    return;
+                  }
+                  const freshHealth = NativeCallSync.checkPermissionsAndHealth();
+                  if (!freshHealth) return;
+                  const setupIncomplete =
+                    !freshHealth.hasCallLogPermission ||
+                    !freshHealth.hasPhoneStatePermission ||
+                    freshHealth.workSimSlot < 0;
+                  if (!setupIncomplete) return;
+
+                  void getSetupState().then((state) => {
+                    if (
+                      autoSetupPromptedRef.current ||
+                      launchedFromDeepLinkRef.current ||
+                      !navigation.isFocused()
+                    ) {
+                      return;
+                    }
+                    const snoozeExpired = !state.snoozeUntil || Date.now() > state.snoozeUntil;
+                    const needsPrompt =
+                      !state.completedAt ||
+                      !freshHealth.hasCallLogPermission ||
+                      !freshHealth.hasPhoneStatePermission;
+                    if (snoozeExpired && needsPrompt) {
+                      autoSetupPromptedRef.current = true;
+                      navigation.navigate("CallSyncSetup", { fromLogin: true });
+                    }
+                  });
+                }, 250);
               }
             }
           }
@@ -681,6 +775,7 @@ export function WebAppShellScreen() {
         }
 
         case "AUTH_LOGOUT": {
+          clearSetupCheckTimer();
           pushRegisteredCookieRef.current = null;
           autoSetupPromptedRef.current = false;
           setIsAuthenticated(false);
@@ -736,7 +831,7 @@ export function WebAppShellScreen() {
           break;
       }
     },
-    [handleRootBack, navigation, pushNativeStatusToWeb, setMode]
+    [clearSetupCheckTimer, handleRootBack, navigation, pushNativeStatusToWeb, setMode]
   );
 
   const handleShouldStartLoadWithRequest = useCallback(
@@ -797,15 +892,21 @@ export function WebAppShellScreen() {
     []
   );
 
-  const handleNavigationStateChange = useCallback((navState: WebViewNavigation) => {
-    canGoBackRef.current = Boolean(navState.canGoBack);
-    const urlStr = String(navState.url || "").toLowerCase();
-    const onLogin = urlStr.includes("/login");
-    setIsOnLoginPage(onLogin);
-    if (onLogin) {
-      setIsAuthenticated(false);
-    }
-  }, []);
+  const handleNavigationStateChange = useCallback(
+    (navState: WebViewNavigation) => {
+      canGoBackRef.current = Boolean(navState.canGoBack);
+      const urlStr = String(navState.url || "").toLowerCase();
+      const onLogin = urlStr.includes("/login");
+      setIsOnLoginPage(onLogin);
+      if (onLogin) {
+        clearSetupCheckTimer();
+        autoSetupPromptedRef.current = false;
+        pushRegisteredCookieRef.current = null;
+        setIsAuthenticated(false);
+      }
+    },
+    [clearSetupCheckTimer]
+  );
 
   const handleSwitchServer = useCallback(async (nextUrl: string) => {
     const trimmed = nextUrl.trim().replace(/\/+$/, "");
@@ -913,7 +1014,7 @@ export function WebAppShellScreen() {
 
       {(!isAuthenticated || isOnLoginPage || showSlowServerPill) && !hasError && (
         <TouchableOpacity
-          onPress={() => navigation.navigate("CallSyncSetup")}
+          onPress={() => navigation.navigate("CallSyncSetup", { initialStep: "server" })}
           activeOpacity={0.85}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           style={[

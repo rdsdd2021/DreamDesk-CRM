@@ -111,6 +111,7 @@ import {
 import { ApiClient } from "@/lib/api/apiClient";
 import { isNativeApp } from "@/lib/nativeBridge";
 import { useRealtimeEvent } from "@/hooks/useRealtimeEvent";
+import { useVisualViewportInset } from "@/hooks/useVisualViewportInset";
 import {
   FlowDynamicInputs,
   validateFlowInputs,
@@ -246,6 +247,22 @@ export function EnhancedLeadDrawer({
   const peekSubRef = useRef<HTMLDivElement | null>(null);
   const didSwipeHapticRef = useRef(false);
   const [isMobileOutcomeOpen, setIsMobileOutcomeOpen] = useState(false);
+  const kbInset = useVisualViewportInset();
+  const handleOutcomeFocusCapture = useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    const target = e.target;
+    if (
+      target instanceof HTMLElement &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "TEXTAREA" ||
+        target.tagName === "SELECT")
+    ) {
+      window.setTimeout(() => {
+        if (target.isConnected) {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 150);
+    }
+  }, []);
   const touchSwipeRef = useRef<{
     x: number;
     y: number;
@@ -3046,6 +3063,14 @@ export function EnhancedLeadDrawer({
           aria-modal="true"
           aria-label="Call Outcome"
           className="relative z-10 w-full max-h-[84dvh] bg-card border-t border-border rounded-t-2xl shadow-2xl flex flex-col overflow-hidden animate-sheet-up pb-[env(safe-area-inset-bottom)]"
+          style={
+            kbInset > 0
+              ? {
+                  paddingBottom: kbInset,
+                  maxHeight: `calc(100dvh - ${kbInset + 12}px)`,
+                }
+              : undefined
+          }
         >
           {/* Drag Handle */}
           <div className="w-10 h-1 rounded-full bg-muted-foreground/30 mx-auto mt-2.5 mb-1 shrink-0" />
@@ -3084,7 +3109,10 @@ export function EnhancedLeadDrawer({
                 </div>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5 overscroll-contain">
+              <div
+                onFocusCapture={handleOutcomeFocusCapture}
+                className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5 overscroll-contain"
+              >
                 <LeadAiCopilotBar
                   leadId={lead.id}
                   notesText={callNotes}
@@ -3218,7 +3246,10 @@ export function EnhancedLeadDrawer({
                 </button>
               </div>
 
-              <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 overscroll-contain">
+              <div
+                onFocusCapture={handleOutcomeFocusCapture}
+                className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 overscroll-contain"
+              >
                 {selectedDispObj.sub_dispositions && selectedDispObj.sub_dispositions.length > 0 && (
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
@@ -3426,7 +3457,7 @@ export function EnhancedLeadDrawer({
         const dialogDisp = selectedDispObj || lastDispObj;
         if (!dialogDisp) return null;
         return (
-        <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md max-h-[85vh] flex flex-col rounded-lg border border-border shadow-lg">
+        <DialogContent className="p-0 gap-0 w-[calc(100%-1.5rem)] max-w-md max-h-[85dvh] flex flex-col rounded-lg border border-border shadow-lg">
           <DialogHeader className="px-4 py-3 border-b border-border shrink-0 text-left bg-card">
             <DialogTitle className="text-sm font-semibold text-foreground pr-8">
               {dialogDisp.name}

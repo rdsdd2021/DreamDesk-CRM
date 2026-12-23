@@ -18,13 +18,27 @@ data class SimInfo(
   val number: String
 )
 
+data class RecentAccountInfo(
+  val accountId: String,
+  val component: String,
+  val sampleNumber: String,
+  val lastCallMs: Long,
+  val callCount: Int
+)
+
 object SimMatcher {
 
   private val EXTRA_SIM_COLUMNS = listOf("simid", "subscription_id", "sub_id", "phone_account_id")
+  private val VOIP_KEYWORDS = listOf("tachyon", "duo", "meet", "whatsapp", "telegram", "skype", "viber")
 
-  fun getActiveSims(context: Context): Pair<List<SimInfo>, List<String>> {
+  fun isVoipAccount(componentName: String?): Boolean {
+    if (componentName.isNullOrBlank()) return false
+    val lower = componentName.trim().lowercase()
+    return VOIP_KEYWORDS.any { lower.contains(it) }
+  }
+
+  internal fun getActiveSimList(context: Context): List<SimInfo> {
     val sims = mutableListOf<SimInfo>()
-    val recentAccountIds = linkedSetOf<String>()
 
     val hasPhoneState = ContextCompat.checkSelfPermission(
       context, Manifest.permission.READ_PHONE_STATE
@@ -61,36 +75,90 @@ object SimMatcher {
       }
     }
 
+    return sims.sortedBy { it.slotIndex }
+  }
+
+  private data class AccBuilder(
+    val accountId: String,
+    var component: String,
+    var sampleNumber: String,
+    var lastCallMs: Long,
+    var callCount: Int
+  )
+
+  fun getRecentAccounts(context: Context): List<RecentAccountInfo> {
     val hasCallLog = ContextCompat.checkSelfPermission(
       context, Manifest.permission.READ_CALL_LOG
     ) == PackageManager.PERMISSION_GRANTED
 
-    if (hasCallLog) {
-      try {
-        val cursor = context.contentResolver.query(
-          CallLog.Calls.CONTENT_URI,
-          null,
-          null,
-          null,
-          "${CallLog.Calls.DATE} DESC"
-        )
-        cursor?.use { c ->
-          var count = 0
-          val acctIdx = c.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
-          while (c.moveToNext() && count < 30) {
-            count++
-            if (acctIdx >= 0) {
-              val v = c.getString(acctIdx)?.trim()
-              if (!v.isNullOrBlank()) recentAccountIds.add(v)
-            }
+    if (!hasCallLog) return emptyList()
+
+    val grouped = linkedMapOf<String, AccBuilder>()
+    try {
+      val cursor = context.contentResolver.query(
+        CallLog.Calls.CONTENT_URI,
+        null,
+        null,
+        null,
+        "${CallLog.Calls.DATE} DESC"
+      )
+      cursor?.use { c ->
+        var cellularScanned = 0
+        var totalScanned = 0
+        val acctIdx = c.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_ID)
+        val compIdx = c.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME)
+        val numIdx = c.getColumnIndex(CallLog.Calls.NUMBER)
+        val dateIdx = c.getColumnIndex(CallLog.Calls.DATE)
+        while (c.moveToNext() && cellularScanned < 50 && totalScanned < 500) {
+          totalScanned++
+          val comp = if (compIdx >= 0) c.getString(compIdx)?.trim() ?: "" else ""
+          if (isVoipAccount(comp)) continue
+
+          cellularScanned++
+          val acctId = if (acctIdx >= 0) c.getString(acctIdx)?.trim() ?: "" else ""
+          if (acctId.isBlank()) continue
+
+          val number = if (numIdx >= 0) c.getString(numIdx)?.trim() ?: "" else ""
+          val dateMs = if (dateIdx >= 0) c.getLong(dateIdx) else 0L
+
+          val existing = grouped[acctId]
+          if (existing == null) {
+            grouped[acctId] = AccBuilder(
+              accountId = acctId,
+              component = comp,
+              sampleNumber = number,
+              lastCallMs = dateMs,
+              callCount = 1
+            )
+          } else {
+            existing.callCount++
+            if (existing.component.isBlank() && comp.isNotBlank()) existing.component = comp
+            if (existing.sampleNumber.isBlank() && number.isNotBlank()) existing.sampleNumber = number
+            if (dateMs > existing.lastCallMs) existing.lastCallMs = dateMs
           }
         }
-      } catch (_: Exception) {
-        // ignore
       }
+    } catch (_: Exception) {
+      // ignore
     }
 
-    return Pair(sims.sortedBy { it.slotIndex }, recentAccountIds.toList())
+    return grouped.values
+      .map {
+        RecentAccountInfo(
+          accountId = it.accountId,
+          component = it.component,
+          sampleNumber = it.sampleNumber,
+          lastCallMs = it.lastCallMs,
+          callCount = it.callCount
+        )
+      }
+      .sortedByDescending { it.lastCallMs }
+  }
+
+  fun getActiveSims(context: Context): Pair<List<SimInfo>, List<String>> {
+    val sims = getActiveSimList(context)
+    val recentAccountIds = getRecentAccounts(context).map { it.accountId }
+    return Pair(sims, recentAccountIds)
   }
 
   private fun normalizeIcc(raw: String): String {
@@ -108,12 +176,26 @@ object SimMatcher {
     prefs: SyncPrefs,
     recordSkippedDiag: Boolean = true
   ): Boolean {
+    // Always reject non-cellular VoIP calls first without polluting skippedSimCount.
+    val compIdx = cursor.getColumnIndex(CallLog.Calls.PHONE_ACCOUNT_COMPONENT_NAME)
+    val compName = if (compIdx >= 0) cursor.getString(compIdx) else null
+    if (isVoipAccount(compName)) {
+      return false
+    }
+
     if (!prefs.hasWorkSimConfigured()) {
       return true
     }
 
-    val (sims, _) = getActiveSims(context)
+    val sims = getActiveSimList(context)
     val isDualSim = sims.size >= 2
+    val otherActiveSubIds = sims
+      .filter { sim ->
+        if (prefs.workSimSubId >= 0) sim.subscriptionId != prefs.workSimSubId
+        else sim.slotIndex != prefs.workSimSlot
+      }
+      .map { it.subscriptionId.toString() }
+      .toSet()
 
     val candidates = mutableListOf<String>()
     for (colName in EXTRA_SIM_COLUMNS) {
@@ -167,8 +249,9 @@ object SimMatcher {
         }
       }
 
-      // 4. Some OEMs write slot index "0" / "1" directly in PHONE_ACCOUNT_ID or simid
-      if (targetSlot.isNotEmpty() && (raw == targetSlot || raw.equals("SIM${prefs.workSimSlot + 1}", ignoreCase = true))) {
+      // 4. Some OEMs write slot index "0" / "1" directly in PHONE_ACCOUNT_ID or simid.
+      // Avoid collision when another active SIM's subscriptionId equals targetSlot.
+      if (targetSlot.isNotEmpty() && ((raw == targetSlot && raw !in otherActiveSubIds) || raw.equals("SIM${prefs.workSimSlot + 1}", ignoreCase = true))) {
         return true
       }
 

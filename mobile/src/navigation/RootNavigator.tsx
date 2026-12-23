@@ -7,7 +7,12 @@ import { CallSyncSetupScreen } from "../screens/CallSyncSetupScreen";
 
 export type RootStackParamList = {
   WebAppShell: undefined;
-  CallSyncSetup: undefined;
+  CallSyncSetup:
+    | {
+        initialStep?: "permissions" | "sim" | "recording" | "overlay" | "battery" | "server";
+        fromLogin?: boolean;
+      }
+    | undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -46,8 +51,7 @@ export function RootNavigator() {
           component={CallSyncSetupScreen}
           options={{
             presentation: "modal",
-            title: "Call Sync & Work SIM",
-            headerBackTitle: "Close",
+            headerShown: false,
           }}
         />
       </Stack.Navigator>

@@ -27,8 +27,10 @@ export interface NativeAuthUser {
   role: string;
 }
 
+export type NativeAuthSyncSource = "login" | "session_check";
+
 export type NativeBridgeMessage =
-  | { type: "AUTH_SYNC"; sessionId: string; user: NativeAuthUser }
+  | { type: "AUTH_SYNC"; sessionId: string; user: NativeAuthUser; source?: NativeAuthSyncSource }
   | { type: "AUTH_LOGOUT" }
   | { type: "OPEN_CALLSYNC_SETUP" }
   | { type: "SYNC_NOW" }
@@ -81,7 +83,11 @@ export function postToNative(message: NativeBridgeMessage): boolean {
   }
 }
 
-export function syncAuthToNative(sessionId: string | undefined | null, user: NativeAuthUser | undefined | null): boolean {
+export function syncAuthToNative(
+  sessionId: string | undefined | null,
+  user: NativeAuthUser | undefined | null,
+  source?: NativeAuthSyncSource
+): boolean {
   if (!sessionId || !user?.id || !isNativeApp()) return false;
   return postToNative({
     type: "AUTH_SYNC",
@@ -92,6 +98,7 @@ export function syncAuthToNative(sessionId: string | undefined | null, user: Nat
       email: user.email,
       role: user.role,
     },
+    ...(source ? { source } : {}),
   });
 }
 

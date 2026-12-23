@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { StatusDotBadge } from "@/components/ui/StatusDotBadge";
 import { WhatsAppTemplateBubblePreview } from "@/components/crm/WhatsAppTemplateBubblePreview";
 import { WhatsAppAiCopilotPanel } from "@/components/crm/WhatsAppAiCopilotPanel";
+import { useVisualViewportInset } from "@/hooks/useVisualViewportInset";
 import { Clock, Loader2, Lock, Send, Sparkles } from "lucide-react";
 
 function parseWaTimestamp(val?: string | number | null): Date {
@@ -68,6 +69,18 @@ export function WhatsAppChatPanel({
   const [aiError, setAiError] = useState<string | null>(null);
   const [showAiPanel, setShowAiPanel] = useState(false);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const kbInset = useVisualViewportInset();
+  const handleComposerFieldFocus = useCallback(
+    (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const target = e.currentTarget;
+      window.setTimeout(() => {
+        if (target.isConnected) {
+          target.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }
+      }, 150);
+    },
+    []
+  );
 
   const windowStatus = useMemo(() => {
     if (provider === "evolution") {
@@ -485,6 +498,7 @@ export function WhatsAppChatPanel({
             rows={compact ? 3 : 4}
             value={freeText}
             onChange={(e) => setFreeText(e.target.value)}
+            onFocus={handleComposerFieldFocus}
             placeholder="Write a WhatsApp message..."
             className="text-xs rounded-lg border-border shadow-none"
           />
@@ -563,6 +577,7 @@ export function WhatsAppChatPanel({
                                 onChange={(e) =>
                                   setVarValues((prev) => ({ ...prev, [v.name]: e.target.value }))
                                 }
+                                onFocus={handleComposerFieldFocus}
                                 placeholder={`Value for {{${v.name}}}`}
                                 className="h-7 text-xs bg-background border-border shadow-none flex-1 min-w-0"
                               />
@@ -606,6 +621,7 @@ export function WhatsAppChatPanel({
                         <Input
                           value={mediaOverrideUrl}
                           onChange={(e) => setMediaOverrideUrl(e.target.value)}
+                          onFocus={handleComposerFieldFocus}
                           placeholder={selectedTemplate.header_content || "https://... or Media ID"}
                           className="h-7 text-xs font-mono bg-background border-border shadow-none"
                         />
@@ -638,6 +654,7 @@ export function WhatsAppChatPanel({
         className={`bg-muted/30 border-t border-border flex items-center justify-end gap-2 shrink-0 ${
           compact ? "px-3 py-2" : "px-4 py-2.5"
         }`}
+        style={kbInset > 0 ? { paddingBottom: kbInset } : undefined}
       >
         {onClose && (
           <Button

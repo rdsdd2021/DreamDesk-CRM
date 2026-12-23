@@ -78,6 +78,16 @@ module.exports = function withCallLogSync(config) {
     const application = manifest.application?.[0];
     if (!application) return modConfig;
 
+    const activities = application.activity;
+    if (Array.isArray(activities) && activities.length > 0) {
+      const mainActivity =
+        activities.find((a) => a?.$?.["android:name"] === ".MainActivity") || activities[0];
+      if (mainActivity) {
+        mainActivity.$ = mainActivity.$ || {};
+        mainActivity.$["android:windowSoftInputMode"] = "adjustResize";
+      }
+    }
+
     ensureReceiver(application, {
       $: {
         "android:name": "expo.modules.calllogsync.PhoneStateReceiver",

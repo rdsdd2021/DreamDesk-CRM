@@ -79,7 +79,8 @@ class CallLogSyncModule : Module() {
     }
 
     Function("getAvailableSims") {
-      val (sims, recentAccountIds) = SimMatcher.getActiveSims(ctx)
+      val sims = SimMatcher.getActiveSimList(ctx)
+      val recentAccounts = SimMatcher.getRecentAccounts(ctx)
       mapOf(
         "sims" to sims.map {
           mapOf(
@@ -91,7 +92,16 @@ class CallLogSyncModule : Module() {
             "number" to it.number
           )
         },
-        "recentAccountIds" to recentAccountIds
+        "recentAccountIds" to recentAccounts.map { it.accountId },
+        "recentAccounts" to recentAccounts.map {
+          mapOf(
+            "accountId" to it.accountId,
+            "component" to it.component,
+            "sampleNumber" to it.sampleNumber,
+            "lastCallMs" to it.lastCallMs.toDouble(),
+            "callCount" to it.callCount
+          )
+        }
       )
     }
 

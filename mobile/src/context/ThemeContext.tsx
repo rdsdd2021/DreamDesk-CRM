@@ -5,6 +5,8 @@ export type ThemeMode = "light" | "dark";
 
 export interface ThemePalette {
   mode: ThemeMode;
+  brand: string;
+  brandMuted: string;
   primary: string;
   primaryLight: string;
   primaryMuted: string;
@@ -29,8 +31,12 @@ export interface ThemePalette {
   white: string;
 }
 
+export type ThemeColors = ThemePalette;
+
 export const DARK_PALETTE: ThemePalette = {
   mode: "dark",
+  brand: "#fb7d39",
+  brandMuted: "rgba(251, 125, 57, 0.16)",
   primary: "#2563eb",
   primaryLight: "#60a5fa",
   primaryMuted: "rgba(37, 99, 235, 0.16)",
@@ -57,6 +63,8 @@ export const DARK_PALETTE: ThemePalette = {
 
 export const LIGHT_PALETTE: ThemePalette = {
   mode: "light",
+  brand: "#f26b21",
+  brandMuted: "rgba(242, 107, 33, 0.12)",
   primary: "#2563eb",
   primaryLight: "#1d4ed8",
   primaryMuted: "rgba(37, 99, 235, 0.10)",
