@@ -7,6 +7,7 @@ import { WebhookService } from "@/lib/services/webhookService";
 import { FlowService } from "@/lib/services/flowService";
 import { SyncService } from "@/lib/services/syncService";
 import { WhatsappService } from "@/lib/services/whatsappService";
+import { evaluateCallLogRule } from "@/types/flow";
 import { getDatabase } from "@/lib/db/database";
 
 const ALLOWED_LINKABLE_ACTIVITY_TYPES = new Set(["call", "whatsapp", "communication", "voice_broadcast"]);
@@ -345,6 +346,80 @@ export async function POST(
       }
     }
 
+    // Flow Studio Call-Log Eligibility Gate (block or warn based on direction/duration/ring/CallSync presence)
+    const preSubName =
+      typeof body?.sub_disposition_name === "string"
+        ? body.sub_disposition_name
+        : null;
+    const overrideRequested = Boolean(body?.override_call_log_rule);
+    let callLogRuleMeta: { status: "warn" | "overridden"; reason: string } | null = null;
+    const preResolvedFlow = FlowService.resolveActionForDispositionLog(
+      lead.campaign_id,
+      disposition_id || null,
+      preSubName
+    );
+    if (preResolvedFlow?.effective.call_log_rule?.enabled) {
+      let targetCallRow: {
+        call_type?: string | null;
+        duration_sec?: number | null;
+        ring_sec?: number | null;
+      } | null = null;
+      if (resolvedCallLogId !== null) {
+        targetCallRow =
+          (db
+            .prepare(
+              `SELECT call_type, duration_sec, ring_sec FROM callsync_logs WHERE id = ?`
+            )
+            .get(resolvedCallLogId) as {
+            call_type?: string | null;
+            duration_sec?: number | null;
+            ring_sec?: number | null;
+          } | undefined) || null;
+      } else {
+        targetCallRow =
+          (db
+            .prepare(
+              `SELECT call_type, duration_sec, ring_sec FROM callsync_logs
+               WHERE lead_id = ?
+               ORDER BY call_timestamp DESC, id DESC LIMIT 1`
+            )
+            .get(leadId) as {
+            call_type?: string | null;
+            duration_sec?: number | null;
+            ring_sec?: number | null;
+          } | undefined) || null;
+      }
+
+      const evalRes = evaluateCallLogRule(
+        preResolvedFlow.effective.call_log_rule,
+        targetCallRow,
+        {
+          userRole: session.user.role,
+          callSource: normalizedCallSource,
+          overrideRequested,
+        }
+      );
+
+      if (!evalRes.allowed) {
+        return NextResponse.json(
+          {
+            error: evalRes.reason || "This disposition is not allowed for this call log.",
+            call_log_rule_blocked: true,
+            can_override: evalRes.canOverride,
+          },
+          { status: 400 }
+        );
+      }
+
+      if (evalRes.mode === "warn" && evalRes.reason) {
+        callLogRuleMeta = {
+          status:
+            overrideRequested && evalRes.canOverride ? "overridden" : "warn",
+          reason: evalRes.reason,
+        };
+      }
+    }
+
     const updatedLead = LeadsService.updateLeadDisposition(
       leadId,
       disposition_id !== undefined ? disposition_id : null,
@@ -382,6 +457,10 @@ export async function POST(
           meta.call_source = normalizedCallSource;
           if (normalizedOtherChannel) meta.other_phone_channel = normalizedOtherChannel;
           if (resolvedLinkedActivityId !== null) meta.linked_activity_id = resolvedLinkedActivityId;
+          if (callLogRuleMeta) {
+            meta.call_log_rule_status = callLogRuleMeta.status;
+            meta.call_log_rule_reason = callLogRuleMeta.reason;
+          }
           db.prepare("UPDATE lead_activities SET metadata = ? WHERE id = ?").run(
             JSON.stringify(meta),
             latestDisp.id

@@ -17,6 +17,8 @@ import {
   type SimpleTemplateOpt,
   type SimpleUserOpt,
 } from "./LinkedActionsFields";
+import { CallLogRuleEditor } from "./CallLogRuleEditor";
+import { formatCallLogRuleSummary } from "@/types/flow";
 import {
   FUNNEL_COLOR_OPTIONS,
   FUNNEL_ICON_OPTIONS,
@@ -765,6 +767,16 @@ export function FlowEditorDrawer({
                 })}
               </div>
 
+              {/* Call-Log Eligibility Gate (Direction, Duration, Ring, Enforcement) */}
+              <div className="pt-3 border-t border-border/70">
+                <CallLogRuleEditor
+                  rule={selectedOutcome.call_log_rule}
+                  onChange={(nextRule) =>
+                    onUpdateOutcome(selectedOutcome.id, { call_log_rule: nextRule })
+                  }
+                />
+              </div>
+
               {/* Linked Actions (Campaign, Assign User, WhatsApp, Tags) */}
               <div className="pt-3 border-t border-border/70 space-y-2">
                 <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
@@ -837,6 +849,11 @@ export function FlowEditorDrawer({
                         if (sub.require_note) overrideTags.push("Note");
                         if (sub.whatsapp_intent) overrideTags.push("WA");
                         if (sub.suppress_acquisition) overrideTags.push("Suppress");
+                        if (sub.call_log_rule?.enabled) {
+                          overrideTags.push(
+                            formatCallLogRuleSummary(sub.call_log_rule) || "Call Gate"
+                          );
+                        }
                         if (subInputs.length > 0) overrideTags.push(`${subInputs.length} input${subInputs.length > 1 ? "s" : ""}`);
 
                         return (
@@ -996,6 +1013,17 @@ export function FlowEditorDrawer({
                                       </button>
                                     );
                                   })}
+                                </div>
+
+                                <div className="pt-2 border-t border-border/60">
+                                  <CallLogRuleEditor
+                                    isSubOverride
+                                    parentRule={selectedOutcome.call_log_rule}
+                                    rule={sub.call_log_rule}
+                                    onChange={(nextRule) =>
+                                      handleUpdateSubConfig(sub.name, { call_log_rule: nextRule })
+                                    }
+                                  />
                                 </div>
 
                                 <div className="pt-2 border-t border-border/60 space-y-1.5">

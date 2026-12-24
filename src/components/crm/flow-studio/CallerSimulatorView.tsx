@@ -8,7 +8,9 @@ import {
   FlowOutcome,
   LeadTemperature,
   computeTemperature,
+  evaluateCallLogRule,
   resolveEffectiveOutcomeAction,
+  type CallLogDirectionOption,
 } from "@/types/flow";
 import {
   getFunnelColorClasses,
@@ -117,6 +119,9 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
   const [selectedSubChip, setSelectedSubChip] = useState<Record<string, string>>(
     {}
   );
+  const [simCallDir, setSimCallDir] = useState<"none" | CallLogDirectionOption>("outbound");
+  const [simCallDur, setSimCallDur] = useState<number>(45);
+  const [simCallRing, setSimCallRing] = useState<string>("");
 
   // Keep current stage valid if stages were edited/deleted
   const currentStage = useMemo(() => {
@@ -160,6 +165,21 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
   const handleTapOutcome = (oc: FlowOutcome) => {
     const chosenSub = selectedSubChip[oc.id] || null;
     const effective = resolveEffectiveOutcomeAction(oc, chosenSub);
+    const simCallLog =
+      simCallDir === "none"
+        ? null
+        : {
+            call_type: simCallDir,
+            duration_sec: simCallDur,
+            ring_sec: simCallRing === "" ? null : Number(simCallRing),
+          };
+    const ruleCheck = evaluateCallLogRule(effective.call_log_rule, simCallLog, {
+      userRole: "telecaller",
+      callSource: "callsync",
+    });
+    if (!ruleCheck.allowed) {
+      return;
+    }
 
     const nextScore = Math.max(0, Math.min(100, current.score + effective.score_delta));
     const nextStageObj = effective.next_stage_id
@@ -388,6 +408,46 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
             )}
           </div>
 
+          {/* Simulated Call Log Tester */}
+          <div className="px-3.5 py-2.5 border-b border-border/60 bg-muted/30 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Simulated Call Log
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              <select
+                value={simCallDir}
+                onChange={(e) => setSimCallDir(e.target.value as "none" | CallLogDirectionOption)}
+                className="h-7 rounded-md border border-border bg-card px-1.5 text-[11px]"
+              >
+                <option value="none">No log</option>
+                <option value="outbound">Outbound</option>
+                <option value="inbound">Inbound</option>
+                <option value="missed">Missed</option>
+                <option value="rejected">Rejected</option>
+              </select>
+              <input
+                type="number"
+                min={0}
+                disabled={simCallDir === "none"}
+                value={simCallDur}
+                onChange={(e) => setSimCallDur(Math.max(0, Number(e.target.value) || 0))}
+                placeholder="Dur (s)"
+                title="Duration in seconds"
+                className="h-7 rounded-md border border-border bg-card px-2 text-[11px] font-mono disabled:opacity-40"
+              />
+              <input
+                type="number"
+                min={0}
+                disabled={simCallDir === "none"}
+                value={simCallRing}
+                onChange={(e) => setSimCallRing(e.target.value)}
+                placeholder="Ring (s)"
+                title="Ring seconds (optional)"
+                className="h-7 rounded-md border border-border bg-card px-2 text-[11px] font-mono disabled:opacity-40"
+              />
+            </div>
+          </div>
+
           {/* 1-Tap Outcome Buttons */}
           <div className="p-4 space-y-3 max-h-[380px] overflow-y-auto bg-muted/15 flex-1">
             {stageOutcomes.length > 0 && (
@@ -400,15 +460,36 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
                   const targetIdx = oc.next_stage_id
                     ? flow.stages.findIndex((s) => s.id === oc.next_stage_id)
                     : -1;
+                  const chosenSub = selectedSubChip[oc.id] || null;
+                  const eff = resolveEffectiveOutcomeAction(oc, chosenSub);
+                  const gateRes = evaluateCallLogRule(
+                    eff.call_log_rule,
+                    simCallDir === "none"
+                      ? null
+                      : {
+                          call_type: simCallDir,
+                          duration_sec: simCallDur,
+                          ring_sec: simCallRing === "" ? null : Number(simCallRing),
+                        },
+                    { userRole: "telecaller", callSource: "callsync" }
+                  );
                   return (
                     <div
                       key={oc.id}
-                      className="rounded-xl border border-border/80 bg-card p-2.5 space-y-1.5 shadow-2xs"
+                      className={cn(
+                        "rounded-xl border bg-card p-2.5 space-y-1.5 shadow-2xs transition-opacity",
+                        gateRes.mode === "block"
+                          ? "border-rose-500/40 opacity-65"
+                          : gateRes.mode === "warn"
+                          ? "border-amber-500/40"
+                          : "border-border/80"
+                      )}
                     >
                       <button
                         type="button"
+                        disabled={gateRes.mode === "block"}
                         onClick={() => handleTapOutcome(oc)}
-                        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
+                        className="w-full flex items-center justify-between gap-2 text-left cursor-pointer disabled:cursor-not-allowed group"
                       >
                         <span className="flex items-center gap-2 min-w-0">
                           <span
@@ -422,6 +503,16 @@ export function CallerSimulatorView({ flow }: CallerSimulatorViewProps) {
                           </span>
                         </span>
                         <span className="flex items-center gap-1 shrink-0">
+                          {gateRes.mode === "block" && (
+                            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-600">
+                              Blocked
+                            </span>
+                          )}
+                          {gateRes.mode === "warn" && (
+                            <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700">
+                              Warn
+                            </span>
+                          )}
                           <span
                             className={cn(
                               "text-[10px] font-mono font-bold",

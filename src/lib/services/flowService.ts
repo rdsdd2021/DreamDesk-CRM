@@ -6,6 +6,7 @@ import {
   DEFAULT_TEMPERATURE_THRESHOLDS,
   FlowBehaviorCategory,
   FlowBlueprint,
+  FlowCallLogRule,
   FlowInputRequirement,
   FlowLinkedActions,
   FlowOutcome,
@@ -134,8 +135,19 @@ interface DbOutcomeRow {
   inputs_json?: string | null;
   sub_configs_json?: string | null;
   actions_json?: string | null;
+  call_log_rule_json?: string | null;
   display_order: number;
   legacy_disposition_id: string | null;
+}
+
+function parseCallLogRuleJson(raw?: string | null): FlowCallLogRule | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as FlowCallLogRule) : null;
+  } catch {
+    return null;
+  }
 }
 
 function parseActionsJson(raw?: string | null): FlowLinkedActions {
@@ -223,6 +235,7 @@ function mapOutcomeRow(r: DbOutcomeRow): FlowOutcome {
     whatsapp_intent: Boolean(r.whatsapp_intent),
     sub_dispositions: parseSubDispositions(r.sub_dispositions_json),
     actions: parseActionsJson(r.actions_json),
+    call_log_rule: parseCallLogRuleJson(r.call_log_rule_json),
     inputs: parseInputsJson(r.inputs_json),
     sub_disposition_configs: parseSubConfigsJson(r.sub_configs_json),
     display_order: Number(r.display_order || 0),
@@ -510,6 +523,7 @@ export class FlowService {
         suppress_acquisition: oc.suppress_acquisition,
         whatsapp_intent: oc.whatsapp_intent,
         actions: oc.actions || {},
+        call_log_rule: oc.call_log_rule || null,
         inputs: oc.inputs || [],
         sub_disposition_configs: oc.sub_disposition_configs || [],
       };
@@ -821,8 +835,8 @@ export class FlowService {
             `INSERT INTO flow_outcomes
              (id, flow_id, stage_id, name, behavior, color, next_stage_id, score_delta,
               follow_up_preset, require_note, suppress_acquisition, whatsapp_intent,
-              sub_dispositions_json, actions_json, inputs_json, sub_configs_json, display_order, legacy_disposition_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+              sub_dispositions_json, actions_json, call_log_rule_json, inputs_json, sub_configs_json, display_order, legacy_disposition_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           );
           payload.outcomes.forEach((oc, idx) => {
             const ocId = String(oc.id || genId("out")).trim();
@@ -855,6 +869,10 @@ export class FlowService {
                   .filter(Boolean)
               : subConfigs.map((c) => c.name);
             const actions = oc.actions && typeof oc.actions === "object" ? oc.actions : {};
+            const callLogRule =
+              oc.call_log_rule && typeof oc.call_log_rule === "object"
+                ? JSON.stringify(oc.call_log_rule)
+                : null;
             const inputs = Array.isArray(oc.inputs) ? oc.inputs : [];
             const legacyDispId =
               oc.legacy_disposition_id !== undefined
@@ -875,6 +893,7 @@ export class FlowService {
               oc.whatsapp_intent ? 1 : 0,
               JSON.stringify(subDisps),
               JSON.stringify(actions),
+              callLogRule,
               JSON.stringify(inputs),
               JSON.stringify(subConfigs),
               Number(oc.display_order ?? idx),
@@ -979,8 +998,8 @@ export class FlowService {
           `INSERT INTO flow_outcomes
            (id, flow_id, stage_id, name, behavior, color, next_stage_id, score_delta,
             follow_up_preset, require_note, suppress_acquisition, whatsapp_intent,
-            sub_dispositions_json, actions_json, inputs_json, sub_configs_json, display_order)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            sub_dispositions_json, actions_json, call_log_rule_json, inputs_json, sub_configs_json, display_order)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         source.outcomes.forEach((oc, idx) => {
           const remappedSubs = (oc.sub_disposition_configs || []).map((cfg) => ({
@@ -1006,6 +1025,7 @@ export class FlowService {
             oc.whatsapp_intent ? 1 : 0,
             JSON.stringify(oc.sub_dispositions),
             JSON.stringify(oc.actions || {}),
+            oc.call_log_rule ? JSON.stringify(oc.call_log_rule) : null,
             JSON.stringify(oc.inputs || []),
             JSON.stringify(remappedSubs),
             idx

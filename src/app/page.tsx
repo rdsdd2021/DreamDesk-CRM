@@ -694,11 +694,8 @@ export default function CRMPage() {
       const urlTab = params.get("tab");
 
       if (urlLeadId || urlView || urlTab) {
-        void applyDeepLink({ leadId: urlLeadId, view: urlView, tab: urlTab });
-        try {
-          window.history.replaceState({}, "", window.location.pathname);
-        } catch {
-          // ignore history error
+        if (urlLeadId) {
+          void applyDeepLink({ leadId: urlLeadId });
         }
         return;
       }

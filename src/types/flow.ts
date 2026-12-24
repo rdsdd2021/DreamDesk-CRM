@@ -75,6 +75,33 @@ export interface FlowLinkedActions {
   whatsapp_template_name?: string | null;
 }
 
+export type CallLogDirectionOption = "outbound" | "inbound" | "missed" | "rejected";
+export type CallLogDurationOp = "any" | "eq_zero" | "lt" | "lte" | "gt" | "gte" | "between";
+export type CallLogEnforcementMode = "block" | "warn";
+
+export interface FlowCallLogRule {
+  enabled: boolean;
+  /** If true, a synced/linked call log MUST exist to log this disposition */
+  require_call_log: boolean;
+  /** Allowed call types (empty = any call type allowed) */
+  allowed_directions: CallLogDirectionOption[];
+  /** Duration rule */
+  duration_op: CallLogDurationOp;
+  duration_min_sec: number;
+  duration_max_sec: number;
+  /** Optional ring time bounds (in seconds) */
+  ring_min_sec?: number | null;
+  ring_max_sec?: number | null;
+  /** "block" prevents saving; "warn" allows saving with a warning flag */
+  enforcement: CallLogEnforcementMode;
+  /** Allow Admin / Team Lead to bypass a hard block */
+  allow_supervisor_override: boolean;
+  /** Optional: allow "Other Phone" / "WhatsApp" / "In-Person" sources to bypass CallSync check */
+  allow_non_callsync_sources?: boolean;
+  /** Optional custom message shown to caller when blocked/warned */
+  custom_message?: string;
+}
+
 export interface FlowSubDispositionConfig {
   id: string;
   name: string;
@@ -85,6 +112,8 @@ export interface FlowSubDispositionConfig {
   require_note?: boolean | null;
   suppress_acquisition?: boolean | null;
   whatsapp_intent?: boolean | null;
+  /** Optional call-log eligibility gate override (null/undefined inherits parent) */
+  call_log_rule?: FlowCallLogRule | null;
   /** Optional linked action overrides (use "__none__" to cancel a parent action) */
   actions?: FlowLinkedActions;
   /** Additional inputs/files required specifically when this sub-disposition is picked */
@@ -107,6 +136,8 @@ export interface FlowOutcome {
   suppress_acquisition: boolean;
   whatsapp_intent: boolean;
   sub_dispositions: string[];
+  /** Optional call-log eligibility rule restricting when this disposition is allowed */
+  call_log_rule?: FlowCallLogRule | null;
   /** Optional linked actions executed when this outcome is logged */
   actions?: FlowLinkedActions;
   /** Optional rich inputs & file uploads required when this outcome is logged */
@@ -371,6 +402,7 @@ export interface EffectiveOutcomeAction {
   require_note: boolean;
   suppress_acquisition: boolean;
   whatsapp_intent: boolean;
+  call_log_rule: FlowCallLogRule | null;
   actions: FlowLinkedActions;
   inputs: FlowInputRequirement[];
   subConfig: FlowSubDispositionConfig | null;
@@ -396,6 +428,7 @@ export function resolveEffectiveOutcomeAction(
     | "require_note"
     | "suppress_acquisition"
     | "whatsapp_intent"
+    | "call_log_rule"
     | "actions"
     | "inputs"
     | "sub_disposition_configs"
@@ -450,9 +483,15 @@ export function resolveEffectiveOutcomeAction(
         (subConfig.require_note !== undefined && subConfig.require_note !== null) ||
         (subConfig.suppress_acquisition !== undefined && subConfig.suppress_acquisition !== null) ||
         (subConfig.whatsapp_intent !== undefined && subConfig.whatsapp_intent !== null) ||
+        (subConfig.call_log_rule !== undefined && subConfig.call_log_rule !== null) ||
         hasSubActionOverride ||
         subInputs.length > 0)
   );
+
+  const effectiveCallLogRule: FlowCallLogRule | null =
+    subConfig?.call_log_rule !== undefined && subConfig.call_log_rule !== null
+      ? subConfig.call_log_rule
+      : outcome.call_log_rule ?? null;
 
   return {
     next_stage_id:
@@ -481,9 +520,307 @@ export function resolveEffectiveOutcomeAction(
       subConfig?.whatsapp_intent !== undefined && subConfig.whatsapp_intent !== null
         ? Boolean(subConfig.whatsapp_intent)
         : Boolean(outcome.whatsapp_intent),
+    call_log_rule: effectiveCallLogRule,
     actions: mergedActions,
     inputs: Array.from(mergedMap.values()),
     subConfig,
     hasOverrides,
   };
+}
+
+export const CALL_LOG_DIRECTION_OPTIONS: Array<{
+  value: CallLogDirectionOption;
+  label: string;
+  shortLabel: string;
+}> = [
+  { value: "outbound", label: "Outbound", shortLabel: "Out" },
+  { value: "inbound", label: "Inbound", shortLabel: "In" },
+  { value: "missed", label: "Missed", shortLabel: "Missed" },
+  { value: "rejected", label: "Rejected", shortLabel: "Rej" },
+];
+
+export const CALL_LOG_DURATION_OP_OPTIONS: Array<{
+  value: CallLogDurationOp;
+  label: string;
+}> = [
+  { value: "any", label: "Any duration" },
+  { value: "eq_zero", label: "= 0s (Unanswered)" },
+  { value: "lt", label: "Less than (<)" },
+  { value: "lte", label: "At most (≤)" },
+  { value: "gt", label: "More than (>)" },
+  { value: "gte", label: "At least (≥)" },
+  { value: "between", label: "Between" },
+];
+
+export const CALL_LOG_RULE_PRESETS: Array<{
+  key: string;
+  label: string;
+  rule: FlowCallLogRule;
+}> = [
+  {
+    key: "connected_15",
+    label: "Connected ≥ 15s",
+    rule: {
+      enabled: true,
+      require_call_log: true,
+      allowed_directions: ["outbound", "inbound"],
+      duration_op: "gte",
+      duration_min_sec: 15,
+      duration_max_sec: 0,
+      enforcement: "block",
+      allow_supervisor_override: true,
+      allow_non_callsync_sources: false,
+    },
+  },
+  {
+    key: "meaningful_30",
+    label: "Meaningful ≥ 30s",
+    rule: {
+      enabled: true,
+      require_call_log: true,
+      allowed_directions: ["outbound", "inbound"],
+      duration_op: "gte",
+      duration_min_sec: 30,
+      duration_max_sec: 0,
+      enforcement: "block",
+      allow_supervisor_override: true,
+      allow_non_callsync_sources: false,
+    },
+  },
+  {
+    key: "rnr_zero",
+    label: "RNR (Outbound 0s)",
+    rule: {
+      enabled: true,
+      require_call_log: true,
+      allowed_directions: ["outbound"],
+      duration_op: "eq_zero",
+      duration_min_sec: 0,
+      duration_max_sec: 0,
+      enforcement: "block",
+      allow_supervisor_override: true,
+      allow_non_callsync_sources: false,
+    },
+  },
+  {
+    key: "short_drop",
+    label: "Short Drop (1–14s)",
+    rule: {
+      enabled: true,
+      require_call_log: true,
+      allowed_directions: ["outbound", "inbound"],
+      duration_op: "between",
+      duration_min_sec: 1,
+      duration_max_sec: 14,
+      enforcement: "warn",
+      allow_supervisor_override: true,
+      allow_non_callsync_sources: false,
+    },
+  },
+  {
+    key: "missed_only",
+    label: "Missed / Rejected",
+    rule: {
+      enabled: true,
+      require_call_log: true,
+      allowed_directions: ["missed", "rejected"],
+      duration_op: "any",
+      duration_min_sec: 0,
+      duration_max_sec: 0,
+      enforcement: "block",
+      allow_supervisor_override: true,
+      allow_non_callsync_sources: false,
+    },
+  },
+  {
+    key: "no_log_needed",
+    label: "No Log Needed",
+    rule: {
+      enabled: true,
+      require_call_log: false,
+      allowed_directions: [],
+      duration_op: "any",
+      duration_min_sec: 0,
+      duration_max_sec: 0,
+      enforcement: "warn",
+      allow_supervisor_override: true,
+      allow_non_callsync_sources: true,
+    },
+  },
+];
+
+export function normalizeCallLogDirection(
+  raw?: string | null
+): CallLogDirectionOption | null {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return null;
+  if (s === "outgoing" || s === "outbound" || s === "dialled" || s === "dialed" || s === "2") {
+    return "outbound";
+  }
+  if (s === "incoming" || s === "inbound" || s === "1") {
+    return "inbound";
+  }
+  if (s === "missed" || s === "3") {
+    return "missed";
+  }
+  if (s === "rejected" || s === "declined" || s === "5") {
+    return "rejected";
+  }
+  return null;
+}
+
+export function formatCallLogRuleSummary(rule?: FlowCallLogRule | null): string {
+  if (!rule || !rule.enabled) return "";
+  if (
+    !rule.require_call_log &&
+    (!rule.allowed_directions || rule.allowed_directions.length === 0) &&
+    rule.duration_op === "any" &&
+    rule.ring_min_sec == null &&
+    rule.ring_max_sec == null
+  ) {
+    return "No call log required";
+  }
+
+  const parts: string[] = [];
+  if (rule.allowed_directions && rule.allowed_directions.length > 0) {
+    const labels = rule.allowed_directions.map(
+      (d) => CALL_LOG_DIRECTION_OPTIONS.find((o) => o.value === d)?.label || d
+    );
+    parts.push(labels.join("/"));
+  } else if (rule.require_call_log) {
+    parts.push("Any call");
+  }
+
+  if (rule.duration_op === "eq_zero") parts.push("= 0s");
+  else if (rule.duration_op === "lt") parts.push(`< ${rule.duration_max_sec || rule.duration_min_sec}s`);
+  else if (rule.duration_op === "lte") parts.push(`≤ ${rule.duration_max_sec || rule.duration_min_sec}s`);
+  else if (rule.duration_op === "gt") parts.push(`> ${rule.duration_min_sec}s`);
+  else if (rule.duration_op === "gte") parts.push(`≥ ${rule.duration_min_sec}s`);
+  else if (rule.duration_op === "between") parts.push(`${rule.duration_min_sec}–${rule.duration_max_sec}s`);
+
+  if (rule.ring_min_sec != null || rule.ring_max_sec != null) {
+    const rMin = rule.ring_min_sec ?? 0;
+    const rMax = rule.ring_max_sec ?? "∞";
+    parts.push(`ring ${rMin}–${rMax}s`);
+  }
+
+  const base = parts.join(" · ") || "Call log required";
+  return rule.enforcement === "warn" ? `${base} (warn)` : base;
+}
+
+export interface CallLogRuleInput {
+  call_type?: string | null;
+  dir?: string | null;
+  duration_sec?: number | null;
+  ring_sec?: number | null;
+}
+
+export interface CallLogRuleEvalResult {
+  allowed: boolean;
+  mode: "ok" | "warn" | "block";
+  reason: string | null;
+  canOverride: boolean;
+}
+
+export function evaluateCallLogRule(
+  rule: FlowCallLogRule | null | undefined,
+  callLog: CallLogRuleInput | null | undefined,
+  opts?: {
+    userRole?: string | null;
+    callSource?: string | null;
+    overrideRequested?: boolean;
+  }
+): CallLogRuleEvalResult {
+  if (!rule || !rule.enabled) {
+    return { allowed: true, mode: "ok", reason: null, canOverride: false };
+  }
+
+  const isSupervisor =
+    opts?.userRole === "admin" || opts?.userRole === "team_lead";
+  const canOverride = Boolean(rule.allow_supervisor_override && isSupervisor);
+  const src = String(opts?.callSource || "callsync").toLowerCase();
+  const isNonCallSyncSource = src !== "" && src !== "callsync";
+
+  if (rule.allow_non_callsync_sources && isNonCallSyncSource) {
+    return { allowed: true, mode: "ok", reason: null, canOverride: false };
+  }
+
+  const fail = (defaultMsg: string): CallLogRuleEvalResult => {
+    const reason = rule.custom_message?.trim() || defaultMsg;
+    if (rule.enforcement === "warn") {
+      return { allowed: true, mode: "warn", reason, canOverride };
+    }
+    if (opts?.overrideRequested && canOverride) {
+      return { allowed: true, mode: "warn", reason: `Overridden: ${reason}`, canOverride };
+    }
+    return { allowed: false, mode: "block", reason, canOverride };
+  };
+
+  if (!callLog) {
+    if (rule.require_call_log) {
+      return fail(
+        `Requires a synced call log (${formatCallLogRuleSummary({ ...rule, enforcement: "block" })}).`
+      );
+    }
+    return { allowed: true, mode: "ok", reason: null, canOverride: false };
+  }
+
+  const dir = normalizeCallLogDirection(callLog.dir || callLog.call_type);
+  const dur = Math.max(0, Number(callLog.duration_sec ?? 0));
+  const ring =
+    callLog.ring_sec !== null && callLog.ring_sec !== undefined
+      ? Math.max(0, Number(callLog.ring_sec))
+      : null;
+
+  if (rule.allowed_directions && rule.allowed_directions.length > 0) {
+    if (!dir || !rule.allowed_directions.includes(dir)) {
+      const expected = rule.allowed_directions.join("/");
+      return fail(
+        `Call type must be ${expected} (this call is ${dir || "unknown"}).`
+      );
+    }
+  }
+
+  if (rule.duration_op === "eq_zero" && dur !== 0) {
+    return fail(`Requires 0s unanswered call (this call was ${dur}s).`);
+  }
+  if (rule.duration_op === "lt") {
+    const bound = rule.duration_max_sec > 0 ? rule.duration_max_sec : rule.duration_min_sec;
+    if (!(dur < bound)) {
+      return fail(`Call duration must be < ${bound}s (this call was ${dur}s).`);
+    }
+  }
+  if (rule.duration_op === "lte") {
+    const bound = rule.duration_max_sec > 0 ? rule.duration_max_sec : rule.duration_min_sec;
+    if (!(dur <= bound)) {
+      return fail(`Call duration must be ≤ ${bound}s (this call was ${dur}s).`);
+    }
+  }
+  if (rule.duration_op === "gt" && !(dur > rule.duration_min_sec)) {
+    return fail(`Call duration must be > ${rule.duration_min_sec}s (this call was ${dur}s).`);
+  }
+  if (rule.duration_op === "gte" && !(dur >= rule.duration_min_sec)) {
+    return fail(`Call duration must be ≥ ${rule.duration_min_sec}s (this call was ${dur}s).`);
+  }
+  if (
+    rule.duration_op === "between" &&
+    !(dur >= rule.duration_min_sec && dur <= rule.duration_max_sec)
+  ) {
+    return fail(
+      `Call duration must be between ${rule.duration_min_sec}s and ${rule.duration_max_sec}s (this call was ${dur}s).`
+    );
+  }
+
+  if (rule.ring_min_sec != null && (ring === null || ring < rule.ring_min_sec)) {
+    return fail(
+      `Ring time must be ≥ ${rule.ring_min_sec}s (this call was ${ring ?? "unknown"}s).`
+    );
+  }
+  if (rule.ring_max_sec != null && (ring === null || ring > rule.ring_max_sec)) {
+    return fail(
+      `Ring time must be ≤ ${rule.ring_max_sec}s (this call was ${ring ?? "unknown"}s).`
+    );
+  }
+
+  return { allowed: true, mode: "ok", reason: null, canOverride: false };
 }

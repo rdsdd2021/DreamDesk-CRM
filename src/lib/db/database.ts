@@ -481,6 +481,9 @@ function initializeSchema(db: Database.Database) {
   if (!foColNames.has("actions_json")) {
     db.exec("ALTER TABLE flow_outcomes ADD COLUMN actions_json TEXT NOT NULL DEFAULT '{}';");
   }
+  if (!foColNames.has("call_log_rule_json")) {
+    db.exec("ALTER TABLE flow_outcomes ADD COLUMN call_log_rule_json TEXT DEFAULT NULL;");
+  }
 
   const abCols = db.prepare("PRAGMA table_info(assignment_batches)").all() as { name: string }[];
   const abColNames = new Set(abCols.map((c) => c.name));

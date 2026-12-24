@@ -122,7 +122,9 @@ import {
 } from "@/components/crm/lead-drawer/FlowDynamicInputs";
 import { LeadAttachmentsCard } from "@/components/crm/lead-drawer/LeadAttachmentsCard";
 import {
+  evaluateCallLogRule,
   resolveEffectiveOutcomeAction,
+  type FlowCallLogRule,
   type FlowInputRequirement,
   type FlowSubDispositionConfig,
   type FollowUpPreset,
@@ -1455,6 +1457,7 @@ export function EnhancedLeadDrawer({
           require_note: Boolean(dispAny.require_note),
           suppress_acquisition: Boolean(dispAny.suppress_acquisition),
           whatsapp_intent: Boolean(dispAny.whatsapp_intent),
+          call_log_rule: (dispAny as { call_log_rule?: FlowCallLogRule | null }).call_log_rule ?? null,
           inputs: Array.isArray(dispAny.inputs) ? dispAny.inputs : [],
           sub_disposition_configs: Array.isArray(dispAny.sub_disposition_configs)
             ? dispAny.sub_disposition_configs
@@ -1537,6 +1540,13 @@ export function EnhancedLeadDrawer({
         }),
       });
 
+      if (res.status === 400) {
+        const errorData = await res.json().catch(() => ({}));
+        if (errorData?.call_log_rule_blocked) {
+          throw new Error(errorData.error || "Call-log rule blocked this disposition.");
+        }
+        throw new Error(errorData.error || "Failed to save call outcome");
+      }
       if (!res.ok) {
         const errorData = await res.json().catch(() => ({}));
         throw new Error(errorData.error || "Failed to save call outcome");
@@ -3343,13 +3353,14 @@ export function EnhancedLeadDrawer({
                 </div>
                 {(() => {
                   const dAny = selectedDispObj as Disposition & {
+                    call_log_rule?: FlowCallLogRule | null;
                     inputs?: FlowInputRequirement[];
                     sub_disposition_configs?: FlowSubDispositionConfig[];
                   };
                   const subName = selectedSubDispId
                     ? selectedDispObj.sub_dispositions?.find((s) => s.id === selectedSubDispId)?.name || null
                     : null;
-                  const mergedInputs = resolveEffectiveOutcomeAction(
+                  const resolved = resolveEffectiveOutcomeAction(
                     {
                       next_stage_id: null,
                       score_delta: selectedDispObj.score ?? 0,
@@ -3357,25 +3368,49 @@ export function EnhancedLeadDrawer({
                       require_note: false,
                       suppress_acquisition: false,
                       whatsapp_intent: false,
+                      call_log_rule: dAny.call_log_rule ?? null,
                       inputs: Array.isArray(dAny.inputs) ? dAny.inputs : [],
                       sub_disposition_configs: Array.isArray(dAny.sub_disposition_configs)
                         ? dAny.sub_disposition_configs
                         : [],
                     },
                     subName
-                  ).inputs;
+                  );
+                  const activeCallRow =
+                    selectedCallLogId !== "auto" && selectedCallLogId !== "none"
+                      ? recentCalls.find((c) => String(c.id) === String(selectedCallLogId)) || null
+                      : autoSelectedCall || recentCalls[0] || null;
+                  const gate = evaluateCallLogRule(resolved.call_log_rule, activeCallRow, {
+                    userRole: currentUser?.role,
+                    callSource,
+                  });
                   return (
-                    <FlowDynamicInputs
-                      inputs={mergedInputs}
-                      values={flowInputValues}
-                      files={flowFileValues}
-                      onChangeValue={(id, val) =>
-                        setFlowInputValues((prev) => ({ ...prev, [id]: val }))
-                      }
-                      onChangeFile={(id, file) =>
-                        setFlowFileValues((prev) => ({ ...prev, [id]: file }))
-                      }
-                    />
+                    <>
+                      {gate.mode !== "ok" && gate.reason && (
+                        <div
+                          className={cn(
+                            "rounded-lg border px-2.5 py-2 text-[11px] font-medium",
+                            gate.mode === "block"
+                              ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                              : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                          )}
+                        >
+                          {gate.mode === "block" ? "Blocked: " : "Warning: "}
+                          {gate.reason}
+                        </div>
+                      )}
+                      <FlowDynamicInputs
+                        inputs={resolved.inputs}
+                        values={flowInputValues}
+                        files={flowFileValues}
+                        onChangeValue={(id, val) =>
+                          setFlowInputValues((prev) => ({ ...prev, [id]: val }))
+                        }
+                        onChangeFile={(id, file) =>
+                          setFlowFileValues((prev) => ({ ...prev, [id]: file }))
+                        }
+                      />
+                    </>
                   );
                 })()}
               </div>
@@ -3704,13 +3739,14 @@ export function EnhancedLeadDrawer({
             </div>
             {selectedDispObj && (() => {
               const dAny = selectedDispObj as Disposition & {
+                call_log_rule?: FlowCallLogRule | null;
                 inputs?: FlowInputRequirement[];
                 sub_disposition_configs?: FlowSubDispositionConfig[];
               };
               const subName = selectedSubDispId
                 ? selectedDispObj.sub_dispositions?.find((s) => s.id === selectedSubDispId)?.name || null
                 : null;
-              const mergedInputs = resolveEffectiveOutcomeAction(
+              const resolved = resolveEffectiveOutcomeAction(
                 {
                   next_stage_id: null,
                   score_delta: selectedDispObj.score ?? 0,
@@ -3718,25 +3754,49 @@ export function EnhancedLeadDrawer({
                   require_note: false,
                   suppress_acquisition: false,
                   whatsapp_intent: false,
+                  call_log_rule: dAny.call_log_rule ?? null,
                   inputs: Array.isArray(dAny.inputs) ? dAny.inputs : [],
                   sub_disposition_configs: Array.isArray(dAny.sub_disposition_configs)
                     ? dAny.sub_disposition_configs
                     : [],
                 },
                 subName
-              ).inputs;
+              );
+              const activeCallRow =
+                selectedCallLogId !== "auto" && selectedCallLogId !== "none"
+                  ? recentCalls.find((c) => String(c.id) === String(selectedCallLogId)) || null
+                  : autoSelectedCall || recentCalls[0] || null;
+              const gate = evaluateCallLogRule(resolved.call_log_rule, activeCallRow, {
+                userRole: currentUser?.role,
+                callSource,
+              });
               return (
-                <FlowDynamicInputs
-                  inputs={mergedInputs}
-                  values={flowInputValues}
-                  files={flowFileValues}
-                  onChangeValue={(id, val) =>
-                    setFlowInputValues((prev) => ({ ...prev, [id]: val }))
-                  }
-                  onChangeFile={(id, file) =>
-                    setFlowFileValues((prev) => ({ ...prev, [id]: file }))
-                  }
-                />
+                <>
+                  {gate.mode !== "ok" && gate.reason && (
+                    <div
+                      className={cn(
+                        "rounded-lg border px-2.5 py-2 text-[11px] font-medium",
+                        gate.mode === "block"
+                          ? "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+                          : "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                      )}
+                    >
+                      {gate.mode === "block" ? "Blocked: " : "Warning: "}
+                      {gate.reason}
+                    </div>
+                  )}
+                  <FlowDynamicInputs
+                    inputs={resolved.inputs}
+                    values={flowInputValues}
+                    files={flowFileValues}
+                    onChangeValue={(id, val) =>
+                      setFlowInputValues((prev) => ({ ...prev, [id]: val }))
+                    }
+                    onChangeFile={(id, file) =>
+                      setFlowFileValues((prev) => ({ ...prev, [id]: file }))
+                    }
+                  />
+                </>
               );
             })()}
           </div>

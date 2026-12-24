@@ -6,6 +6,7 @@ import {
   FOLLOW_UP_PRESET_OPTIONS,
   FlowOutcome,
   FlowStage,
+  formatCallLogRuleSummary,
 } from "@/types/flow";
 import {
   getFunnelColorClasses,
@@ -23,6 +24,7 @@ import {
   FileText,
   Paperclip,
   ShieldBan,
+  ShieldAlert,
   Megaphone,
   UserCheck,
   Tag,
@@ -214,6 +216,15 @@ export function FlowPipelineBoard({
                 )}
 
                 {/* Linked Action micro-badges */}
+                {oc.call_log_rule?.enabled && (
+                  <span
+                    title={`Call-Log Gate: ${formatCallLogRuleSummary(oc.call_log_rule)}`}
+                    className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[9px] font-semibold"
+                  >
+                    <ShieldAlert className="w-2.5 h-2.5" />
+                    {oc.call_log_rule.enforcement === "block" ? "Gate" : "Warn"}
+                  </span>
+                )}
                 {oc.actions?.change_campaign_id && (
                   <span
                     title="Moves lead to another campaign"
